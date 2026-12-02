@@ -16,7 +16,7 @@ const AGENT: &str = concat!(
 fn assert_allowed<'a>(url: &str, allowed: &'a [String]) -> Result<String> {
     let parsed = url::Url::parse(url)
         .map_err(|e| CoreError::Network(format!("invalid url: {e}")))?;
-    if parsed.username() || parsed.password().is_some() {
+    if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err(CoreError::CapabilityDenied("credentials in url".into()));
     }
     let host = allowlisted_host(url, allowed)?;
@@ -45,7 +45,7 @@ fn agent() -> ureq::Agent {
 /// hostile origin cannot exhaust app memory through an oversized response.
 pub fn fetch_text(url: &str, allowed: &[String]) -> Result<String> {
     let _host = assert_allowed(url, allowed)?;
-    let mut response = agent()
+    let response = agent()
         .get(url)
         .set("User-Agent", AGENT)
         .set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
@@ -57,7 +57,7 @@ pub fn fetch_text(url: &str, allowed: &[String]) -> Result<String> {
         .map_err(|e| CoreError::Network(format!("GET failed: {e}")))?;
     let mut body = Vec::new();
     response
-        .body_mut()
+        .into_reader()
         .take(8 * 1024 * 1024)
         .read_to_end(&mut body)
         .map_err(|e| CoreError::Network(format!("body read failed: {e}")))?;
@@ -78,7 +78,7 @@ pub fn fetch_range(
         return Err(CoreError::Network("invalid range".into()));
     }
     let header = format!("bytes={start}-{end_inclusive}");
-    let mut response = agent()
+    let response = agent()
         .get(url)
         .set("User-Agent", AGENT)
         .set("Range", header.as_str())
@@ -87,7 +87,7 @@ pub fn fetch_range(
     let status = response.status();
     let mut body = Vec::new();
     response
-        .body_mut()
+        .into_reader()
         .take(16 * 1024 * 1024)
         .read_to_end(&mut body)
         .map_err(|e| CoreError::Network(format!("range read failed: {e}")))?;
