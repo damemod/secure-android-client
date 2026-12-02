@@ -1,7 +1,6 @@
 package com.ygsandbox.secureclient.core
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.decodeFromJsonElement
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
