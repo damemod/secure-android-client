@@ -34,12 +34,12 @@ jobs:
       - name: Format check
         working-directory: core
         run: cargo fmt --all -- --check
-      - name: Clippy
+      - name: Clippy (including JNI feature)
         working-directory: core
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --features jni-bridge -- -D warnings
       - name: Tests
         working-directory: core
         run: cargo test
-      - name: JNI bridge check
+      - name: JNI bridge build
         working-directory: core
-        run: cargo check --features jni-bridge
+        run: cargo build --features jni-bridge --release
