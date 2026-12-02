@@ -15,8 +15,17 @@ interface ClientRepository {
     fun importPlugin(rawManifest: String): InstalledPlugin
     fun savePlugins(plugins: List<InstalledPlugin>)
 
-    fun fetchListing(plugin: InstalledPlugin, endpoint: String, query: String, page: Int): List<Card>
-    fun fetchDetail(plugin: InstalledPlugin, id: String): Detail
+    /** Only `confirmedDomains` may be contacted; the plugin's declarations alone
+     * never grant network access. Implementations must intersect the two. */
+    fun fetchListing(
+        plugin: InstalledPlugin,
+        endpoint: String,
+        query: String,
+        page: Int,
+        confirmedDomains: Set<String>,
+    ): List<Card>
+
+    fun fetchDetail(plugin: InstalledPlugin, id: String, confirmedDomains: Set<String>): Detail
 
     fun watchedSet(): Set<String>
     fun favoriteSet(): Set<String>
