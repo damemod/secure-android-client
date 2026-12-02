@@ -81,8 +81,13 @@ pub fn verify_file(root: &Path, title: &str) -> Result<u64> {
     let mut buf = [0u8; 16];
     let n = file.read(&mut buf)?;
     file.seek(SeekFrom::End(0))?;
-    Ok(file.stream_position()?)
-        .and_then(|size| if n == 0 { Err(CoreError::Storage("empty file".into())) } else { Ok(size) })
+    Ok(file.stream_position()?).and_then(|size| {
+        if n == 0 {
+            Err(CoreError::Storage("empty file".into()))
+        } else {
+            Ok(size)
+        }
+    })
 }
 
 #[cfg(test)]
