@@ -38,10 +38,23 @@ jobs:
           build-mode: none
           queries: security-extended
 
+      # This is a private repository without GitHub Advanced Security, so the
+      # code-scanning dashboard is unavailable. Generate the SARIF locally and
+      # publish it as an artifact instead of uploading to the dashboard.
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v3
         with:
           category: '/language:java-kotlin'
+          upload: never
+          output: codeql-results
+
+      - name: Upload CodeQL SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif
+          path: codeql-results/*.sarif
+          if-no-files-found: ignore
 
   cargo-audit:
     name: Rust dependency audit
@@ -59,6 +72,9 @@ jobs:
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
 
+      # fxhash 0.2.1 is flagged unmaintained (RUSTSEC-2025-0057, no fix
+      # available); it is a transitive dependency of html5ever via selectors.
+      # Reviewed and accepted: unmaintained, not a vulnerability.
       - name: Audit locked dependencies
         working-directory: core
-        run: cargo audit --deny warnings
+        run: cargo audit --deny warnings --ignore RUSTSEC-2025-0057
