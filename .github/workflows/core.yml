@@ -5,25 +5,41 @@ on:
     paths:
       - 'core/**'
       - '.github/workflows/**'
+      - 'app/**'
+      - '*.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+  pull_request:
+    paths:
+      - 'core/**'
+      - '.github/workflows/**'
+      - 'app/**'
+      - '*.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
 
 permissions:
   contents: read
 
 jobs:
-  format:
-    name: produce rustfmt output
+  core:
+    name: rust core
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install stable Rust via rustup
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component rustfmt
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component clippy,rustfmt
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - name: Format
+      - name: Format check
         working-directory: core
-        run: cargo fmt --all
-      - name: Upload formatted sources
-        uses: actions/upload-artifact@v4
-        with:
-          name: formatted-core
-          path: core/src/
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        working-directory: core
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests
+        working-directory: core
+        run: cargo test
+      - name: JNI bridge check
+        working-directory: core
+        run: cargo check --features jni-bridge
