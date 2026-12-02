@@ -6,7 +6,7 @@
 use crate::error::{CoreError, Result};
 use crate::sanitize::{allowlisted_host, is_ip_literal};
 use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::sync::OnceLock;
 
 const AGENT: &str = concat!(
@@ -59,7 +59,7 @@ fn is_public_ip(ip: IpAddr) -> bool {
             }
             !(v.is_loopback()
                 || v.is_unspecified()
-                || v.is_link_local()
+                || v.is_unicast_link_local()
                 || v.is_multicast()
                 || (o[0] & 0xfe) == 0xfc) // unique local fc00::/7
         }
