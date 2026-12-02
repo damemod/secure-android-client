@@ -391,7 +391,10 @@ mod tests {
                 .as_bytes(),
         )
         .unwrap();
-        assert_ne!(a.checksum, changed.checksum, "content change alters checksum");
+        assert_ne!(
+            a.checksum, changed.checksum,
+            "content change alters checksum"
+        );
     }
 
     #[test]
