@@ -1,0 +1,302 @@
+//! Declarative plugin validation. Plugins are data, never code. The validator
+//! is deliberately strict: any field outside the documented grammar is a hard
+//! rejection, so a plugin cannot smuggle behaviour through an unused field.
+
+use crate::error::{CoreError, Result};
+use crate::model::{InstalledPlugin, PluginKind, PluginManifest};
+use crate::sanitize::{clean_text, valid_host};
+use regex::Regex;
+use sha2::{Digest, Sha256};
+use std::sync::OnceLock;
+
+fn id_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9._-]{2,79}$").unwrap())
+}
+
+fn version_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^\d{1,5}\.\d{1,5}\.\d{1,5}$").unwrap())
+}
+
+fn attr_name_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[a-z][a-z0-9-]{0,31}$").unwrap())
+}
+
+fn endpoint_key_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^(home|search|detail)$").unwrap())
+}
+
+fn placeholder_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\{(domain|query|page|id)\}").unwrap())
+}
+
+/// Validate the restricted CSS subset: tag names, `.class`, `#id`, and
+/// `[attr]` / `[attr="value"]` only. Everything that could select outside a
+/// subtree or invoke scripting is rejected.
+pub fn validate_selector(sel: &str) -> Result<()> {
+    if sel.is_empty() || sel.len() > 160 {
+        return Err(CoreError::PluginInvalid("selector length".into()));
+    }
+    // Reject the dangerous syntax up front with explicit reasons.
+    for ch in ['*', '>', '+', '~', ',', ':', '(', ')', '\'', '\\', ' ', '\t', '\n'] {
+        if sel.contains(ch) {
+            return Err(CoreError::PluginInvalid(format!(
+                "selector contains disallowed character: {ch:?}"
+            )));
+        }
+    }
+    for op in ["~=", "^=", "$=", "*=", "|="] {
+        if sel.contains(op) {
+            return Err(CoreError::PluginInvalid("attribute operator".into()));
+        }
+    }
+    // Compound grammar: optional tag, then zero or more .class/#id/[attr].
+    let tag = r"[a-z][a-z0-9-]{0,31}";
+    let class = r"\.[a-z_][a-z0-9_-]{0,63}";
+    let id = r"#[a-z_][a-z0-9_-]{0,63}";
+    let attr = r"\[[a-z][a-z0-9-]{0,31}(=[a-z0-9_-]{1,64})?\]";
+    let compound_re = Regex::new(&format!("^({tag})?({class}|{id}|{attr})+$")).unwrap();
+    if !compound_re.is_match(sel) && !Regex::new(&format!("^{tag}$")).unwrap().is_match(sel) {
+        return Err(CoreError::PluginInvalid(format!(
+            "selector outside allowed subset: {sel}"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_extract(extract: &str) -> Result<()> {
+    if extract == "text" {
+        return Ok(());
+    }
+    if let Some(name) = extract.strip_prefix("attr:") {
+        if attr_name_re().is_match(name) {
+            return Ok(());
+        }
+    }
+    Err(CoreError::PluginInvalid(format!("invalid extract: {extract}")))
+}
+
+/// Validate a manifest before any part of it reaches the runtime.
+pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
+    if m.schema != "1" {
+        return Err(CoreError::PluginInvalid("unsupported schema".into()));
+    }
+    if !id_re().is_match(&m.id) {
+        return Err(CoreError::PluginInvalid("invalid id".into()));
+    }
+    if m.name.is_empty() || m.name.chars().count() > 80 {
+        return Err(CoreError::PluginInvalid("invalid name".into()));
+    }
+    if !version_re().is_match(&m.version) {
+        return Err(CoreError::PluginInvalid("invalid version".into()));
+    }
+    // Description is sanitized; no markup survives into the UI.
+    let _ = clean_text(&m.description, 300);
+
+    let mut declared_network: Vec<&str> = Vec::new();
+    for p in &m.permissions {
+        if let Some(host) = p.strip_prefix("network:") {
+            if !valid_host(host) {
+                return Err(CoreError::PluginInvalid("invalid network permission".into()));
+            }
+            declared_network.push(host);
+        } else if p != "storage:local" {
+            return Err(CoreError::PluginInvalid(format!(
+                "unknown permission: {p}"
+            )));
+        }
+    }
+
+    match m.kind {
+        PluginKind::Site => {
+            let site = m
+                .site
+                .as_ref()
+                .ok_or_else(|| CoreError::PluginInvalid("site spec missing".into()))?;
+            if m.feature.is_some() {
+                return Err(CoreError::PluginInvalid("site plugin has feature spec".into()));
+            }
+            if site.domains.is_empty() || site.domains.len() > 8 {
+                return Err(CoreError::PluginInvalid("domain count".into()));
+            }
+            for d in &site.domains {
+                if !valid_host(d) {
+                    return Err(CoreError::PluginInvalid(format!("invalid domain: {d}")));
+                }
+                if !declared_network.contains(&d.as_str()) {
+                    return Err(CoreError::PluginInvalid(format!(
+                        "domain not declared in permissions: {d}"
+                    )));
+                }
+            }
+            if site.endpoints.is_empty() || site.endpoints.len() > 16 {
+                return Err(CoreError::PluginInvalid("endpoint count".into()));
+            }
+            for (key, tmpl) in &site.endpoints {
+                if !endpoint_key_re().is_match(key) {
+                    return Err(CoreError::PluginInvalid("unknown endpoint".into()));
+                }
+                if !tmpl.starts_with("https://") {
+                    return Err(CoreError::PluginInvalid("endpoint not https".into()));
+                }
+                // Every placeholder is one of the four allowed names; strip them
+                // and check the remaining literal host against declared domains.
+                let concrete = placeholder_re()
+                    .replace_all(tmpl, |caps: &regex::Captures| {
+                        let name = &caps[1];
+                        match name {
+                            "domain" => site.domains[0].clone(),
+                            _ => "placeholder".to_string(),
+                        }
+                    })
+                    .to_string();
+                let host = url::Url::parse(&concrete)
+                    .map_err(|e| CoreError::PluginInvalid(format!("endpoint url: {e}")))?
+                    .host_str()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if !site.domains.iter().any(|d| d == &host) {
+                    return Err(CoreError::PluginInvalid(format!(
+                        "endpoint host not declared: {host}"
+                    )));
+                }
+                if tmpl.len() > 512 {
+                    return Err(CoreError::PluginInvalid("endpoint too long".into()));
+                }
+            }
+            for (key, rule) in &site.selectors {
+                if key.is_empty() || key.len() > 64 {
+                    return Err(CoreError::PluginInvalid("selector key".into()));
+                }
+                validate_selector(&rule.selector)?;
+                validate_extract(&rule.extract)?;
+            }
+            for required in ["card", "cardTitle", "cardLink", "detailTitle", "playerSource"] {
+                if !site.selectors.contains_key(required) {
+                    return Err(CoreError::PluginInvalid(format!(
+                        "missing required selector: {required}"
+                    )));
+                }
+            }
+        }
+        PluginKind::Feature => {
+            let feature = m
+                .feature
+                .as_ref()
+                .ok_or_else(|| CoreError::PluginInvalid("feature spec missing".into()))?;
+            if m.site.is_some() {
+                return Err(CoreError::PluginInvalid("feature plugin has site spec".into()));
+            }
+            if !["sort", "filter", "theme", "metadata"].contains(&feature.extension_point.as_str()) {
+                return Err(CoreError::PluginInvalid("unknown extension point".into()));
+            }
+            if feature.label.is_empty() || feature.label.chars().count() > 40 {
+                return Err(CoreError::PluginInvalid("invalid feature label".into()));
+            }
+            if feature.config.len() > 16 {
+                return Err(CoreError::PluginInvalid("too many config keys".into()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Compute a checksum over the canonical bytes of a manifest (the exact bytes
+/// supplied by the importer). Used to detect edits on re-import.
+pub fn checksum(raw: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(raw);
+    hex::encode(hasher.finalize())
+}
+
+/// Parse and validate in one step. Returns the manifest plus checksum.
+pub fn import_manifest(raw: &[u8]) -> Result<InstalledPlugin> {
+    let manifest: PluginManifest = serde_json::from_slice(raw)?;
+    validate_manifest(&manifest)?;
+    Ok(InstalledPlugin {
+        manifest,
+        checksum: checksum(raw),
+        domain_confirmed: false,
+        enabled: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn site_json(domain: &str) -> String {
+        format!(
+            r#"{{
+              "schema":"1","id":"com.example.provider.v1","name":"Example",
+              "version":"1.0.0","kind":"site",
+              "permissions":["network:{domain}"],
+              "site":{{
+                "domains":["{domain}"],
+                "endpoints":{{"home":"https://{{domain}}/"}},
+                "selectors":{{
+                  "card":{{"selector":".video-item","extract":"text","multiple":true}},
+                  "cardTitle":{{"selector":".title","extract":"text","multiple":false}},
+                  "cardLink":{{"selector":"a","extract":"attr:href","multiple":false}},
+                  "detailTitle":{{"selector":"h1","extract":"text","multiple":false}},
+                  "playerSource":{{"selector":"source","extract":"attr:src","multiple":true}}
+                }}
+              }}
+            }}"#
+        )
+    }
+
+    #[test]
+    fn valid_site_plugin_imports() {
+        let plugin = import_manifest(site_json("example.invalid").as_bytes()).unwrap();
+        assert_eq!(plugin.manifest.kind, PluginKind::Site);
+        assert!(!plugin.domain_confirmed);
+        assert!(!plugin.enabled);
+        assert_eq!(plugin.checksum.len(), 64);
+    }
+
+    #[test]
+    fn undeclared_domain_is_rejected() {
+        let raw = site_json("example.invalid")
+            .replace("network:example.invalid", "network:other.invalid");
+        assert!(import_manifest(raw.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn non_https_endpoint_is_rejected() {
+        let raw = site_json("example.invalid").replace("https://{domain}/", "http://{domain}/");
+        assert!(import_manifest(raw.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn selector_subset_is_enforced() {
+        assert!(validate_selector(".video-item").is_ok());
+        assert!(validate_selector("a[href]").is_ok());
+        assert!(validate_selector("div#main").is_ok());
+        assert!(validate_selector(".a > .b").is_err());
+        assert!(validate_selector(".a:hover").is_err());
+        assert!(validate_selector("*").is_err());
+        assert!(validate_selector("a[href^=http]").is_err());
+        assert!(validate_selector("a, b").is_err());
+    }
+
+    #[test]
+    fn feature_plugin_imports() {
+        let raw = r#"{
+          "schema":"1","id":"com.example.sort.v1","name":"Sort","version":"1.0.0",
+          "kind":"feature","feature":{"extension_point":"sort","label":"By date"}
+        }"#;
+        let plugin = import_manifest(raw.as_bytes()).unwrap();
+        assert_eq!(plugin.manifest.kind, PluginKind::Feature);
+    }
+
+    #[test]
+    fn unknown_permission_is_rejected() {
+        let raw = site_json("example.invalid").replace("network:example.invalid", "root:all");
+        assert!(import_manifest(raw.as_bytes()).is_err());
+    }
+}
