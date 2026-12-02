@@ -13,18 +13,18 @@ fn encode<T: serde::Serialize>(value: &crate::Result<T>) -> String {
     }
 }
 
-fn arg(env: &JNIEnv, value: JString) -> crate::Result<String> {
+fn arg(env: &mut JNIEnv, value: JString) -> crate::Result<String> {
     env.get_string(&value)
         .map(|s| s.into())
         .map_err(|e| crate::CoreError::Parse(format!("jni string: {e}")))
 }
 
-fn json_arg<T: serde::de::DeserializeOwned>(env: &JNIEnv, value: JString) -> crate::Result<T> {
+fn json_arg<T: serde::de::DeserializeOwned>(env: &mut JNIEnv, value: JString) -> crate::Result<T> {
     let s = arg(env, value)?;
     serde_json::from_str(&s).map_err(crate::CoreError::Json)
 }
 
-fn reply(env: &JNIEnv, value: String) -> jstring {
+fn reply(env: &mut JNIEnv, value: String) -> jstring {
     env.new_string(value)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
@@ -32,72 +32,72 @@ fn reply(env: &JNIEnv, value: String) -> jstring {
 
 #[no_mangle]
 pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_importPlugin(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     raw: JString,
 ) -> jstring {
-    let result = arg(&env, raw).and_then(|s| crate::plugin::import_manifest(s.as_bytes()));
-    reply(&env, encode(&result))
+    let result = arg(&mut env, raw).and_then(|s| crate::plugin::import_manifest(s.as_bytes()));
+    reply(&mut env, encode(&result))
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseListing(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     html: JString,
     plugin: JString,
 ) -> jstring {
     let result = (|| -> crate::Result<Vec<crate::model::Card>> {
-        let html = arg(&env, html)?;
-        let manifest: crate::model::PluginManifest = json_arg(&env, plugin)?;
+        let html = arg(&mut env, html)?;
+        let manifest: crate::model::PluginManifest = json_arg(&mut env, plugin)?;
         crate::parse::parse_listing(&html, &manifest)
     })();
-    reply(&env, encode(&result))
+    reply(&mut env, encode(&result))
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseDetail(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     html: JString,
     plugin: JString,
 ) -> jstring {
     let result = (|| -> crate::Result<crate::model::Detail> {
-        let html = arg(&env, html)?;
-        let manifest: crate::model::PluginManifest = json_arg(&env, plugin)?;
+        let html = arg(&mut env, html)?;
+        let manifest: crate::model::PluginManifest = json_arg(&mut env, plugin)?;
         crate::parse::parse_detail(&html, &manifest)
     })();
-    reply(&env, encode(&result))
+    reply(&mut env, encode(&result))
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_validateBridgeUrl(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     raw: JString,
 ) -> jstring {
-    let result = arg(&env, raw).and_then(|s| crate::bridge::validate_bridge_url(&s));
-    reply(&env, encode(&result))
+    let result = arg(&mut env, raw).and_then(|s| crate::bridge::validate_bridge_url(&s));
+    reply(&mut env, encode(&result))
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchDocument(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     url: JString,
     allowed: JString,
 ) -> jstring {
     let result = (|| -> crate::Result<String> {
-        let url = arg(&env, url)?;
-        let allowed: Vec<String> = json_arg(&env, allowed)?;
+        let url = arg(&mut env, url)?;
+        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
         crate::net::fetch_text(&url, &allowed)
     })();
-    reply(&env, encode(&result))
+    reply(&mut env, encode(&result))
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeDownload(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     root: JString,
     title: JString,
@@ -105,13 +105,13 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeD
     allowed: JString,
 ) -> jstring {
     let result = (|| -> crate::Result<u64> {
-        let root = arg(&env, root)?;
-        let title = arg(&env, title)?;
-        let url = arg(&env, url)?;
-        let allowed: Vec<String> = json_arg(&env, allowed)?;
+        let root = arg(&mut env, root)?;
+        let title = arg(&mut env, title)?;
+        let url = arg(&mut env, url)?;
+        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
         crate::download::resume_download(std::path::Path::new(&root), &title, &url, &allowed)
     })();
-    reply(&env, encode(&result))
+    reply(&mut env, encode(&result))
 }
 
 #[derive(serde::Deserialize)]
@@ -127,16 +127,16 @@ struct IdOnly {
 
 #[no_mangle]
 pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storageOp(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     op: JString,
     root: JString,
     payload: JString,
 ) -> jstring {
     let result = (|| -> crate::Result<serde_json::Value> {
-        let op = arg(&env, op)?;
-        let root = std::path::PathBuf::from(arg(&env, root)?);
-        let payload = arg(&env, payload)?;
+        let op = arg(&mut env, op)?;
+        let root = std::path::PathBuf::from(arg(&mut env, root)?);
+        let payload = arg(&mut env, payload)?;
         match op.as_str() {
             "loadSettings" => Ok(serde_json::to_value(crate::storage::load_settings(&root)?)?),
             "saveSettings" => {
@@ -177,5 +177,5 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
             ))),
         }
     })();
-    reply(&env, encode(&result))
+    reply(&mut env, encode(&result))
 }
