@@ -292,6 +292,9 @@ mod tests {
     fn id_extraction_accepts_only_watch_query() {
         assert_eq!(extract_video_id("watch?v=abc_12"), Some("abc_12".into()));
         assert_eq!(extract_video_id("?v=abc"), None);
-        assert_eq!(extract_video_id("https://x/watch?v=abc&x=1"), Some("abc".into()));
+        assert_eq!(
+            extract_video_id("https://x/watch?v=abc&x=1"),
+            Some("abc".into())
+        );
     }
 }
