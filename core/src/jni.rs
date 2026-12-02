@@ -278,6 +278,17 @@ struct CardStore {
     cards: Vec<crate::model::Card>,
 }
 
+#[derive(serde::Deserialize)]
+struct UpsertDownload {
+    title: String,
+    #[serde(default)]
+    quality: u32,
+    #[serde(default)]
+    total: u64,
+    #[serde(default)]
+    created_at: u64,
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storageOp(
     mut env: JNIEnv,
@@ -333,6 +344,27 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
             "verifyFile" => {
                 let title = serde_json::from_str::<String>(&payload)?;
                 Ok(serde_json::to_value(crate::download::verify_file(
+                    &root, &title,
+                )?)?)
+            }
+            "loadDownloads" => Ok(serde_json::to_value(crate::storage::load_downloads(
+                &root,
+            )?)?),
+            "upsertDownload" => {
+                let a: UpsertDownload = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(crate::storage::upsert_download(
+                    &root,
+                    crate::model::DownloadRecord {
+                        title: a.title,
+                        quality: a.quality,
+                        total: a.total,
+                        created_at: a.created_at,
+                    },
+                )?)?)
+            }
+            "removeDownload" => {
+                let title = serde_json::from_str::<String>(&payload)?;
+                Ok(serde_json::to_value(crate::storage::remove_download(
                     &root, &title,
                 )?)?)
             }

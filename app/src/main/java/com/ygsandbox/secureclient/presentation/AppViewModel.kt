@@ -3,6 +3,7 @@ package com.ygsandbox.secureclient.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ygsandbox.secureclient.domain.model.Card
+import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
@@ -71,6 +72,7 @@ class AppViewModel(
         val favorites: Set<String>,
         val favoriteCards: List<Card>,
         val historyCards: List<Card>,
+        val downloads: List<DownloadRecord>,
     )
 
     init {
@@ -84,6 +86,7 @@ class AppViewModel(
                         favorites = repo.favoriteSet(),
                         favoriteCards = repo.loadCards("favorites"),
                         historyCards = repo.loadCards("history"),
+                        downloads = repo.loadDownloads(),
                     )
                 }
             }
@@ -102,6 +105,7 @@ class AppViewModel(
                             favoriteIds = data.favorites,
                             favorites = data.favoriteCards.filter { it.id in data.favorites },
                             history = data.historyCards.filter { it.id in data.watched },
+                            downloads = data.downloads,
                         )
                     }
                 },
@@ -202,11 +206,7 @@ class AppViewModel(
                 cardCache[id]?.let { card ->
                     val updated = (_state.value.history.filterNot { it.id == id } + card).takeLast(50)
                     _state.update { it.copy(history = updated) }
-                    viewModelScope.launch {
-                        withContext(Dispatchers.IO) {
-                            runCatching { repo.saveCards("history", updated) }
-                        }
-                    }
+                    writeIo("Save history") { repo.saveCards("history", updated) }
                 }
                 _state.update { it.copy(detail = detail) }
             },
@@ -223,13 +223,9 @@ class AppViewModel(
             else _state.value.favorites.filterNot { it.id == id }
         } ?: _state.value.favorites.filterNot { it.id == id }
         _state.update { it.copy(favoriteIds = favorites, favorites = list) }
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    toggleFavorite(id)
-                    repo.saveCards("favorites", list)
-                }
-            }
+        writeIo("Save favorites") {
+            toggleFavorite(id)
+            repo.saveCards("favorites", list)
         }
         toast(if (nowFav) "Saved to favorites" else "Removed from favorites")
     }
@@ -238,9 +234,7 @@ class AppViewModel(
         watched = if (watchedFlag) watched + id else watched - id
         val shown = filterWatched(allCards, watched, _state.value.settings.hideWatched)
         _state.update { it.copy(watchedIds = watched, cards = shown) }
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { markWatched(id, watchedFlag) } }
-        }
+        writeIo("Save watch state") { markWatched(id, watchedFlag) }
     }
 
     fun onThemeModeChanged(mode: String) = persistSettings(_state.value.settings.copy(themeMode = mode))
@@ -251,9 +245,7 @@ class AppViewModel(
         persistSettings(_state.value.settings.copy(showImages = value))
         if (!value) {
             _state.update { it.copy(thumbnails = emptyMap()) }
-            viewModelScope.launch {
-                withContext(Dispatchers.IO) { runCatching { repo.clearThumbnails() } }
-            }
+            writeIo("Clear images") { repo.clearThumbnails() }
         } else {
             loadThumbnails(_state.value.cards)
         }
@@ -269,7 +261,18 @@ class AppViewModel(
         _state.update { it.copy(cards = shown) }
     }
 
-    fun onBridgeUrlChanged(value: String) = persistSettings(_state.value.settings.copy(bridgeUrl = value.trim()))
+    fun onBridgeUrlChanged(value: String) {
+        val relay = value.trim()
+        if (relay.isEmpty()) {
+            persistSettings(_state.value.settings.copy(bridgeUrl = ""))
+            return
+        }
+        runIo(
+            block = { repo.validateBridgeUrl(relay) },
+            errorMessage = "Invalid relay URL",
+            onSuccess = { persistSettings(_state.value.settings.copy(bridgeUrl = it)) },
+        )
+    }
 
     fun onConnectionModeChanged(mode: String) {
         val value = if (mode in setOf("direct", "relay", "auto")) mode else "direct"
@@ -288,7 +291,7 @@ class AppViewModel(
             errorMessage = "Import failed",
             onSuccess = { installed ->
                 val plugins = _state.value.plugins.filterNot { it.manifest.id == installed.manifest.id } + installed
-                runCatching { repo.savePlugins(plugins) }
+                persistPlugins(plugins)
                 val active = if (installed.enabled) installed.manifest.id else _state.value.activePluginId
                 _state.update {
                     it.copy(
@@ -314,7 +317,7 @@ class AppViewModel(
         if (allDomains.isEmpty()) return
         val updated = plugin.copy(domainConfirmed = true, enabled = true)
         val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
-        runCatching { repo.savePlugins(plugins) }
+        persistPlugins(plugins)
         val settings = _state.value.settings.copy(
             confirmedDomains = (_state.value.settings.confirmedDomains + allDomains).distinct(),
         )
@@ -326,8 +329,30 @@ class AppViewModel(
     }
 
     fun removePlugin(pluginId: String) {
+        val removed = _state.value.plugins.firstOrNull { it.manifest.id == pluginId }
         val plugins = _state.value.plugins.filterNot { it.manifest.id == pluginId }
-        runCatching { repo.savePlugins(plugins) }
+        persistPlugins(plugins)
+
+        // Revoke domain grants that are no longer declared by any remaining
+        // plugin. A host still declared by another plugin stays confirmed, so
+        // removing one source cannot silently revoke an unrelated one.
+        if (removed != null) {
+            val removedDomains = (
+                removed.manifest.site?.domains.orEmpty() +
+                    removed.manifest.site?.mediaHosts.orEmpty()
+                ).toSet()
+            val stillDeclared = plugins.flatMap {
+                (it.manifest.site?.domains.orEmpty() + it.manifest.site?.mediaHosts.orEmpty())
+            }.toSet()
+            val revoked = removedDomains - stillDeclared
+            if (revoked.isNotEmpty()) {
+                val settings = _state.value.settings.copy(
+                    confirmedDomains = _state.value.settings.confirmedDomains.filterNot { it in revoked },
+                )
+                persistSettings(settings)
+            }
+        }
+
         val active = if (_state.value.activePluginId == pluginId) {
             plugins.firstOrNull { it.enabled }?.manifest?.id ?: ""
         } else {
@@ -350,13 +375,104 @@ class AppViewModel(
         _effects.tryEmit(Effect.OpenPlayer(url, title, allowed))
     }
 
+    /** Stream a source into app-private storage through the native resumable
+     * downloader. The same confirmed-media-host gate as playback applies, and
+     * the core re-checks it on every range request. */
+    fun downloadSource(url: String, title: String, quality: Int) {
+        // Derive the allowlist from the active plugin exactly as playSource does,
+        // so playback and download grant the same confirmed media hosts.
+        val confirmed = _state.value.settings.confirmedDomains.toSet()
+        val declared = _state.value.activePlugin?.manifest?.site?.mediaHosts.orEmpty()
+        val allowed = declared.filter { it in confirmed }
+        if (allowed.isEmpty()) {
+            toast("No confirmed media host for download")
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(isLoading = true) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val total = repo.download(title, url, allowed)
+                    repo.upsertDownload(
+                        DownloadRecord(
+                            title = title,
+                            quality = quality,
+                            total = total,
+                            createdAt = System.currentTimeMillis(),
+                        )
+                    )
+                    repo.loadDownloads()
+                }
+            }
+            result.fold(
+                onSuccess = { list ->
+                    _state.update { it.copy(isLoading = false, downloads = list) }
+                    toast("Saved offline")
+                },
+                onFailure = { e ->
+                    _state.update { it.copy(isLoading = false) }
+                    toast(friendlyError(e, "Download failed"))
+                },
+            )
+        }
+    }
+
+    fun removeDownload(title: String) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { repo.removeDownload(title) } }
+            result.fold(
+                onSuccess = { list -> _state.update { it.copy(downloads = list) } },
+                onFailure = { toast("Remove failed") },
+            )
+        }
+    }
+
+    /** Offline playback opens a local file already verified by the core; no
+     * network host is involved, so no allowlist is needed here. Path resolution
+     * touches the filesystem through JNI, so keep it off the main thread. */
+    fun playDownloaded(title: String) {
+        viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) {
+                runCatching { repo.mediaPath(title) }.getOrNull()
+            }
+            if (path == null) {
+                toast("Offline file missing")
+                return@launch
+            }
+            _effects.tryEmit(Effect.OpenLocalPlayer(path, title))
+        }
+    }
+
+    fun refreshDownloads() {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { repo.loadDownloads() } }
+            result.onSuccess { list -> _state.update { it.copy(downloads = list) } }
+        }
+    }
+
     fun consumeMessage() = _state.update { it.copy(message = null) }
+
+    /** Single channel for all on-disk writes. Runs off the main thread and
+     * surfaces failures to the UI instead of silently swallowing them, so the
+     * in-memory state never diverges from storage without the user knowing. */
+    private fun writeIo(fallback: String, block: () -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching(block) }
+            result.onFailure { e ->
+                _state.update { it.copy(message = friendlyError(e, "$fallback failed")) }
+            }
+        }
+    }
 
     private fun persistSettings(settings: Settings) {
         _state.update { it.copy(settings = settings) }
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { saveSettings(settings) } }
-        }
+        writeIo("Save settings") { saveSettings(settings) }
+    }
+
+    /** Plugin writes cross JNI into on-disk JSON. In-memory state is updated
+     * by the caller; persistence runs through the shared write channel. */
+    private fun persistPlugins(plugins: List<InstalledPlugin>) {
+        writeIo("Save source") { repo.savePlugins(plugins) }
     }
 
     private fun applyCards(cards: List<Card>) {

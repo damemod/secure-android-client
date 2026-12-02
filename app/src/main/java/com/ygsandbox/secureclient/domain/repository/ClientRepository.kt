@@ -2,6 +2,7 @@ package com.ygsandbox.secureclient.domain.repository
 
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
@@ -42,12 +43,20 @@ interface ClientRepository {
 
     fun validateBridgeUrl(raw: String): String
 
-    /** Download only from media hosts in [confirmedDomains] that the active
-     * plugin declares. The native core re-checks the allowlist on every range
-     * request, so this filter is the first gate, not the only one. The repo's
-     * app-private root is used; callers cannot redirect writes elsewhere. */
-    fun download(title: String, url: String, confirmedDomains: Set<String>): Long
+    /** Download only from [allowedHosts], the active plugin's media hosts
+     * already intersected with the user-confirmed domains by the caller. The
+     * native core re-checks the host on every range request, so this is the
+     * first gate, not the only one. The repo's app-private root is used;
+     * callers cannot redirect writes elsewhere. */
+    fun download(title: String, url: String, allowedHosts: List<String>): Long
     fun verifyFile(title: String): Long
+
+    /** Offline library metadata. Playback paths are derived by the core from
+     * the title; records never carry remote URLs. */
+    fun loadDownloads(): List<DownloadRecord>
+    fun upsertDownload(record: DownloadRecord)
+    fun removeDownload(title: String): List<DownloadRecord>
+    fun mediaPath(title: String): String
 
     /** Fetch an allowlisted thumbnail into app-private storage; returns a relative path. */
     fun fetchThumbnail(url: String, allowed: List<String>): String

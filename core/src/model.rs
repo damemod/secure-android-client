@@ -122,6 +122,17 @@ pub struct PluginManifest {
     pub feature: Option<FeatureSpec>,
 }
 
+/// A completed local media item shown in the offline library. It carries no
+/// remote URL: playback and verification derive the app-private path from the
+/// title, so nothing here can widen the network allowlist.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct DownloadRecord {
+    pub title: String,
+    pub quality: u32,
+    pub total: u64,
+    pub created_at: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct InstalledPlugin {
     pub manifest: PluginManifest,

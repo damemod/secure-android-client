@@ -1,5 +1,7 @@
 package com.ygsandbox.secureclient.presentation
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,14 +12,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -146,33 +154,74 @@ fun HistoryScreen(state: AppState, vm: AppViewModel) {
 }
 
 @Composable
+fun DownloadScreen(state: AppState, vm: AppViewModel) {
+    Column(Modifier.fillMaxSize().padding(8.dp)) {
+        Text("Offline library", style = MaterialTheme.typography.titleMedium)
+        if (state.downloads.isEmpty()) {
+            Text(
+                "No offline items yet. Use Download on a source to save it here.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        } else {
+            LazyColumn {
+                items(state.downloads, key = { it.title }) { record ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(record.title, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "${record.quality}p · ${formatBytes(record.total)}",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        IconButton(onClick = { vm.playDownloaded(record.title) }) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play offline")
+                        }
+                        IconButton(onClick = { vm.removeDownload(record.title) }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Remove offline item")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(total: Long): String = when {
+    total <= 0 -> "unknown size"
+    total < 1024 -> "$total B"
+    total < 1024 * 1024 -> "${total / 1024} KB"
+    else -> "${total / (1024 * 1024)} MB"
+}
+
+@Composable
 fun DetailScreen(
     detail: Detail,
     isFavorite: Boolean,
     isWatched: Boolean,
-    onBack: () -> Unit,
     onFavorite: () -> Unit,
     onWatched: (Boolean) -> Unit,
     onPlay: (String, String) -> Unit,
+    onDownload: (String, String, Int) -> Unit,
+    onOpenRelated: (String) -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize().padding(8.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.IconButton(onClick = onBack) {
-                    androidx.compose.material3.Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                    )
-                }
-                Text(detail.title, style = MaterialTheme.typography.titleMedium)
-            }
+            Text(detail.title, style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(8.dp))
             if (detail.description.isNotBlank()) {
                 Text(detail.description, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
             }
             if (detail.tags.isNotEmpty()) {
-                Text(detail.tags.joinToString(" · "), style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    detail.tags.forEach { tag ->
+                        AssistChip(onClick = {}, label = { Text(tag) })
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -181,7 +230,7 @@ fun DetailScreen(
                 }
                 Spacer(Modifier.padding(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = isWatched, onCheckedChange = onWatched)
+                    Switch(checked = isWatched, onCheckedChange = onWatched)
                     Text("Watched")
                 }
             }
@@ -189,11 +238,16 @@ fun DetailScreen(
             Text("Sources", style = MaterialTheme.typography.titleSmall)
         }
         items(detail.sources, key = { it.url }) { source ->
-            Button(
-                onClick = { onPlay(source.url, detail.title) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-            ) {
-                Text("${source.label} · ${source.quality}p")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = { onPlay(source.url, detail.title) },
+                    modifier = Modifier.weight(1f).padding(vertical = 2.dp),
+                ) {
+                    Text("${source.label} · ${source.quality}p")
+                }
+                IconButton(onClick = { onDownload(source.url, detail.title, source.quality) }) {
+                    Icon(Icons.Filled.Download, contentDescription = "Download")
+                }
             }
         }
         item {
@@ -201,7 +255,10 @@ fun DetailScreen(
             Text("Related", style = MaterialTheme.typography.titleSmall)
         }
         items(detail.related, key = { it.id }) { card ->
-            Text(card.title, Modifier.padding(4.dp))
+            ListItem(
+                headlineContent = { Text(card.title) },
+                modifier = Modifier.clickable { onOpenRelated(card.id) },
+            )
         }
     }
 }
@@ -261,34 +318,38 @@ fun SettingsScreen(state: AppState, vm: AppViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Theme", Modifier.weight(1f))
                 listOf("system", "light", "dark").forEach { mode ->
-                    Button(onClick = { vm.onThemeModeChanged(mode) }) {
-                        Text(mode)
-                    }
+                    val selected = s.themeMode == mode
+                    Button(
+                        onClick = { vm.onThemeModeChanged(mode) },
+                        colors = if (selected) ButtonDefaults.buttonColors()
+                            else ButtonDefaults.outlinedButtonColors(),
+                        modifier = Modifier.padding(end = 4.dp),
+                    ) { Text(mode) }
                 }
             }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = s.eyeComfort, onCheckedChange = vm::onEyeComfortChanged)
+                Switch(checked = s.eyeComfort, onCheckedChange = vm::onEyeComfortChanged)
                 Text("Eye comfort (warm palette)")
             }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = s.showImages, onCheckedChange = vm::onShowImagesChanged)
+                Switch(checked = s.showImages, onCheckedChange = vm::onShowImagesChanged)
                 Text("Show thumbnails (allowlisted, local)")
             }
         }
         item { Spacer(Modifier.height(8.dp)); Text("Playback & privacy", style = MaterialTheme.typography.titleMedium) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = s.autoplay, onCheckedChange = vm::onAutoplayChanged)
+                Switch(checked = s.autoplay, onCheckedChange = vm::onAutoplayChanged)
                 Text("Autoplay")
             }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = s.hideWatched, onCheckedChange = vm::onHideWatchedChanged)
+                Switch(checked = s.hideWatched, onCheckedChange = vm::onHideWatchedChanged)
                 Text("Hide watched")
             }
         }
@@ -296,7 +357,13 @@ fun SettingsScreen(state: AppState, vm: AppViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Quality", Modifier.weight(1f))
                 listOf(480, 720, 1080).forEach { q ->
-                    Button(onClick = { vm.onQualityChanged(q) }) { Text("$q") }
+                    val selected = s.quality == q
+                    Button(
+                        onClick = { vm.onQualityChanged(q) },
+                        colors = if (selected) ButtonDefaults.buttonColors()
+                            else ButtonDefaults.outlinedButtonColors(),
+                        modifier = Modifier.padding(end = 4.dp),
+                    ) { Text("$q") }
                 }
             }
         }

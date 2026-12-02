@@ -3,6 +3,7 @@ package com.ygsandbox.secureclient.data
 import com.ygsandbox.secureclient.core.NativeBridge
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
@@ -104,17 +105,21 @@ class ClientRepositoryImpl(
 
     override fun validateBridgeUrl(raw: String): String = native.validateBridgeUrlDecoded(raw)
 
-    override fun download(title: String, url: String, confirmedDomains: Set<String>): Long {
-        val site = loadPlugins().firstNotNullOfOrNull { it.manifest.site }
-            ?: throw IllegalStateException("no plugin with media hosts")
-        // A declaration is not a grant: only hosts the user confirmed may be
-        // contacted. This mirrors playSource and avoids a downloaded bypass.
-        val allowed = site.mediaHosts.filter { it in confirmedDomains }
-        if (allowed.isEmpty()) throw IllegalStateException("no confirmed media host")
-        return native.resumeDownloadDecoded(root, title, url, allowed)
+    override fun download(title: String, url: String, allowedHosts: List<String>): Long {
+        // allowedHosts is the active plugin's media hosts already intersected
+        // with user-confirmed domains. Fail closed if the caller supplies none;
+        // the native core independently re-checks every range request.
+        if (allowedHosts.isEmpty()) throw IllegalStateException("no confirmed media host")
+        return native.resumeDownloadDecoded(root, title, url, allowedHosts)
     }
 
     override fun verifyFile(title: String): Long = native.storageVerifyFile(root, title)
+
+    override fun loadDownloads(): List<DownloadRecord> = native.storageLoadDownloads(root)
+    override fun upsertDownload(record: DownloadRecord) = native.storageUpsertDownload(root, record)
+    override fun removeDownload(title: String): List<DownloadRecord> =
+        native.storageRemoveDownload(root, title)
+    override fun mediaPath(title: String): String = native.mediaPathDecoded(root, title)
 
     override fun fetchThumbnail(url: String, allowed: List<String>): String =
         native.fetchThumbnailDecoded(root, url, allowed)

@@ -2,10 +2,11 @@ package com.ygsandbox.secureclient.presentation
 
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 
-enum class Tab { Home, Search, Favorites, History, Plugins, Settings }
+enum class Tab { Home, Search, Favorites, History, Downloads, Plugins, Settings }
 
 data class AppState(
     val tab: Tab = Tab.Home,
@@ -15,6 +16,7 @@ data class AppState(
     val cards: List<Card> = emptyList(),
     val favorites: List<Card> = emptyList(),
     val history: List<Card> = emptyList(),
+    val downloads: List<DownloadRecord> = emptyList(),
     val detail: Detail? = null,
     val query: String = "",
     val page: Int = 1,
@@ -34,4 +36,6 @@ data class AppState(
 sealed interface Effect {
     data class Toast(val text: String) : Effect
     data class OpenPlayer(val url: String, val title: String, val allowed: List<String>) : Effect
+    /** Local app-private file playback: no network allowlist is involved. */
+    data class OpenLocalPlayer(val path: String, val title: String) : Effect
 }

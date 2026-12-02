@@ -46,6 +46,16 @@ data class Settings(
     val connectionMode: String = "direct",
 )
 
+/** One item in the offline library. No remote URL: playback derives the
+ * app-private path from the title through the native core. */
+@Serializable
+data class DownloadRecord(
+    val title: String = "",
+    val quality: Int = 0,
+    val total: Long = 0,
+    val createdAt: Long = 0,
+)
+
 @Serializable
 data class InstalledPlugin(
     val manifest: PluginManifest,

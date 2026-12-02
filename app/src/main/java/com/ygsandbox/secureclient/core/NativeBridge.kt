@@ -148,6 +148,15 @@ object NativeBridge {
     fun storageVerifyFile(root: String, title: String): Long =
         unwrap(storageOp("verifyFile", root, json.encodeToString(title)))
 
+    fun storageLoadDownloads(root: String): List<com.ygsandbox.secureclient.domain.model.DownloadRecord> =
+        unwrap(storageOp("loadDownloads", root, "{}"))
+
+    fun storageUpsertDownload(root: String, record: com.ygsandbox.secureclient.domain.model.DownloadRecord) =
+        unwrapUnit(storageOp("upsertDownload", root, json.encodeToString(record)))
+
+    fun storageRemoveDownload(root: String, title: String): List<com.ygsandbox.secureclient.domain.model.DownloadRecord> =
+        unwrap(storageOp("removeDownload", root, json.encodeToString(title)))
+
     @Serializable
     private data class WatchedPayload(val id: String, val watched: Boolean)
 

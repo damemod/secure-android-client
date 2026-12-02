@@ -2,7 +2,7 @@
 //! checked to remain inside it, so a stored name can never escape the sandbox.
 
 use crate::error::{CoreError, Result};
-use crate::model::{Card, InstalledPlugin, Settings};
+use crate::model::{Card, DownloadRecord, InstalledPlugin, Settings};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -140,6 +140,56 @@ pub fn save_cards(root: &Path, name: &str, cards: &[Card]) -> Result<()> {
     write_json(&confined_path(root, file)?, &capped)
 }
 
+fn read_downloads(root: &Path) -> Result<Vec<DownloadRecord>> {
+    Ok(read_json::<Vec<DownloadRecord>>(&confined_path(
+        root,
+        "downloads.json",
+    )?)?
+    .unwrap_or_default())
+}
+
+pub fn save_downloads(root: &Path, records: &[DownloadRecord]) -> Result<()> {
+    write_json(&confined_path(root, "downloads.json")?, records)
+}
+
+/// Offline library records. Each entry is re-verified on load so a record
+/// whose media file was removed or truncated never reaches the UI as playable.
+pub fn load_downloads(root: &Path) -> Result<Vec<DownloadRecord>> {
+    let mut verified = Vec::new();
+    for record in read_downloads(root)? {
+        if crate::download::verify_file(root, &record.title).unwrap_or(0) > 0 {
+            verified.push(record);
+        }
+    }
+    Ok(verified)
+}
+
+/// Add or replace one record keyed by title, bounded to the newest 200. Uses
+/// the raw store, not the UI-filtered view, so in-progress entries survive.
+pub fn upsert_download(root: &Path, record: DownloadRecord) -> Result<Vec<DownloadRecord>> {
+    let mut records = read_downloads(root)?;
+    records.retain(|r| r.title != record.title);
+    records.push(record);
+    if records.len() > 200 {
+        let excess = records.len() - 200;
+        records.drain(..excess);
+    }
+    save_downloads(root, &records)?;
+    Ok(records)
+}
+
+/// Remove a record and its app-private media file. Deletion goes through the
+/// same confined path used by the downloader, so a title cannot escape root.
+pub fn remove_download(root: &Path, title: &str) -> Result<Vec<DownloadRecord>> {
+    if let Ok(path) = crate::download::media_path(root, title) {
+        let _ = fs::remove_file(path);
+    }
+    let mut records = read_downloads(root)?;
+    records.retain(|r| r.title != title);
+    save_downloads(root, &records)?;
+    Ok(records)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,6 +254,52 @@ mod tests {
             load_plugins(&root).unwrap().is_empty(),
             "tampered plugin dropped"
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn download_records_only_load_when_media_file_exists() {
+        let root = std::env::temp_dir().join(format!("sc-dl-{}", std::process::id()));
+        let _ = fs::create_dir_all(&root);
+        let good = DownloadRecord {
+            title: "video one".into(),
+            quality: 720,
+            total: 100,
+            created_at: 1,
+        };
+        let ghost = DownloadRecord {
+            title: "never downloaded".into(),
+            ..Default::default()
+        };
+        // Seed records directly: load must drop the one without a media file.
+        save_downloads(&root, &[good.clone(), ghost]).unwrap();
+        let loaded = load_downloads(&root).unwrap();
+        assert_eq!(loaded.len(), 0, "no media files exist yet");
+
+        // Creating a real media file makes exactly that record playable again.
+        let path = crate::download::media_path(&root, &good.title).unwrap();
+        fs::write(&path, b"video bytes").unwrap();
+        let loaded = load_downloads(&root).unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].title, "video one");
+
+        // upsert replaces by title and bounds the newest 200.
+        for i in 0..205 {
+            upsert_download(
+                &root,
+                DownloadRecord {
+                    title: format!("n{i}"),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(load_downloads(&root).unwrap().len(), 200);
+
+        // remove deletes both the record and its app-private file.
+        let remaining = remove_download(&root, "video one").unwrap();
+        assert!(remaining.iter().all(|r| r.title != "video one"));
+        assert!(!path.exists(), "media file removed with the record");
         let _ = fs::remove_dir_all(&root);
     }
 
