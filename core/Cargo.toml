@@ -1,0 +1,30 @@
+[package]
+name = "secure_core"
+version = "0.1.0"
+edition = "2021"
+description = "Local-first client core: allowlisted networking, zero-injection parsing, declarative plugins"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+jni-bridge = ["dep:jni"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+scraper = "0.23"
+html5ever = "0.29"
+ureq = { version = "2", features = ["gzip"] }
+once_cell = "1"
+thiserror = "2"
+regex = "1"
+sha2 = "0.10"
+hex = "0.4"
+url = "2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", optional = true }
+
+[dev-dependencies]
