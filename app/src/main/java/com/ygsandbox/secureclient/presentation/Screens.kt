@@ -2,6 +2,7 @@ package com.ygsandbox.secureclient.presentation
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,22 +10,35 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,11 +48,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.presentation.components.TactileButton
+import com.ygsandbox.secureclient.presentation.components.TactileIconButton
+import com.ygsandbox.secureclient.presentation.components.TactileTonalButton
 import com.ygsandbox.secureclient.presentation.components.VideoCard
+import com.ygsandbox.secureclient.presentation.theme.PALETTE_OPTIONS
 import java.io.File
 
 @Composable
@@ -62,27 +81,19 @@ private fun CardList(
     showPager: Boolean = true,
 ) {
     when {
-        state.isLoading -> CircularProgressIndicator(Modifier.padding(16.dp))
-        cards.isEmpty() -> {
-            // Keep navigation controls reachable even on an empty page; the
-            // hint itself is a button that opens the plugin setup screen.
-            Column(Modifier.padding(16.dp)) {
-                Text("No items. Add a source to begin.")
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = { vm.onTab(Tab.Plugins) }) { Text("Add source") }
-                if (showPager) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = vm::previousPage, enabled = state.page > 1) { Text("Prev") }
-                        Spacer(Modifier.weight(1f))
-                        Text("Page ${state.page}")
-                        Spacer(Modifier.weight(1f))
-                        Button(onClick = vm::nextPage) { Text("Next") }
-                    }
-                }
-            }
+        state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
         }
-        else -> LazyColumn(Modifier.fillMaxSize()) {
+        cards.isEmpty() -> EmptyState(onAddSource = { vm.onTab(Tab.Plugins) })
+        else -> LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 160.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                horizontal = 12.dp, vertical = 8.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             items(cards, key = { it.id }) { card ->
                 VideoCard(
                     card = card,
@@ -93,17 +104,8 @@ private fun CardList(
                 )
             }
             if (showPager) {
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(onClick = vm::previousPage, enabled = state.page > 1) { Text("Prev") }
-                        Spacer(Modifier.weight(1f))
-                        Text("Page ${state.page}")
-                        Spacer(Modifier.weight(1f))
-                        Button(onClick = vm::nextPage) { Text("Next") }
-                    }
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Pager(page = state.page, onPrev = vm::previousPage, onNext = vm::nextPage)
                 }
             }
         }
@@ -111,27 +113,101 @@ private fun CardList(
 }
 
 @Composable
+private fun EmptyState(onAddSource: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(64.dp),
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Nothing here yet",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Add a source to start building your library.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(18.dp))
+            FilledTonalButton(onClick = onAddSource) { Text("Add source") }
+        }
+    }
+}
+
+@Composable
+private fun Pager(page: Int, onPrev: () -> Unit, onNext: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        FilledTonalButton(onClick = onPrev, enabled = page > 1) { Text("Previous") }
+        Spacer(Modifier.width(16.dp))
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) {
+            Text(
+                "Page $page",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        FilledTonalButton(onClick = onNext) { Text("Next") }
+    }
+}
+
+@Composable
 fun ListingScreen(state: AppState, vm: AppViewModel) {
     val favoriteIds = state.favorites.map { it.id }.toSet()
-    Column(Modifier.fillMaxSize().padding(8.dp)) {
+    Column(Modifier.fillMaxSize()) {
         if (state.tab == Tab.Search) {
             var text by remember { mutableStateOf(state.query) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("Search") },
+                    placeholder = { Text("Search titles") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f),
                 )
-                Button(onClick = { vm.submitSearch(text) }) { Text("Go") }
+                Spacer(Modifier.width(8.dp))
+                FilledTonalButton(onClick = { vm.submitSearch(text) }) { Text("Search") }
             }
         }
         if (state.plugins.isNotEmpty()) {
-            Text(
-                "Source: ${state.activePluginId.ifBlank { "none" }}",
-                style = MaterialTheme.typography.labelSmall,
-            )
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                AssistChip(
+                    onClick = { vm.onTab(Tab.Plugins) },
+                    label = {
+                        Text(
+                            if (state.activePluginId.isBlank()) "No source selected"
+                            else "Source: ${state.activePluginId}",
+                        )
+                    },
+                )
+            }
         }
         CardList(state, state.cards, favoriteIds, vm)
     }
@@ -139,49 +215,80 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
 
 @Composable
 fun FavoriteScreen(state: AppState, vm: AppViewModel) {
-    Column(Modifier.fillMaxSize().padding(8.dp)) {
-        Text("Favorites", style = MaterialTheme.typography.titleMedium)
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            "Saved",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
+        )
         CardList(state, state.favorites, state.favorites.map { it.id }.toSet(), vm, showPager = false)
     }
 }
 
 @Composable
 fun HistoryScreen(state: AppState, vm: AppViewModel) {
-    Column(Modifier.fillMaxSize().padding(8.dp)) {
-        Text("History", style = MaterialTheme.typography.titleMedium)
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            "History",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
+        )
         CardList(state, state.history, state.favorites.map { it.id }.toSet(), vm, showPager = false)
     }
 }
 
 @Composable
 fun DownloadScreen(state: AppState, vm: AppViewModel) {
-    Column(Modifier.fillMaxSize().padding(8.dp)) {
-        Text("Offline library", style = MaterialTheme.typography.titleMedium)
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            "Offline library",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
+        )
         if (state.downloads.isEmpty()) {
-            Text(
-                "No offline items yet. Use Download on a source to save it here.",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            EmptyState(onAddSource = { vm.onTab(Tab.Home) })
         } else {
-            LazyColumn {
+            LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
                 items(state.downloads, key = { it.title }) { record ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(record.title, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "${record.quality}p · ${formatBytes(record.total)}",
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                        IconButton(onClick = { vm.playDownloaded(record.title) }) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play offline")
-                        }
-                        IconButton(onClick = { vm.removeDownload(record.title) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Remove offline item")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(46.dp),
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(record.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                                Text(
+                                    "${record.quality}p · ${formatBytes(record.total)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TactileIconButton(
+                                onClick = { vm.playDownloaded(record.title) },
+                                contentDescription = "Play offline",
+                            ) {
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            }
+                            TactileIconButton(
+                                onClick = { vm.removeDownload(record.title) },
+                                contentDescription = "Remove offline item",
+                            ) {
+                                Icon(Icons.Filled.Delete, contentDescription = null)
+                            }
                         }
                     }
                 }
@@ -208,55 +315,137 @@ fun DetailScreen(
     onDownload: (String, String, Int) -> Unit,
     onOpenRelated: (String) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize().padding(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Text(detail.title, style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(8.dp))
-            if (detail.description.isNotBlank()) {
-                Text(detail.description, style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(8.dp))
-            }
-            if (detail.tags.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    detail.tags.forEach { tag ->
-                        AssistChip(onClick = {}, label = { Text(tag) })
+            // Hero header with a soft branded gradient behind the title.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.surface,
+                            ),
+                        ),
+                    )
+                    .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp),
+            ) {
+                Column {
+                    Text(
+                        detail.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    if (detail.description.isNotBlank()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            detail.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onFavorite) {
-                    Text(if (isFavorite) "Unsave" else "Save")
-                }
-                Spacer(Modifier.padding(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = isWatched, onCheckedChange = onWatched)
-                    Text("Watched")
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text("Sources", style = MaterialTheme.typography.titleSmall)
         }
-        items(detail.sources, key = { it.url }) { source ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = { onPlay(source.url, detail.title) },
-                    modifier = Modifier.weight(1f).padding(vertical = 2.dp),
-                ) {
-                    Text("${source.label} · ${source.quality}p")
+        item {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                if (detail.tags.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    ) {
+                        detail.tags.forEach { tag ->
+                            AssistChip(onClick = {}, label = { Text(tag) })
+                        }
+                    }
                 }
-                IconButton(onClick = { onDownload(source.url, detail.title, source.quality) }) {
-                    Icon(Icons.Filled.Download, contentDescription = "Download")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TactileButton(onClick = onFavorite) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Filled.Favorite
+                            else Icons.Filled.FavoriteBorder,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isFavorite) "Saved" else "Save")
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Switch(checked = isWatched, onCheckedChange = onWatched)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Watched", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
             }
         }
         item {
-            Spacer(Modifier.height(12.dp))
-            Text("Related", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Sources",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+            )
+        }
+        items(detail.sources, key = { it.url }) { source ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TactileTonalButton(
+                        onClick = { onPlay(source.url, detail.title) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("${source.label} · ${source.quality}p")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TactileIconButton(
+                        onClick = { onDownload(source.url, detail.title, source.quality) },
+                        contentDescription = "Download",
+                    ) {
+                        Icon(Icons.Filled.Download, contentDescription = null)
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                "Related",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
+            )
         }
         items(detail.related, key = { it.id }) { card ->
             ListItem(
                 headlineContent = { Text(card.title) },
+                leadingContent = {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                },
                 modifier = Modifier.clickable { onOpenRelated(card.id) },
             )
         }
@@ -265,44 +454,99 @@ fun DetailScreen(
 
 @Composable
 fun PluginScreen(state: AppState, vm: AppViewModel) {
-    Column(Modifier.fillMaxSize().padding(8.dp)) {
-        Text("Plugins (declarative JSON only)", style = MaterialTheme.typography.titleMedium)
-        var text by remember { mutableStateOf(state.pluginImportText) }
-        OutlinedTextField(
-            value = text,
-            onValueChange = {
-                text = it
-                vm.onPluginImportTextChanged(it)
-            },
-            label = { Text("Paste plugin manifest") },
-            modifier = Modifier.fillMaxWidth().height(120.dp),
-        )
-        Button(onClick = vm::importPluginFromText) { Text("Import") }
-        Spacer(Modifier.height(8.dp))
-        LazyColumn {
-            items(state.plugins, key = { it.manifest.id }) { plugin ->
-                Column(Modifier.fillMaxWidth().padding(8.dp)) {
-                    Text("${plugin.manifest.name} (${plugin.manifest.id})")
-                    val siteDomains = plugin.manifest.site?.domains.orEmpty()
-                    val mediaHosts = plugin.manifest.site?.mediaHosts.orEmpty()
-                    // Show every host the plugin can reach. Confirming grants
-                    // access to both lists, so the user must see both up front.
-                    Text("Sites: ${siteDomains.joinToString(", ").ifBlank { "none" }}", style = MaterialTheme.typography.labelSmall)
-                    Text("Media: ${mediaHosts.joinToString(", ").ifBlank { "none" }}", style = MaterialTheme.typography.labelSmall)
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text("Sources", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Declarative JSON only. No code is executed.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    var text by remember { mutableStateOf(state.pluginImportText) }
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = {
+                            text = it
+                            vm.onPluginImportTextChanged(it)
+                        },
+                        label = { Text("Paste plugin manifest") },
+                        modifier = Modifier.fillMaxWidth().height(120.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    TactileButton(
+                        onClick = vm::importPluginFromText,
+                        enabled = text.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Import source")
+                    }
+                }
+            }
+        }
+        items(state.plugins, key = { it.manifest.id }) { plugin ->
+            val siteDomains = plugin.manifest.site?.domains.orEmpty()
+            val mediaHosts = plugin.manifest.site?.mediaHosts.orEmpty()
+            val selected = state.activePluginId == plugin.manifest.id
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                ),
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        "${plugin.manifest.name} (${plugin.manifest.id})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Sites: ${siteDomains.joinToString(", ").ifBlank { "none" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Text(
+                        "Media: ${mediaHosts.joinToString(", ").ifBlank { "none" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Spacer(Modifier.height(12.dp))
                     if (!plugin.domainConfirmed) {
-                        Button(onClick = { vm.confirmPluginDomain(plugin.manifest.id) }) {
+                        TactileTonalButton(
+                            onClick = { vm.confirmPluginDomain(plugin.manifest.id) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text("Confirm ${siteDomains.size + mediaHosts.size} domains")
                         }
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(
-                                selected = state.activePluginId == plugin.manifest.id,
+                                selected = selected,
                                 onClick = { vm.onPluginSelected(plugin.manifest.id) },
                             )
-                            Text("Use this source")
+                            Text("Use this source", style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.weight(1f))
+                            TactileIconButton(
+                                onClick = { vm.removePlugin(plugin.manifest.id) },
+                                contentDescription = "Remove source",
+                            ) {
+                                Icon(Icons.Filled.Delete, contentDescription = null)
+                            }
                         }
                     }
-                    Button(onClick = { vm.removePlugin(plugin.manifest.id) }) { Text("Remove") }
                 }
             }
         }
@@ -310,90 +554,134 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
 }
 
 @Composable
+private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+        )
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { content() }
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(checked: Boolean, label: String, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clickable { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun <T> ChoiceRow(
+    label: String,
+    options: List<T>,
+    selected: T,
+    render: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { option ->
+            val isSelected = option == selected
+            FilledTonalButton(
+                onClick = { onSelect(option) },
+                colors = if (isSelected) ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) else ButtonDefaults.filledTonalButtonColors(),
+                modifier = Modifier.weight(1f),
+            ) { Text(render(option)) }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+}
+
+@Composable
 fun SettingsScreen(state: AppState, vm: AppViewModel) {
     val s = state.settings
-    LazyColumn(Modifier.fillMaxSize().padding(8.dp)) {
-        item { Text("Appearance", style = MaterialTheme.typography.titleMedium) }
+    LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Theme", Modifier.weight(1f))
-                listOf("system", "light", "dark").forEach { mode ->
-                    val selected = s.themeMode == mode
-                    Button(
-                        onClick = { vm.onThemeModeChanged(mode) },
-                        colors = if (selected) ButtonDefaults.buttonColors()
-                            else ButtonDefaults.outlinedButtonColors(),
-                        modifier = Modifier.padding(end = 4.dp),
-                    ) { Text(mode) }
-                }
-            }
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = s.eyeComfort, onCheckedChange = vm::onEyeComfortChanged)
-                Text("Eye comfort (warm palette)")
-            }
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = s.showImages, onCheckedChange = vm::onShowImagesChanged)
-                Text("Show thumbnails (allowlisted, local)")
-            }
-        }
-        item { Spacer(Modifier.height(8.dp)); Text("Playback & privacy", style = MaterialTheme.typography.titleMedium) }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = s.autoplay, onCheckedChange = vm::onAutoplayChanged)
-                Text("Autoplay")
-            }
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = s.hideWatched, onCheckedChange = vm::onHideWatchedChanged)
-                Text("Hide watched")
-            }
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Quality", Modifier.weight(1f))
-                listOf(480, 720, 1080).forEach { q ->
-                    val selected = s.quality == q
-                    Button(
-                        onClick = { vm.onQualityChanged(q) },
-                        colors = if (selected) ButtonDefaults.buttonColors()
-                            else ButtonDefaults.outlinedButtonColors(),
-                        modifier = Modifier.padding(end = 4.dp),
-                    ) { Text("$q") }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(8.dp)); Text("Connection", style = MaterialTheme.typography.titleMedium) }
-        item {
-            Text("Mode", style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                listOf("direct", "relay", "auto").forEach { mode ->
-                    Button(
-                        onClick = { vm.onConnectionModeChanged(mode) },
-                        colors = if (s.connectionMode == mode) ButtonDefaults.buttonColors()
-                            else ButtonDefaults.outlinedButtonColors(),
-                        modifier = Modifier.padding(end = 4.dp),
-                    ) { Text(mode) }
-                }
-            }
             Text(
-                "auto: try direct, then relay. Confirm domains still blocks every request.",
-                style = MaterialTheme.typography.bodySmall,
+                "Settings",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
             )
         }
         item {
-            var bridge by remember { mutableStateOf(s.bridgeUrl) }
-            OutlinedTextField(
-                value = bridge,
-                onValueChange = { bridge = it },
-                label = { Text("Relay URL (optional)") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(onClick = { vm.onBridgeUrlChanged(bridge) }) { Text("Save relay") }
+            SettingsGroup("Appearance") {
+                ChoiceRow("Theme", listOf("system", "light", "dark"), s.themeMode, { it }) {
+                    vm.onThemeModeChanged(it)
+                }
+                // Palette chips in two rows; "dynamic" keeps wallpaper-based
+                // color on Android 12+. Presets are neutral, fixed accents.
+                Text("Color palette", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+                val paletteRows = listOf(PALETTE_OPTIONS.take(4), PALETTE_OPTIONS.drop(4))
+                paletteRows.forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { palette ->
+                            FilterChip(
+                                selected = s.palette == palette,
+                                onClick = { vm.onPaletteChanged(palette) },
+                                label = { Text(palette.replaceFirstChar { it.uppercase() }) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                SwitchRow(s.eyeComfort, "Eye comfort (warm palette)", vm::onEyeComfortChanged)
+                SwitchRow(s.showImages, "Show thumbnails (local)", vm::onShowImagesChanged)
+            }
+        }
+        item {
+            SettingsGroup("Playback & privacy") {
+                SwitchRow(s.autoplay, "Autoplay", vm::onAutoplayChanged)
+                SwitchRow(s.hideWatched, "Hide watched", vm::onHideWatchedChanged)
+                ChoiceRow("Preferred quality", listOf(480, 720, 1080), s.quality, { "${it}p" }) {
+                    vm.onQualityChanged(it)
+                }
+            }
+        }
+        item {
+            SettingsGroup("Connection") {
+                ChoiceRow("Mode", listOf("direct", "relay", "auto"), s.connectionMode, { it }) {
+                    vm.onConnectionModeChanged(it)
+                }
+                Text(
+                    "auto: try direct, then relay. Confirming domains still blocks every request.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                var bridge by remember { mutableStateOf(s.bridgeUrl) }
+                OutlinedTextField(
+                    value = bridge,
+                    onValueChange = { bridge = it },
+                    label = { Text("Relay URL (optional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(8.dp))
+                TactileTonalButton(
+                    onClick = { vm.onBridgeUrlChanged(bridge) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Save relay") }
+            }
         }
     }
 }

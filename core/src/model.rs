@@ -40,6 +40,10 @@ pub struct Settings {
     /// Theme selection: "system", "light", or "dark".
     #[serde(default)]
     pub theme_mode: String,
+    /// Color palette id: "dynamic", "indigo", "ocean", "forest", "rose",
+    /// "amber", or "slate". Defaults to dynamic color.
+    #[serde(default = "default_palette")]
+    pub palette: String,
     /// Reduce blue light with a warm overlay.
     #[serde(default)]
     pub eye_comfort: bool,
@@ -49,6 +53,10 @@ pub struct Settings {
     /// Transport selection: "direct", "relay", or "auto" (direct then relay).
     #[serde(default)]
     pub connection_mode: String,
+}
+
+fn default_palette() -> String {
+    "dynamic".into()
 }
 
 impl Default for Settings {
@@ -62,6 +70,7 @@ impl Default for Settings {
             enabled_plugins: Vec::new(),
             confirmed_domains: Vec::new(),
             theme_mode: "system".into(),
+            palette: default_palette(),
             eye_comfort: false,
             show_images: false,
             connection_mode: "direct".into(),

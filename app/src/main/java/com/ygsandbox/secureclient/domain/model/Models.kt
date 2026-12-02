@@ -41,6 +41,7 @@ data class Settings(
     val enabledPlugins: List<String> = emptyList(),
     val confirmedDomains: List<String> = emptyList(),
     val themeMode: String = "system",
+    val palette: String = "dynamic",
     val eyeComfort: Boolean = false,
     val showImages: Boolean = false,
     val connectionMode: String = "direct",

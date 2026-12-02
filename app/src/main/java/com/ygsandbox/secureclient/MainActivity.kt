@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.state.collectAsStateWithLifecycle()
             AppTheme(
                 themeMode = state.settings.themeMode,
+                palette = state.settings.palette,
                 eyeComfort = state.settings.eyeComfort,
             ) {
                 AppScreen(state = state, vm = viewModel)

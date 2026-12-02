@@ -239,6 +239,8 @@ class AppViewModel(
 
     fun onThemeModeChanged(mode: String) = persistSettings(_state.value.settings.copy(themeMode = mode))
 
+    fun onPaletteChanged(palette: String) = persistSettings(_state.value.settings.copy(palette = palette))
+
     fun onEyeComfortChanged(value: Boolean) = persistSettings(_state.value.settings.copy(eyeComfort = value))
 
     fun onShowImagesChanged(value: Boolean) {
