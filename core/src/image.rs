@@ -46,9 +46,9 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
     // allowed extensions. Return the local path without another network call,
     // TLS handshake or JNI round trip. Re-check the allowlist first so a cached
     // hit never bypasses a domain the user has since unconfirmed.
-    let _ = net::is_allowed_url(&url, allowed)
-        .then_some(())
-        .ok_or_else(|| CoreError::HostNotAllowed(url.clone()))?;
+    if !net::is_allowed_url(&url, allowed) {
+        return Err(CoreError::HostNotAllowed(url));
+    }
     for ext in ["png", "jpg", "webp", "gif"] {
         let cached_rel = format!("thumbs/{}", image_name(&url, ext));
         if let Ok(cached_path) = image_path(root, &cached_rel) {
