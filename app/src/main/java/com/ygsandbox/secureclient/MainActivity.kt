@@ -1,0 +1,36 @@
+package com.ygsandbox.secureclient
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ygsandbox.secureclient.data.ClientRepositoryImpl
+import com.ygsandbox.secureclient.presentation.AppScreen
+import com.ygsandbox.secureclient.presentation.AppViewModel
+import com.ygsandbox.secureclient.presentation.theme.AppTheme
+
+class MainActivity : ComponentActivity() {
+    private val viewModel: AppViewModel by viewModels {
+        object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                val root = filesDir.absolutePath
+                return AppViewModel(ClientRepositoryImpl(root)) as T
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            AppTheme(
+                themeMode = state.settings.themeMode,
+                eyeComfort = state.settings.eyeComfort,
+            ) {
+                AppScreen(state = state, vm = viewModel)
+            }
+        }
+    }
+}

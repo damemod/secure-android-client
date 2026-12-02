@@ -37,6 +37,15 @@ pub struct Settings {
     pub download_dir: String,
     pub enabled_plugins: Vec<String>,
     pub confirmed_domains: Vec<String>,
+    /// Theme selection: "system", "light", or "dark".
+    #[serde(default)]
+    pub theme_mode: String,
+    /// Reduce blue light with a warm overlay.
+    #[serde(default)]
+    pub eye_comfort: bool,
+    /// Load card thumbnails through the allowlisted native channel.
+    #[serde(default)]
+    pub show_images: bool,
 }
 
 impl Default for Settings {
@@ -49,6 +58,9 @@ impl Default for Settings {
             download_dir: String::new(),
             enabled_plugins: Vec::new(),
             confirmed_domains: Vec::new(),
+            theme_mode: "system".into(),
+            eye_comfort: false,
+            show_images: false,
         }
     }
 }

@@ -1,0 +1,93 @@
+package com.ygsandbox.secureclient.data
+
+import com.ygsandbox.secureclient.core.NativeBridge
+import com.ygsandbox.secureclient.domain.model.Card
+import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.domain.model.InstalledPlugin
+import com.ygsandbox.secureclient.domain.model.Settings
+import com.ygsandbox.secureclient.domain.repository.ClientRepository
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNamingStrategy
+
+/**
+ * Repository backed by the native core. Network hosts come only from plugin
+ * declarations the user has confirmed in the UI; nothing here broadens them.
+ */
+class ClientRepositoryImpl(
+    private val root: String,
+    private val native: NativeBridge = NativeBridge,
+) : ClientRepository {
+
+    private val json = Json {
+        namingStrategy = JsonNamingStrategy.SnakeCase
+        ignoreUnknownKeys = true
+        explicitNulls = false
+    }
+
+    override fun loadSettings(): Settings = native.storageLoadSettings(root)
+    override fun saveSettings(settings: Settings) = native.storageSaveSettings(root, settings)
+
+    override fun loadPlugins(): List<InstalledPlugin> = native.storageLoadPlugins(root)
+
+    override fun importPlugin(rawManifest: String): InstalledPlugin =
+        native.importPluginDecoded(rawManifest)
+
+    override fun savePlugins(plugins: List<InstalledPlugin>) =
+        native.storageSavePlugins(root, plugins)
+
+    override fun fetchListing(
+        plugin: InstalledPlugin,
+        endpoint: String,
+        query: String,
+        page: Int,
+    ): List<Card> {
+        val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
+        val template = requireNotNull(site.endpoints[endpoint]) { "unknown endpoint: $endpoint" }
+        val domain = site.domains.firstOrNull()
+            ?: throw IllegalArgumentException("plugin has no domain")
+        val url = template
+            .replace("{domain}", domain)
+            .replace("{query}", query)
+            .replace("{page}", page.toString())
+            .replace("{id}", "")
+        val html = native.fetchDocumentDecoded(url, site.domains)
+        return native.parseListingDecoded(html, json.encodeToString(plugin.manifest))
+    }
+
+    override fun fetchDetail(plugin: InstalledPlugin, id: String): Detail {
+        val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
+        val template = requireNotNull(site.endpoints["detail"]) { "plugin has no detail endpoint" }
+        val domain = site.domains.firstOrNull()
+            ?: throw IllegalArgumentException("plugin has no domain")
+        val url = template
+            .replace("{domain}", domain)
+            .replace("{id}", id)
+            .replace("{query}", "")
+            .replace("{page}", "1")
+        val html = native.fetchDocumentDecoded(url, site.domains)
+        return native.parseDetailDecoded(html, json.encodeToString(plugin.manifest))
+    }
+
+    override fun watchedSet(): Set<String> = native.storageWatchedSet(root)
+    override fun favoriteSet(): Set<String> = native.storageFavoriteSet(root)
+    override fun markWatched(id: String, watched: Boolean) =
+        native.storageMarkWatched(root, id, watched)
+
+    override fun toggleFavorite(id: String): Boolean = native.storageToggleFavorite(root, id)
+
+    override fun validateBridgeUrl(raw: String): String = native.validateBridgeUrlDecoded(raw)
+
+    override fun download(root: String, title: String, url: String): Long {
+        val site = loadPlugins().firstNotNullOfOrNull { it.manifest.site }
+            ?: throw IllegalStateException("no plugin with media hosts")
+        return native.resumeDownloadDecoded(root, title, url, site.mediaHosts)
+    }
+
+    override fun verifyFile(title: String): Long = native.storageVerifyFile(root, title)
+
+    override fun fetchThumbnail(url: String, allowed: List<String>): String =
+        native.fetchThumbnailDecoded(root, url, allowed)
+
+    override fun clearThumbnails() = native.clearThumbnailsDecoded(root)
+}

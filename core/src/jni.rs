@@ -114,6 +114,36 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeD
     reply(&mut env, encode(&result))
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchThumbnail(
+    mut env: JNIEnv,
+    _class: JClass,
+    root: JString,
+    url: JString,
+    allowed: JString,
+) -> jstring {
+    let result = (|| -> crate::Result<String> {
+        let root = arg(&mut env, root)?;
+        let url = arg(&mut env, url)?;
+        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+        crate::image::fetch_thumbnail(std::path::Path::new(&root), &url, &allowed)
+    })();
+    reply(&mut env, encode(&result))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_clearThumbnails(
+    mut env: JNIEnv,
+    _class: JClass,
+    root: JString,
+) -> jstring {
+    let result = (|| -> crate::Result<()> {
+        let root = arg(&mut env, root)?;
+        crate::image::clear_thumbnails(std::path::Path::new(&root))
+    })();
+    reply(&mut env, encode(&result))
+}
+
 #[derive(serde::Deserialize)]
 struct IdFlag {
     id: String,

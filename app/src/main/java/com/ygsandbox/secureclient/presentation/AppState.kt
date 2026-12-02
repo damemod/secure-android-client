@@ -1,0 +1,35 @@
+package com.ygsandbox.secureclient.presentation
+
+import com.ygsandbox.secureclient.domain.model.Card
+import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.domain.model.InstalledPlugin
+import com.ygsandbox.secureclient.domain.model.Settings
+
+enum class Tab { Home, Search, Favorites, History, Plugins, Settings }
+
+data class AppState(
+    val tab: Tab = Tab.Home,
+    val plugins: List<InstalledPlugin> = emptyList(),
+    val activePluginId: String = "",
+    val settings: Settings = Settings(),
+    val cards: List<Card> = emptyList(),
+    val favorites: List<Card> = emptyList(),
+    val history: List<Card> = emptyList(),
+    val detail: Detail? = null,
+    val query: String = "",
+    val page: Int = 1,
+    val isLoading: Boolean = false,
+    val message: String? = null,
+    val pluginImportText: String = "",
+    val pendingDomain: String = "",
+    /** card id -> app-private thumbnail relative path, populated only when enabled. */
+    val thumbnails: Map<String, String> = emptyMap(),
+) {
+    val activePlugin: InstalledPlugin?
+        get() = plugins.firstOrNull { it.manifest.id == activePluginId && it.enabled }
+}
+
+sealed interface Effect {
+    data class Toast(val text: String) : Effect
+    data class OpenPlayer(val url: String, val title: String) : Effect
+}

@@ -101,6 +101,35 @@ pub fn fetch_range(
     Ok((status, body))
 }
 
+/// Fetch one allowlisted image with strict size and content-type handling.
+/// Returns (Content-Type, bytes). Redirects are disabled by the shared agent.
+pub fn fetch_image(url: &str, allowed: &[String], max_bytes: u64) -> Result<(String, Vec<u8>)> {
+    let _host = assert_allowed(url, allowed)?;
+    let response = agent()
+        .get(url)
+        .set("User-Agent", AGENT)
+        .set("Accept", "image/png,image/jpeg,image/webp,image/gif")
+        .set("Sec-Fetch-Dest", "image")
+        .set("Sec-Fetch-Mode", "no-cors")
+        .set("Sec-Fetch-Site", "cross-site")
+        .call()
+        .map_err(|e| CoreError::Network(format!("image GET failed: {e}")))?;
+    let content_type = response
+        .header("Content-Type")
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mut body = Vec::new();
+    response
+        .into_reader()
+        .take(max_bytes + 1)
+        .read_to_end(&mut body)
+        .map_err(|e| CoreError::Network(format!("image read failed: {e}")))?;
+    if body.len() as u64 > max_bytes {
+        return Err(CoreError::Network("image too large".into()));
+    }
+    Ok((content_type, body))
+}
+
 pub fn is_allowed_url(url: &str, allowed: &[String]) -> bool {
     assert_allowed(url, allowed).is_ok()
 }
