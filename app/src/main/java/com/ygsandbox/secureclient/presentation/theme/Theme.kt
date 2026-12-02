@@ -146,7 +146,8 @@ private fun accents(palette: String, dark: Boolean): Accent = when (palette) {
         Color(0xFF5E6B7A), Color(0xFF7A6B5E),
     )
 
-    PALETTE_DYNAMIC, PALETTE_INDIGO, else -> if (dark) Accent(
+    // Dynamic (on legacy devices) and indigo both fall back to the base accent.
+    else -> if (dark) Accent(
         Color(0xFFA8C7FF), Color(0xFF0A1B3D), Color(0xFF243A61), Color(0xFFD8E4FF),
         Color(0xFFC2C7E8), Color(0xFFE8B9C8),
     ) else Accent(

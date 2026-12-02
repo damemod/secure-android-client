@@ -8,6 +8,7 @@ import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
+import com.ygsandbox.secureclient.domain.usecase.ApplyFeaturePlugins
 import com.ygsandbox.secureclient.domain.usecase.FilterWatched
 import com.ygsandbox.secureclient.domain.usecase.ImportPlugin
 import com.ygsandbox.secureclient.domain.usecase.LoadDetail
@@ -59,6 +60,7 @@ class AppViewModel(
     private val search = Search(repo)
     private val loadDetail = LoadDetail(repo)
     private val filterWatched = FilterWatched()
+    private val applyFeaturePlugins = ApplyFeaturePlugins()
     private val toggleFavorite = ToggleFavorite(repo)
     private val markWatched = MarkWatched(repo)
     private val importPlugin = ImportPlugin(repo)
@@ -95,7 +97,9 @@ class AppViewModel(
                     watched = data.watched
                     favorites = data.favorites
                     (data.favoriteCards + data.historyCards).forEach { cardCache[it.id] = it }
-                    val active = data.plugins.firstOrNull { it.enabled }?.manifest?.id ?: ""
+                    val active = data.plugins.firstOrNull {
+                        it.enabled && it.manifest.kind.name != "Feature"
+                    }?.manifest?.id ?: ""
                     _state.update {
                         it.copy(
                             settings = data.settings,
@@ -123,6 +127,9 @@ class AppViewModel(
     }
 
     fun onPluginSelected(id: String) {
+        val plugin = _state.value.plugins.firstOrNull { it.manifest.id == id }
+        // Only site plugins can serve listings; feature plugins transform them.
+        if (plugin == null || plugin.manifest.kind.name == "Feature" || !plugin.enabled) return
         _state.update { it.copy(activePluginId = id, page = 1) }
         when (_state.value.tab) {
             Tab.Home -> refreshHome()
@@ -285,27 +292,120 @@ class AppViewModel(
 
     fun onPluginImportTextChanged(value: String) = _state.update { it.copy(pluginImportText = value) }
 
+    /** Request the system file picker. The Activity reads the chosen text and
+     * calls back with onPluginFilePicked, which follows the same import path as
+     * pasted text. */
+    fun pickPluginFile() {
+        _effects.tryEmit(Effect.PickPluginFile)
+    }
+
+    fun onPluginFilePicked(text: String) {
+        if (text.isBlank()) {
+            _state.update { it.copy(message = "Selected file is empty") }
+            return
+        }
+        _state.update { it.copy(pluginImportText = text) }
+        importPluginFromText()
+    }
+
+    fun onImportFileError() = _state.update { it.copy(message = "Could not read selected file") }
+
     fun importPluginFromText() {
         val raw = _state.value.pluginImportText
         if (raw.isBlank()) return toast("Paste a plugin manifest first")
-        runIo(
-            block = { importPlugin(raw) },
-            errorMessage = "Import failed",
-            onSuccess = { installed ->
-                val plugins = _state.value.plugins.filterNot { it.manifest.id == installed.manifest.id } + installed
-                persistPlugins(plugins)
-                val active = if (installed.enabled) installed.manifest.id else _state.value.activePluginId
-                _state.update {
-                    it.copy(
-                        plugins = plugins,
-                        activePluginId = active,
-                        pluginImportText = "",
-                        message = "Plugin imported; confirm its domains before use",
-                    )
+        viewModelScope.launch(writeDispatcher) {
+            _state.update { it.copy(isLoading = true, message = null) }
+            // Explicit result type keeps the two Pair branches (success vs.
+            // overwrite-confirmation) unambiguous for the compiler.
+            val result = runCatching<Pair<List<InstalledPlugin>?, InstalledPlugin?>> {
+                val installed = importPlugin(raw)
+                val existing = _state.value.plugins.firstOrNull { it.manifest.id == installed.manifest.id }
+                if (existing != null && existing.checksum != installed.checksum) {
+                    // Different content under the same id: require an explicit
+                    // overwrite so a pasted manifest cannot silently replace a
+                    // confirmed source and its domain grants (spec section 4).
+                    Pair(null, installed)
+                } else {
+                    val plugins = _state.value.plugins.filterNot { it.manifest.id == installed.manifest.id } + installed
+                    // Durable write BEFORE acknowledging: a fast restart must
+                    // never lose a just-imported source.
+                    repo.savePlugins(plugins)
+                    Pair(plugins, null)
                 }
-            },
-        )
+            }
+            result.fold(
+                onSuccess = { (plugins, pending) ->
+                    if (plugins != null) {
+                        _state.update {
+                            it.copy(
+                                plugins = plugins,
+                                pluginImportText = "",
+                                isLoading = false,
+                                message = "Plugin imported; confirm its domains before use",
+                            )
+                        }
+                    } else {
+                        _state.update {
+                            it.copy(
+                                pendingReimport = pending,
+                                isLoading = false,
+                                message = "Source id already exists with different content; confirm overwrite",
+                            )
+                        }
+                    }
+                },
+                onFailure = { e ->
+                    _state.update {
+                        it.copy(isLoading = false, message = friendlyError(e, "Import failed"))
+                    }
+                },
+            )
+        }
     }
+
+    /** Confirm the pending re-import: overwrite the existing plugin and its
+     * domain grants with the newly parsed manifest. */
+    fun confirmReimport() {
+        val pending = _state.value.pendingReimport ?: return
+        viewModelScope.launch(writeDispatcher) {
+            val result = runCatching {
+                val old = _state.value.plugins.firstOrNull { it.manifest.id == pending.manifest.id }
+                val oldDomains = (
+                    old?.manifest?.site?.domains.orEmpty() +
+                        old?.manifest?.site?.mediaHosts.orEmpty()
+                    ).toSet()
+                val plugins = _state.value.plugins.filterNot { it.manifest.id == pending.manifest.id } + pending
+                repo.savePlugins(plugins)
+                Pair(plugins, oldDomains)
+            }
+            result.fold(
+                onSuccess = { (plugins, oldDomains) ->
+                    // The overwrite resets confirmation state; the user must
+                    // re-confirm domains for the new manifest bytes.
+                    val settings = _state.value.settings.copy(
+                        confirmedDomains = _state.value.settings.confirmedDomains.filterNot { it in oldDomains },
+                    )
+                    saveSettings(settings)
+                    _state.update {
+                        it.copy(
+                            plugins = plugins,
+                            settings = settings,
+                            pendingReimport = null,
+                            activePluginId = "",
+                            message = "Source replaced; confirm its domains again",
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _state.update {
+                        it.copy(message = friendlyError(e, "Replace failed"))
+                    }
+                },
+            )
+        }
+    }
+
+    fun dismissReimport() = _state.update { it.copy(pendingReimport = null) }
 
     fun confirmPluginDomain(pluginId: String) {
         val plugin = _state.value.plugins.firstOrNull { it.manifest.id == pluginId } ?: return
@@ -316,29 +416,55 @@ class AppViewModel(
         // the site domains so playback cannot reach an unconfirmed host.
         val mediaHosts = plugin.manifest.site?.mediaHosts.orEmpty()
         val allDomains = (domains + mediaHosts).distinct()
-        if (allDomains.isEmpty()) return
-        val updated = plugin.copy(domainConfirmed = true, enabled = true)
-        val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
-        persistPlugins(plugins)
-        val settings = _state.value.settings.copy(
-            confirmedDomains = (_state.value.settings.confirmedDomains + allDomains).distinct(),
-        )
-        persistSettings(settings)
-        _state.update {
-            it.copy(plugins = plugins, activePluginId = pluginId, message = "Domains confirmed: ${allDomains.joinToString(", ")}")
+        val isFeature = plugin.manifest.kind.name == "Feature"
+        // Site plugins need at least one domain to do anything. Feature plugins
+        // are local-only (no network) and become usable on confirmation alone.
+        if (allDomains.isEmpty() && !isFeature) return
+        viewModelScope.launch(writeDispatcher) {
+            val updated = plugin.copy(domainConfirmed = true, enabled = true)
+            val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
+            val settings = _state.value.settings.copy(
+                confirmedDomains = (_state.value.settings.confirmedDomains + allDomains).distinct(),
+            )
+            val result = runCatching {
+                repo.savePlugins(plugins)
+                saveSettings(settings)
+            }
+            result.fold(
+                onSuccess = {
+                    _state.update {
+                        it.copy(
+                            plugins = plugins,
+                            settings = settings,
+                            message = if (isFeature) "Feature enabled"
+                            else "Domains confirmed: ${allDomains.joinToString(", ")}",
+                        )
+                    }
+                    if (!isFeature) refreshHome() else applyFeatureToShownCards()
+                },
+                onFailure = { e ->
+                    _state.update { it.copy(message = friendlyError(e, "Confirm failed")) }
+                },
+            )
         }
-        refreshHome()
+    }
+
+    /** Re-apply enabled feature plugins to the already-shown cards without a
+     * network fetch, so toggling a sort/filter takes effect immediately. */
+    private fun applyFeatureToShownCards() {
+        val featured = applyFeaturePlugins(allCards, _state.value.plugins)
+        val shown = filterWatched(featured, watched, _state.value.settings.hideWatched)
+        _state.update { it.copy(cards = shown) }
     }
 
     fun removePlugin(pluginId: String) {
         val removed = _state.value.plugins.firstOrNull { it.manifest.id == pluginId }
         val plugins = _state.value.plugins.filterNot { it.manifest.id == pluginId }
-        persistPlugins(plugins)
 
         // Revoke domain grants that are no longer declared by any remaining
         // plugin. A host still declared by another plugin stays confirmed, so
         // removing one source cannot silently revoke an unrelated one.
-        if (removed != null) {
+        val settings = if (removed != null) {
             val removedDomains = (
                 removed.manifest.site?.domains.orEmpty() +
                     removed.manifest.site?.mediaHosts.orEmpty()
@@ -348,19 +474,42 @@ class AppViewModel(
             }.toSet()
             val revoked = removedDomains - stillDeclared
             if (revoked.isNotEmpty()) {
-                val settings = _state.value.settings.copy(
+                _state.value.settings.copy(
                     confirmedDomains = _state.value.settings.confirmedDomains.filterNot { it in revoked },
                 )
-                persistSettings(settings)
-            }
-        }
+            } else _state.value.settings
+        } else _state.value.settings
 
         val active = if (_state.value.activePluginId == pluginId) {
-            plugins.firstOrNull { it.enabled }?.manifest?.id ?: ""
+            plugins.firstOrNull { it.enabled && it.manifest.kind.name != "Feature" }?.manifest?.id ?: ""
         } else {
             _state.value.activePluginId
         }
-        _state.update { it.copy(plugins = plugins, activePluginId = active) }
+        viewModelScope.launch(writeDispatcher) {
+            runCatching {
+                repo.savePlugins(plugins)
+                saveSettings(settings)
+            }.onFailure { e ->
+                _state.update { it.copy(message = friendlyError(e, "Remove source failed")) }
+            }
+            _state.update { it.copy(plugins = plugins, settings = settings, activePluginId = active) }
+            applyFeatureToShownCards()
+        }
+    }
+
+    /** Toggle a feature plugin on/off. Local-only, no domain confirmation. */
+    fun toggleFeature(pluginId: String) {
+        val plugin = _state.value.plugins.firstOrNull { it.manifest.id == pluginId } ?: return
+        if (plugin.manifest.kind.name != "Feature") return
+        val updated = plugin.copy(enabled = !plugin.enabled, domainConfirmed = true)
+        val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
+        viewModelScope.launch(writeDispatcher) {
+            runCatching { repo.savePlugins(plugins) }.onFailure { e ->
+                _state.update { it.copy(message = friendlyError(e, "Save source failed")) }
+            }
+            _state.update { it.copy(plugins = plugins) }
+            applyFeatureToShownCards()
+        }
     }
 
     fun playSource(url: String, title: String) {
@@ -457,11 +606,36 @@ class AppViewModel(
     /** Single channel for all on-disk writes. Runs off the main thread and
      * surfaces failures to the UI instead of silently swallowing them, so the
      * in-memory state never diverges from storage without the user knowing. */
+    /** All local persistence is serialized onto a single thread. Concurrent
+     * fs::write calls to the same JSON file could otherwise interleave and
+     * produce a truncated/corrupt file that loads back as defaults — the
+     * reason a freshly imported source could vanish after a fast restart. */
+    private val writeDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     private fun writeIo(fallback: String, block: () -> Unit) {
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching(block) }
-            result.onFailure { e ->
+        viewModelScope.launch(writeDispatcher) {
+            runCatching(block).onFailure { e ->
                 _state.update { it.copy(message = friendlyError(e, "$fallback failed")) }
+            }
+        }
+    }
+
+    /** Fire-and-forget persistence is not enough for plugin mutations: the app
+     * may be killed before the write runs. Force the write onto the serialized
+     * dispatcher and susp until it is durable, then let the caller update state.
+     * Called from inside an IO context, so no extra dispatch is needed. */
+    private suspend fun persistPluginsNow(plugins: List<InstalledPlugin>) {
+        withContext(writeDispatcher) {
+            runCatching { repo.savePlugins(plugins) }.onFailure { e ->
+                _state.update { it.copy(message = friendlyError(e, "Save source failed")) }
+            }
+        }
+    }
+
+    private suspend fun persistSettingsNow(settings: Settings) {
+        withContext(writeDispatcher) {
+            runCatching { saveSettings(settings) }.onFailure { e ->
+                _state.update { it.copy(message = friendlyError(e, "Save settings failed")) }
             }
         }
     }
@@ -480,7 +654,10 @@ class AppViewModel(
     private fun applyCards(cards: List<Card>) {
         cards.forEach { cardCache[it.id] = it }
         allCards = cards
-        val shown = filterWatched(cards, watched, _state.value.settings.hideWatched)
+        // Feature plugins (sort/filter) transform the fetched list before the
+        // "hide watched" preference is applied. They are declarative-only.
+        val featured = applyFeaturePlugins(cards, _state.value.plugins)
+        val shown = filterWatched(featured, watched, _state.value.settings.hideWatched)
         _state.update { it.copy(cards = shown, isLoading = false) }
         if (_state.value.settings.showImages) loadThumbnails(shown)
     }

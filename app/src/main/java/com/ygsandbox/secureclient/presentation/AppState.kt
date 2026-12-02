@@ -24,6 +24,8 @@ data class AppState(
     val message: String? = null,
     val pluginImportText: String = "",
     val pendingDomain: String = "",
+    /** Manifest id awaiting re-import overwrite confirmation (checksum changed). */
+    val pendingReimport: com.ygsandbox.secureclient.domain.model.InstalledPlugin? = null,
     /** card id -> app-private thumbnail relative path, populated only when enabled. */
     val thumbnails: Map<String, String> = emptyMap(),
     val watchedIds: Set<String> = emptySet(),
@@ -38,4 +40,6 @@ sealed interface Effect {
     data class OpenPlayer(val url: String, val title: String, val allowed: List<String>) : Effect
     /** Local app-private file playback: no network allowlist is involved. */
     data class OpenLocalPlayer(val path: String, val title: String) : Effect
+    /** Ask the host Activity to open the system file picker for a manifest. */
+    data object PickPluginFile : Effect
 }

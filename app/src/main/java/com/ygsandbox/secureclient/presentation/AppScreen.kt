@@ -39,12 +39,15 @@ private data class PlayTarget(val url: String, val title: String, val allowed: L
 private data class LocalTarget(val path: String, val title: String)
 
 @Composable
-fun AppScreen(state: AppState, vm: AppViewModel, modifier: Modifier = Modifier) {
+fun AppScreen(
+    state: AppState,
+    vm: AppViewModel,
+    onPickPluginFile: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
     val snackbar = remember { SnackbarHostState() }
     var playerTarget by remember { mutableStateOf<PlayTarget?>(null) }
     var localTarget by remember { mutableStateOf<LocalTarget?>(null) }
-    var favoriteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var watchedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     LaunchedEffect(Unit) {
         vm.effects.collectLatest { effect ->
@@ -52,6 +55,7 @@ fun AppScreen(state: AppState, vm: AppViewModel, modifier: Modifier = Modifier) 
                 is Effect.Toast -> snackbar.showSnackbar(effect.text)
                 is Effect.OpenPlayer -> playerTarget = PlayTarget(effect.url, effect.title, effect.allowed)
                 is Effect.OpenLocalPlayer -> localTarget = LocalTarget(effect.path, effect.title)
+                Effect.PickPluginFile -> onPickPluginFile()
             }
         }
     }
@@ -61,13 +65,6 @@ fun AppScreen(state: AppState, vm: AppViewModel, modifier: Modifier = Modifier) 
             snackbar.showSnackbar(it)
             vm.consumeMessage()
         }
-    }
-
-    // Refresh the id sets whenever the screen state changes so card icons stay
-    // in sync after favorites/watched toggles.
-    LaunchedEffect(state.favorites, state.cards) {
-        favoriteIds = state.favorites.map { it.id }.toSet()
-        watchedIds = state.watchedIds
     }
 
     // The system back key would otherwise finish the activity and leave the
@@ -109,8 +106,8 @@ fun AppScreen(state: AppState, vm: AppViewModel, modifier: Modifier = Modifier) 
             if (detail != null) {
                 DetailScreen(
                     detail = detail,
-                    isFavorite = detail.id in favoriteIds,
-                    isWatched = detail.id in watchedIds,
+                    isFavorite = detail.id in state.favoriteIds,
+                    isWatched = detail.id in state.watchedIds,
                     onFavorite = { vm.onFavorite(detail.id) },
                     onWatched = { vm.onWatched(detail.id, it) },
                     onPlay = vm::playSource,

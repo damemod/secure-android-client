@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,6 +42,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -493,17 +495,31 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                     ) {
                         Text("Import source")
                     }
+                    Spacer(Modifier.height(8.dp))
+                    TactileTonalButton(
+                        onClick = vm::pickPluginFile,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Choose file from device")
+                    }
+                    Text(
+                        "Or pick a JSON file from your device storage.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
             }
         }
         items(state.plugins, key = { it.manifest.id }) { plugin ->
+            val isFeature = plugin.manifest.kind == com.ygsandbox.secureclient.domain.model.PluginKind.Feature
             val siteDomains = plugin.manifest.site?.domains.orEmpty()
             val mediaHosts = plugin.manifest.site?.mediaHosts.orEmpty()
             val selected = state.activePluginId == plugin.manifest.id
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    containerColor = if (selected && !isFeature) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.surfaceContainerLow,
                 ),
             ) {
@@ -511,45 +527,90 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                     Text(
                         "${plugin.manifest.name} (${plugin.manifest.id})",
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        color = if (selected && !isFeature) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(Modifier.height(6.dp))
                     Text(
-                        "Sites: ${siteDomains.joinToString(", ").ifBlank { "none" }}",
+                        if (isFeature) "Feature · ${plugin.manifest.feature?.label.orEmpty()}"
+                        else "Source",
                         style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
-                    Text(
-                        "Media: ${mediaHosts.joinToString(", ").ifBlank { "none" }}",
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    if (!plugin.domainConfirmed) {
-                        TactileTonalButton(
-                            onClick = { vm.confirmPluginDomain(plugin.manifest.id) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Confirm ${siteDomains.size + mediaHosts.size} domains")
-                        }
-                    } else {
+                    if (isFeature) {
+                        // Feature plugins have no domains; they are toggled on/off
+                        // and applied on top of whatever cards the site source shows.
+                        Spacer(Modifier.height(12.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(
-                                selected = selected,
-                                onClick = { vm.onPluginSelected(plugin.manifest.id) },
+                            Switch(
+                                checked = plugin.enabled,
+                                onCheckedChange = { vm.toggleFeature(plugin.manifest.id) },
                             )
-                            Text("Use this source", style = MaterialTheme.typography.labelLarge)
+                            Text("Enabled", style = MaterialTheme.typography.labelLarge)
                             Spacer(Modifier.weight(1f))
                             TactileIconButton(
                                 onClick = { vm.removePlugin(plugin.manifest.id) },
-                                contentDescription = "Remove source",
+                                contentDescription = "Remove feature",
                             ) {
                                 Icon(Icons.Filled.Delete, contentDescription = null)
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Sites: ${siteDomains.joinToString(", ").ifBlank { "none" }}",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        Text(
+                            "Media: ${mediaHosts.joinToString(", ").ifBlank { "none" }}",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        if (!plugin.domainConfirmed) {
+                            TactileTonalButton(
+                                onClick = { vm.confirmPluginDomain(plugin.manifest.id) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Confirm ${siteDomains.size + mediaHosts.size} domains")
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = { vm.onPluginSelected(plugin.manifest.id) },
+                                )
+                                Text("Use this source", style = MaterialTheme.typography.labelLarge)
+                                Spacer(Modifier.weight(1f))
+                                TactileIconButton(
+                                    onClick = { vm.removePlugin(plugin.manifest.id) },
+                                    contentDescription = "Remove source",
+                                ) {
+                                    Icon(Icons.Filled.Delete, contentDescription = null)
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+    state.pendingReimport?.let { pending ->
+        AlertDialog(
+            onDismissRequest = vm::dismissReimport,
+            title = { Text("Replace source?") },
+            text = {
+                Text(
+                    "A source with id \"${pending.manifest.id}\" is already installed but has different content. " +
+                        "Replacing it will clear its confirmed domains. Review the new manifest before confirming.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = vm::confirmReimport) { Text("Replace") }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissReimport) { Text("Cancel") }
+            },
+        )
     }
 }
 
