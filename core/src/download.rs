@@ -49,8 +49,14 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
         // 206 = Partial Content. Any other status means the server restarted
         // from zero; discard the stale partial file and start over once.
         if status != 206 {
-            // The origin ignored Range: bytes is the body from offset zero.
-            // Discard stale partial data and write from the beginning.
+            // The origin ignored Range: bytes is the full body from offset zero.
+            // If it reached the reader cap we cannot tell a complete response
+            // from a clipped one, so refuse to persist a truncated file.
+            if bytes.len() as u64 >= net::RANGE_READ_CAP {
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                return Err(CoreError::Network("full response exceeded read cap".into()));
+            }
             drop(file);
             std::fs::remove_file(&path)?;
             file = OpenOptions::new().create(true).append(true).open(&path)?;
