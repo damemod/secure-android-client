@@ -25,9 +25,7 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
         return Err(CoreError::PluginInvalid("bridge has no host".into()));
     }
     let bare_host = host.trim_start_matches('[').trim_end_matches(']');
-    let is_loopback = bare_host
-        .parse::<IpAddr>()
-        .is_ok_and(|ip| ip.is_loopback());
+    let is_loopback = bare_host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
     match url.scheme() {
         "http" if is_loopback => {}
         "https" => {

@@ -344,10 +344,8 @@ mod tests {
 
     #[test]
     fn unknown_fields_are_rejected() {
-        let raw = site_json("example.invalid").replace(
-            "\"schema\":\"1\"",
-            "\"schema\":\"1\",\"surprise\":true",
-        );
+        let raw = site_json("example.invalid")
+            .replace("\"schema\":\"1\"", "\"schema\":\"1\",\"surprise\":true");
         assert!(import_manifest(raw.as_bytes()).is_err());
     }
 
