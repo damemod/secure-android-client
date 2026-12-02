@@ -24,6 +24,8 @@ data class AppState(
     val pendingDomain: String = "",
     /** card id -> app-private thumbnail relative path, populated only when enabled. */
     val thumbnails: Map<String, String> = emptyMap(),
+    val watchedIds: Set<String> = emptySet(),
+    val favoriteIds: Set<String> = emptySet(),
 ) {
     val activePlugin: InstalledPlugin?
         get() = plugins.firstOrNull { it.manifest.id == activePluginId && it.enabled }

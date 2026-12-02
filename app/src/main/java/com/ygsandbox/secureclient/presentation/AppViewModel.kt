@@ -3,7 +3,6 @@ package com.ygsandbox.secureclient.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ygsandbox.secureclient.domain.model.Card
-import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
@@ -81,6 +80,8 @@ class AppViewModel(
                             settings = data.settings,
                             plugins = data.plugins,
                             activePluginId = active,
+                            watchedIds = data.watched,
+                            favoriteIds = data.favorites,
                         )
                     }
                 },
@@ -196,6 +197,7 @@ class AppViewModel(
     fun onWatched(id: String, watchedFlag: Boolean) {
         runCatching { markWatched(id, watchedFlag) }
         watched = if (watchedFlag) watched + id else watched - id
+        _state.update { it.copy(watchedIds = watched) }
         refreshHome()
     }
 

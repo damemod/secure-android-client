@@ -13,7 +13,12 @@ use std::path::{Path, PathBuf};
 const MAX_IMAGE: u64 = 5 * 1024 * 1024;
 
 fn allowed_image_type(value: &str) -> Option<&'static str> {
-    let mime = value.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let mime = value
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
     match mime.as_str() {
         "image/png" => Some("png"),
         "image/jpeg" => Some("jpg"),
@@ -32,11 +37,7 @@ fn image_name(url: &str, ext: &str) -> String {
 /// Fetch one thumbnail into `root/thumbs/...` and return its confined relative
 /// path. Anything outside the allowlist, an image content type, or the size cap
 /// is rejected without writing a file.
-pub fn fetch_thumbnail(
-    root: &Path,
-    url: &str,
-    allowed: &[String],
-) -> Result<String> {
+pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<String> {
     let url = clean_text(url, 1024);
     if url.is_empty() {
         return Err(CoreError::Parse("empty image url".into()));
@@ -78,7 +79,10 @@ mod tests {
     #[test]
     fn only_known_image_types_map_to_extension() {
         assert_eq!(allowed_image_type("image/png"), Some("png"));
-        assert_eq!(allowed_image_type("IMAGE/JPEG; charset=binary"), Some("jpg"));
+        assert_eq!(
+            allowed_image_type("IMAGE/JPEG; charset=binary"),
+            Some("jpg")
+        );
         assert_eq!(allowed_image_type("image/webp"), Some("webp"));
         assert_eq!(allowed_image_type("text/html"), None);
         assert_eq!(allowed_image_type("image/svg+xml"), None);

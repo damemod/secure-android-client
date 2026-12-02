@@ -3,6 +3,7 @@ package com.ygsandbox.secureclient.presentation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -53,6 +54,7 @@ fun AppScreen(state: AppState, vm: AppViewModel, modifier: Modifier = Modifier) 
     // in sync after favorites/watched toggles.
     LaunchedEffect(state.favorites, state.cards) {
         favoriteIds = state.favorites.map { it.id }.toSet()
+        watchedIds = state.watchedIds
     }
 
     if (playerTarget != null) {
@@ -101,6 +103,7 @@ private fun BottomNav(state: AppState, onTab: (Tab) -> Unit) {
         NavItem(Tab.Home, "Home", Icons.Filled.Home),
         NavItem(Tab.Search, "Search", Icons.Filled.Search),
         NavItem(Tab.Favorites, "Saved", Icons.Filled.Star),
+        NavItem(Tab.History, "History", Icons.Filled.History),
         NavItem(Tab.Plugins, "Plugins", Icons.Filled.Settings),
         NavItem(Tab.Settings, "Settings", Icons.Filled.Settings),
     )

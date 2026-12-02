@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.presentation.components.VideoCard
 import java.io.File
@@ -44,17 +45,19 @@ private fun thumbnailFile(relative: String?): File? {
 @Composable
 private fun CardList(
     state: AppState,
+    cards: List<Card>,
     favoriteIds: Set<String>,
     vm: AppViewModel,
+    showPager: Boolean = true,
 ) {
     when {
         state.isLoading -> CircularProgressIndicator(Modifier.padding(16.dp))
-        state.cards.isEmpty() -> Text(
+        cards.isEmpty() -> Text(
             "No items. Import a plugin and confirm its domain first.",
             Modifier.padding(16.dp),
         )
         else -> LazyColumn(Modifier.fillMaxSize()) {
-            items(state.cards, key = { it.id }) { card ->
+            items(cards, key = { it.id }) { card ->
                 VideoCard(
                     card = card,
                     isFavorite = card.id in favoriteIds,
@@ -63,16 +66,18 @@ private fun CardList(
                     onFavorite = { vm.onFavorite(card.id) },
                 )
             }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(onClick = vm::previousPage, enabled = state.page > 1) { Text("Prev") }
-                    Spacer(Modifier.weight(1f))
-                    Text("Page ${state.page}")
-                    Spacer(Modifier.weight(1f))
-                    Button(onClick = vm::nextPage) { Text("Next") }
+            if (showPager) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(onClick = vm::previousPage, enabled = state.page > 1) { Text("Prev") }
+                        Spacer(Modifier.weight(1f))
+                        Text("Page ${state.page}")
+                        Spacer(Modifier.weight(1f))
+                        Button(onClick = vm::nextPage) { Text("Next") }
+                    }
                 }
             }
         }
@@ -102,7 +107,7 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                 style = MaterialTheme.typography.labelSmall,
             )
         }
-        CardList(state, favoriteIds, vm)
+        CardList(state, state.cards, favoriteIds, vm)
     }
 }
 
@@ -110,7 +115,7 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
 fun FavoriteScreen(state: AppState, vm: AppViewModel) {
     Column(Modifier.fillMaxSize().padding(8.dp)) {
         Text("Favorites", style = MaterialTheme.typography.titleMedium)
-        CardList(state, state.favorites.map { it.id }.toSet(), vm)
+        CardList(state, state.favorites, state.favorites.map { it.id }.toSet(), vm, showPager = false)
     }
 }
 
@@ -118,7 +123,7 @@ fun FavoriteScreen(state: AppState, vm: AppViewModel) {
 fun HistoryScreen(state: AppState, vm: AppViewModel) {
     Column(Modifier.fillMaxSize().padding(8.dp)) {
         Text("History", style = MaterialTheme.typography.titleMedium)
-        CardList(state, state.favorites.map { it.id }.toSet(), vm)
+        CardList(state, state.history, state.favorites.map { it.id }.toSet(), vm, showPager = false)
     }
 }
 
