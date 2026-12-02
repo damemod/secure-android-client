@@ -29,10 +29,30 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install stable Rust via rustup
+
+      - name: Ensure Rust stable toolchain
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component clippy,rustfmt
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component clippy,rustfmt
+          else
+            rustup toolchain install stable --profile minimal --component clippy,rustfmt
+            rustup default stable
+          fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      # Only package-manager download caches are reused. Cargo re-verifies
+      # crate integrity on every run; no compiled artifacts or executables
+      # are restored, so a poisoned cache cannot execute code or hide a
+      # source change.
+      - name: Cache Cargo download cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('core/Cargo.toml', 'core/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-registry-
+
       - name: Format check
         working-directory: core
         run: cargo fmt --all -- --check
@@ -58,7 +78,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install NDK 26.3.11579264 with preinstalled SDK
+      # The hosted runner already ships Android SDK + NDK. Reuse them instead
+      # of downloading ~1GB; only accept licenses so AGP can use the platform.
+      - name: Configure preinstalled Android SDK and NDK
         run: |
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
@@ -67,23 +89,60 @@ jobs:
           fi
           echo "sdkmanager=$SDKMGR"
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
-          "$SDKMGR" --install "ndk;26.3.11579264" "platforms;android-35" "build-tools;35.0.0"
-          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/26.3.11579264" >> "$GITHUB_ENV"
-          sudo apt-get update && sudo apt-get install -y libclang-dev
 
-      - name: Install Rust Android target and cargo-ndk
+          NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK_HOME" ] || [ ! -d "$NDK_HOME" ]; then
+            NDK_HOME=$(find "$SDK_ROOT/ndk" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort -V | tail -1)
+          fi
+          echo "NDK_HOME=$NDK_HOME"
+          if [ -z "$NDK_HOME" ]; then echo "::error::No Android NDK found"; exit 1; fi
+          # cargo-ndk 3.x locates the toolchain via these variables; setting
+          # both to one value avoids the HOME/ROOT mismatch warning.
+          echo "ANDROID_NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_HOME" >> "$GITHUB_ENV"
+          echo "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Ensure Rust stable toolchain
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          else
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+          fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          . "$HOME/.cargo/env"
           rustup target add aarch64-linux-android
+
+      # Download-only caches; Gradle verifies artifact checksums itself.
+      # Executables and compiled outputs are never restored from cache.
+      - name: Cache Cargo download cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('core/Cargo.toml', 'core/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-registry-
+
+      - name: Cache Gradle download cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: ${{ runner.os }}-gradle-
+
+      - name: Install cargo-ndk
+        run: |
+          . "$HOME/.cargo/env"
           cargo install cargo-ndk --locked
 
       - name: Build native library for arm64-v8a
         working-directory: core
         run: |
           . "$HOME/.cargo/env"
-          cargo ndk --ndk-directory "$ANDROID_NDK_HOME" -t arm64-v8a -o ../app/src/main/jniLibs build --release --features jni-bridge
+          cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release --features jni-bridge
 
       - name: Assemble debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
