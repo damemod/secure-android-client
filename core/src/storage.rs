@@ -22,9 +22,7 @@ pub fn confined_path(root: &Path, relative: &str) -> Result<PathBuf> {
             _ => return Err(CoreError::Storage("path traversal denied".into())),
         }
     }
-    let canonical_root = root
-        .canonicalize()
-        .unwrap_or_else(|_| root.to_path_buf());
+    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let canonical_out = out.canonicalize().unwrap_or_else(|_| out.clone());
     if !canonical_out.starts_with(&canonical_root) {
         return Err(CoreError::Storage("path escaped root".into()));
@@ -52,8 +50,7 @@ fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<()> {
 }
 
 pub fn load_settings(root: &Path) -> Result<Settings> {
-    Ok(read_json::<Settings>(&confined_path(root, "settings.json")?)?
-        .unwrap_or_default())
+    Ok(read_json::<Settings>(&confined_path(root, "settings.json")?)?.unwrap_or_default())
 }
 
 pub fn save_settings(root: &Path, settings: &Settings) -> Result<()> {
@@ -61,11 +58,10 @@ pub fn save_settings(root: &Path, settings: &Settings) -> Result<()> {
 }
 
 pub fn load_plugins(root: &Path) -> Result<Vec<InstalledPlugin>> {
-    Ok(read_json::<Vec<InstalledPlugin>>(&confined_path(
-        root,
-        "plugins.json",
-    )?)?
-    .unwrap_or_default())
+    Ok(
+        read_json::<Vec<InstalledPlugin>>(&confined_path(root, "plugins.json")?)?
+            .unwrap_or_default(),
+    )
 }
 
 pub fn save_plugins(root: &Path, plugins: &[InstalledPlugin]) -> Result<()> {
@@ -73,8 +69,7 @@ pub fn save_plugins(root: &Path, plugins: &[InstalledPlugin]) -> Result<()> {
 }
 
 pub fn watched_set(root: &Path) -> Result<BTreeSet<String>> {
-    Ok(read_json::<BTreeSet<String>>(&confined_path(root, "watched.json")?)?
-        .unwrap_or_default())
+    Ok(read_json::<BTreeSet<String>>(&confined_path(root, "watched.json")?)?.unwrap_or_default())
 }
 
 pub fn mark_watched(root: &Path, id: &str, watched: bool) -> Result<()> {
@@ -88,8 +83,7 @@ pub fn mark_watched(root: &Path, id: &str, watched: bool) -> Result<()> {
 }
 
 pub fn favorite_set(root: &Path) -> Result<BTreeSet<String>> {
-    Ok(read_json::<BTreeSet<String>>(&confined_path(root, "favorites.json")?)?
-        .unwrap_or_default())
+    Ok(read_json::<BTreeSet<String>>(&confined_path(root, "favorites.json")?)?.unwrap_or_default())
 }
 
 pub fn toggle_favorite(root: &Path, id: &str) -> Result<bool> {
