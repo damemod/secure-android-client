@@ -1,0 +1,30 @@
+name: core
+
+on:
+  push:
+    paths:
+      - 'core/**'
+      - '.github/workflows/core.yml'
+  pull_request:
+    paths:
+      - 'core/**'
+      - '.github/workflows/core.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: core tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust via rustup
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Show toolchain
+        run: cargo --version && rustc --version
+      - name: Run core tests
+        working-directory: core
+        run: cargo test
