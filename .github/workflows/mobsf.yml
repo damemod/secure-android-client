@@ -1,0 +1,83 @@
+name: mobsf
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  mobsf-scan:
+    name: MobSF static analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then
+            SDKMGR=$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -1)
+          fi
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Start MobSF
+        run: |
+          docker run -d --name mobsf -p 8000:8000 \
+            opensecurity/mobile-security-framework-mobsf:latest
+          for i in $(seq 1 120); do
+            if curl -sf http://127.0.0.1:8000/api_docs >/dev/null 2>&1; then
+              echo "MobSF ready"; exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::MobSF did not become ready in time"
+          docker logs mobsf | tail -40
+          exit 1
+
+      - name: Scan APK via MobSF REST API
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
+          if [ -z "$APK" ]; then echo "::error::No APK found"; exit 1; fi
+          KEY=$(docker exec mobsf python manage.py shell -c \
+            "from MobSF.settings import MOBSF_API_KEY; print(MOBSF_API_KEY)" 2>/dev/null | tail -1 | tr -d '\r')
+          if [ -z "$KEY" ]; then
+            echo "::error::Could not read MOBSF_API_KEY from container"
+            exit 1
+          fi
+          echo "Uploading $(basename "$APK") to MobSF"
+          HASH=$(curl -sf -X POST http://127.0.0.1:8000/api/v1/scan \
+            -H "Authorization: $KEY" -F "file=@$APK" | python3 -c 'import sys,json; print(json.load(sys.stdin)["hash"])')
+          echo "scan_hash=$HASH"
+          for i in $(seq 1 120); do
+            STATUS=$(curl -sf -X POST http://127.0.0.1:8000/api/v1/scan_status \
+              -H "Authorization: $KEY" -F "hash=$HASH" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("status",""))')
+            if [ "$STATUS" = "Scan completed" ]; then break; fi
+            sleep 5
+          done
+          curl -sf -X POST http://127.0.0.1:8000/api/v1/report_json \
+            -H "Authorization: $KEY" -F "hash=$HASH" -o mobsf-report.json
+          python3 -c 'import json; d=json.load(open("mobsf-report.json")); print("score:", d.get("security_score","n/a"))'
+
+      - name: Upload MobSF report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobsf-report
+          path: mobsf-report.json
+          if-no-files-found: ignore
