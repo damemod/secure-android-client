@@ -161,7 +161,7 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
             }
         }
     }
-    sources.sort_by(|a, b| b.quality.cmp(&a.quality));
+    sources.sort_by_key(|s| std::cmp::Reverse(s.quality));
 
     let poster = rule(m, "detailPoster")
         .ok()
