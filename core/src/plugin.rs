@@ -42,7 +42,9 @@ pub fn validate_selector(sel: &str) -> Result<()> {
         return Err(CoreError::PluginInvalid("selector length".into()));
     }
     // Reject the dangerous syntax up front with explicit reasons.
-    for ch in ['*', '>', '+', '~', ',', ':', '(', ')', '\'', '\\', ' ', '\t', '\n'] {
+    for ch in [
+        '*', '>', '+', '~', ',', ':', '(', ')', '\'', '\\', ' ', '\t', '\n',
+    ] {
         if sel.contains(ch) {
             return Err(CoreError::PluginInvalid(format!(
                 "selector contains disallowed character: {ch:?}"
@@ -77,7 +79,9 @@ fn validate_extract(extract: &str) -> Result<()> {
             return Ok(());
         }
     }
-    Err(CoreError::PluginInvalid(format!("invalid extract: {extract}")))
+    Err(CoreError::PluginInvalid(format!(
+        "invalid extract: {extract}"
+    )))
 }
 
 /// Validate a manifest before any part of it reaches the runtime.
@@ -102,7 +106,9 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
     for p in &m.permissions {
         if let Some(host) = p.strip_prefix("network:") {
             if !valid_host(host) {
-                return Err(CoreError::PluginInvalid("invalid network permission".into()));
+                return Err(CoreError::PluginInvalid(
+                    "invalid network permission".into(),
+                ));
             }
             declared_network.push(host);
         } else if let Some(host) = p.strip_prefix("media:") {
@@ -111,9 +117,7 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
             }
             declared_media.push(host);
         } else if p != "storage:local" {
-            return Err(CoreError::PluginInvalid(format!(
-                "unknown permission: {p}"
-            )));
+            return Err(CoreError::PluginInvalid(format!("unknown permission: {p}")));
         }
     }
 
@@ -124,7 +128,9 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
                 .as_ref()
                 .ok_or_else(|| CoreError::PluginInvalid("site spec missing".into()))?;
             if m.feature.is_some() {
-                return Err(CoreError::PluginInvalid("site plugin has feature spec".into()));
+                return Err(CoreError::PluginInvalid(
+                    "site plugin has feature spec".into(),
+                ));
             }
             if site.domains.is_empty() || site.domains.len() > 8 {
                 return Err(CoreError::PluginInvalid("domain count".into()));
@@ -196,7 +202,13 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
                 validate_selector(&rule.selector)?;
                 validate_extract(&rule.extract)?;
             }
-            for required in ["card", "cardTitle", "cardLink", "detailTitle", "playerSource"] {
+            for required in [
+                "card",
+                "cardTitle",
+                "cardLink",
+                "detailTitle",
+                "playerSource",
+            ] {
                 if !site.selectors.contains_key(required) {
                     return Err(CoreError::PluginInvalid(format!(
                         "missing required selector: {required}"
@@ -210,9 +222,12 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
                 .as_ref()
                 .ok_or_else(|| CoreError::PluginInvalid("feature spec missing".into()))?;
             if m.site.is_some() {
-                return Err(CoreError::PluginInvalid("feature plugin has site spec".into()));
+                return Err(CoreError::PluginInvalid(
+                    "feature plugin has site spec".into(),
+                ));
             }
-            if !["sort", "filter", "theme", "metadata"].contains(&feature.extension_point.as_str()) {
+            if !["sort", "filter", "theme", "metadata"].contains(&feature.extension_point.as_str())
+            {
                 return Err(CoreError::PluginInvalid("unknown extension point".into()));
             }
             if feature.label.is_empty() || feature.label.chars().count() > 40 {
