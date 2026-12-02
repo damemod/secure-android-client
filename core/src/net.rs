@@ -296,7 +296,7 @@ pub fn fetch_range(
         .call()
     {
         Ok(r) => r,
-        Err(ureq::Error::Status(416, response)) => return Ok((416, Vec::new())),
+        Err(ureq::Error::Status(416, _response)) => return Ok((416, Vec::new())),
         Err(e) => return Err(CoreError::Network(format!("range GET failed: {e}"))),
     };
     let status = response.status();
