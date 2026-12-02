@@ -2,9 +2,9 @@
 //! is dereferenced beyond string conversion. A malformed call returns a JSON
 //! error object instead of touching native memory out of bounds.
 
-use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
+use jni::JNIEnv;
 
 fn encode<T: serde::Serialize>(value: &crate::Result<T>) -> String {
     match value {
@@ -141,12 +141,16 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
             "loadSettings" => Ok(serde_json::to_value(crate::storage::load_settings(&root)?)?),
             "saveSettings" => {
                 let s: crate::model::Settings = serde_json::from_str(&payload)?;
-                Ok(serde_json::to_value(crate::storage::save_settings(&root, &s)?)?)
+                Ok(serde_json::to_value(crate::storage::save_settings(
+                    &root, &s,
+                )?)?)
             }
             "loadPlugins" => Ok(serde_json::to_value(crate::storage::load_plugins(&root)?)?),
             "savePlugins" => {
                 let p: Vec<crate::model::InstalledPlugin> = serde_json::from_str(&payload)?;
-                Ok(serde_json::to_value(crate::storage::save_plugins(&root, &p)?)?)
+                Ok(serde_json::to_value(crate::storage::save_plugins(
+                    &root, &p,
+                )?)?)
             }
             "watchedSet" => Ok(serde_json::to_value(crate::storage::watched_set(&root)?)?),
             "markWatched" => {
