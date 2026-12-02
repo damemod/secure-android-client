@@ -13,7 +13,7 @@ const AGENT: &str = concat!(
     "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 );
 
-fn assert_allowed<'a>(url: &str, allowed: &'a [String]) -> Result<String> {
+fn assert_allowed(url: &str, allowed: &[String]) -> Result<String> {
     let parsed =
         url::Url::parse(url).map_err(|e| CoreError::Network(format!("invalid url: {e}")))?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
