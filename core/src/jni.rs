@@ -1,1 +1,233 @@
-Ly8hIEpOSSBicmlkZ2UuIFZhbHVlcyBjcm9zcyB0aGUgYm91bmRhcnkgYXMgVVRGLTggSlNPTiBzdHJpbmdzOyBubyBKYXZhIG9iamVjdAovLyEgaXMgZGVyZWZlcmVuY2VkIGJleW9uZCBzdHJpbmcgY29udmVyc2lvbi4gQSBtYWxmb3JtZWQgY2FsbCByZXR1cm5zIGEgSlNPTgovLyEgZXJyb3Igb2JqZWN0IGluc3RlYWQgb2YgdG91Y2hpbmcgbmF0aXZlIG1lbW9yeSBvdXQgb2YgYm91bmRzLgoKdXNlIGpuaTo6b2JqZWN0czo6e0pDbGFzcywgSlN0cmluZ307CnVzZSBqbmk6OnN5czo6anN0cmluZzsKdXNlIGpuaTo6Sk5JRW52OwoKZm4gZW5jb2RlPFQ6IHNlcmRlOjpTZXJpYWxpemU+KHZhbHVlOiAmY3JhdGU6OlJlc3VsdDxUPikgLT4gU3RyaW5nIHsKICAgIG1hdGNoIHZhbHVlIHsKICAgICAgICBPayh2KSA9PiBzZXJkZV9qc29uOjpqc29uISh7ICJvayI6IHRydWUsICJkYXRhIjogdiB9KS50b19zdHJpbmcoKSwKICAgICAgICBFcnIoZSkgPT4gc2VyZGVfanNvbjo6anNvbiEoeyAib2siOiBmYWxzZSwgImVycm9yIjogZS50b19zdHJpbmcoKSB9KS50b19zdHJpbmcoKSwKICAgIH0KfQoKZm4gYXJnKGVudjogJm11dCBKTklFbnYsIHZhbHVlOiBKU3RyaW5nKSAtPiBjcmF0ZTo6UmVzdWx0PFN0cmluZz4gewogICAgZW52LmdldF9zdHJpbmcoJnZhbHVlKQogICAgICAgIC5tYXAofHN8IHMuaW50bygpKQogICAgICAgIC5tYXBfZXJyKHxlfCBjcmF0ZTo6Q29yZUVycm9yOjpQYXJzZShmb3JtYXQhKCJqbmkgc3RyaW5nOiB7ZX0iKSkpCn0KCmZuIGpzb25fYXJnPFQ6IHNlcmRlOjpkZTo6RGVzZXJpYWxpemVPd25lZD4oZW52OiAmbXV0IEpOSUVudiwgdmFsdWU6IEpTdHJpbmcpIC0+IGNyYXRlOjpSZXN1bHQ8VD4gewogICAgbGV0IHMgPSBhcmcoZW52LCB2YWx1ZSk/OwogICAgc2VyZGVfanNvbjo6ZnJvbV9zdHIoJnMpLm1hcF9lcnIoY3JhdGU6OkNvcmVFcnJvcjo6SnNvbikKfQoKZm4gcmVwbHkoZW52OiAmbXV0IEpOSUVudiwgdmFsdWU6IFN0cmluZykgLT4ganN0cmluZyB7CiAgICBlbnYubmV3X3N0cmluZyh2YWx1ZSkKICAgICAgICAubWFwKHxzfCBzLmludG9fcmF3KCkpCiAgICAgICAgLnVud3JhcF9vcihzdGQ6OnB0cjo6bnVsbF9tdXQoKSkKfQoKI1tub19tYW5nbGVdCnB1YiBleHRlcm4gInN5c3RlbSIgZm4gSmF2YV9jb21feWdzYW5kYm94X3NlY3VyZWNsaWVudF9jb3JlX05hdGl2ZUJyaWRnZV9pbXBvcnRQbHVnaW4oCiAgICBtdXQgZW52OiBKTklFbnYsCiAgICBfY2xhc3M6IEpDbGFzcywKICAgIHJhdzogSlN0cmluZywKKSAtPiBqc3RyaW5nIHsKICAgIGxldCByZXN1bHQgPSBhcmcoJm11dCBlbnYsIHJhdykuYW5kX3RoZW4ofHN8IGNyYXRlOjpwbHVnaW46OmltcG9ydF9tYW5pZmVzdChzLmFzX2J5dGVzKCkpKTsKICAgIHJlcGx5KCZtdXQgZW52LCBlbmNvZGUoJnJlc3VsdCkpCn0KCiNbbm9fbWFuZ2xlXQpwdWIgZXh0ZXJuICJzeXN0ZW0iIGZuIEphdmFfY29tX3lnc2FuZGJveF9zZWN1cmVjbGllbnRfY29yZV9OYXRpdmVCcmlkZ2VfcGFyc2VMaXN0aW5nKAogICAgbXV0IGVudjogSk5JRW52LAogICAgX2NsYXNzOiBKQ2xhc3MsCiAgICBodG1sOiBKU3RyaW5nLAogICAgcGx1Z2luOiBKU3RyaW5nLAopIC0+IGpzdHJpbmcgewogICAgbGV0IHJlc3VsdCA9ICh8fCAtPiBjcmF0ZTo6UmVzdWx0PFZlYzxjcmF0ZTo6bW9kZWw6OkNhcmQ+PiB7CiAgICAgICAgbGV0IGh0bWwgPSBhcmcoJm11dCBlbnYsIGh0bWwpPzsKICAgICAgICBsZXQgbWFuaWZlc3Q6IGNyYXRlOjptb2RlbDo6UGx1Z2luTWFuaWZlc3QgPSBqc29uX2FyZygmbXV0IGVudiwgcGx1Z2luKT87CiAgICAgICAgY3JhdGU6OnBhcnNlOjpwYXJzZV9saXN0aW5nKCZodG1sLCAmbWFuaWZlc3QpCiAgICB9KSgpOwogICAgcmVwbHkoJm11dCBlbnYsIGVuY29kZSgmcmVzdWx0KSkKfQoKI1tub19tYW5nbGVdCnB1YiBleHRlcm4gInN5c3RlbSIgZm4gSmF2YV9jb21feWdzYW5kYm94X3NlY3VyZWNsaWVudF9jb3JlX05hdGl2ZUJyaWRnZV9wYXJzZURldGFpbCgKICAgIG11dCBlbnY6IEpOSUVudiwKICAgIF9jbGFzczogSkNsYXNzLAogICAgaHRtbDogSlN0cmluZywKICAgIHBsdWdpbjogSlN0cmluZywKKSAtPiBqc3RyaW5nIHsKICAgIGxldCByZXN1bHQgPSAofHwgLT4gY3JhdGU6OlJlc3VsdDxjcmF0ZTo6bW9kZWw6OkRldGFpbD4gewogICAgICAgIGxldCBodG1sID0gYXJnKCZtdXQgZW52LCBodG1sKT87CiAgICAgICAgbGV0IG1hbmlmZXN0OiBjcmF0ZTo6bW9kZWw6OlBsdWdpbk1hbmlmZXN0ID0ganNvbl9hcmcoJm11dCBlbnYsIHBsdWdpbik/OwogICAgICAgIGNyYXRlOjpwYXJzZTo6cGFyc2VfZGV0YWlsKCZodG1sLCAmbWFuaWZlc3QpCiAgICB9KSgpOwogICAgcmVwbHkoJm11dCBlbnYsIGVuY29kZSgmcmVzdWx0KSkKfQoKI1tub19tYW5nbGVdCnB1YiBleHRlcm4gInN5c3RlbSIgZm4gSmF2YV9jb21feWdzYW5kYm94X3NlY3VyZWNsaWVudF9jb3JlX05hdGl2ZUJyaWRnZV92YWxpZGF0ZUJyaWRnZVVybCgKICAgIG11dCBlbnY6IEpOSUVudiwKICAgIF9jbGFzczogSkNsYXNzLAogICAgcmF3OiBKU3RyaW5nLAopIC0+IGpzdHJpbmcgewogICAgbGV0IHJlc3VsdCA9IGFyZygmbXV0IGVudiwgcmF3KS5hbmRfdGhlbih8c3wgY3JhdGU6OmJyaWRnZTo6dmFsaWRhdGVfYnJpZGdlX3VybCgmcykpOwogICAgcmVwbHkoJm11dCBlbnYsIGVuY29kZSgmcmVzdWx0KSkKfQoKI1tub19tYW5nbGVdCnB1YiBleHRlcm4gInN5c3RlbSIgZm4gSmF2YV9jb21feWdzYW5kYm94X3NlY3VyZWNsaWVudF9jb3JlX05hdGl2ZUJyaWRnZV9mZXRjaERvY3VtZW50KAogICAgbXV0IGVudjogSk5JRW52LAogICAgX2NsYXNzOiBKQ2xhc3MsCiAgICB1cmw6IEpTdHJpbmcsCiAgICBhbGxvd2VkOiBKU3RyaW5nLAogICAgbW9kZTogSlN0cmluZywKICAgIHJlbGF5OiBKU3RyaW5nLAopIC0+IGpzdHJpbmcgewogICAgbGV0IHJlc3VsdCA9ICh8fCAtPiBjcmF0ZTo6UmVzdWx0PFN0cmluZz4gewogICAgICAgIGxldCB1cmwgPSBhcmcoJm11dCBlbnYsIHVybCk/OwogICAgICAgIGxldCBhbGxvd2VkOiBWZWM8U3RyaW5nPiA9IGpzb25fYXJnKCZtdXQgZW52LCBhbGxvd2VkKT87CiAgICAgICAgbGV0IG1vZGUgPSBhcmcoJm11dCBlbnYsIG1vZGUpPzsKICAgICAgICBsZXQgcmVsYXkgPSBhcmcoJm11dCBlbnYsIHJlbGF5KT87CiAgICAgICAgY3JhdGU6Om5ldDo6ZmV0Y2hfdGV4dF9tb2RlKCZ1cmwsICZhbGxvd2VkLCAmbW9kZSwgJnJlbGF5KQogICAgfSkoKTsKICAgIHJlcGx5KCZtdXQgZW52LCBlbmNvZGUoJnJlc3VsdCkpCn0KCiNbbm9fbWFuZ2xlXQpwdWIgZXh0ZXJuICJzeXN0ZW0iIGZuIEphdmFfY29tX3lnc2FuZGJveF9zZWN1cmVjbGllbnRfY29yZV9OYXRpdmVCcmlkZ2VfcmVzdW1lRG93bmxvYWQoCiAgICBtdXQgZW52OiBKTklFbnYsCiAgICBfY2xhc3M6IEpDbGFzcywKICAgIHJvb3Q6IEpTdHJpbmcsCiAgICB0aXRsZTogSlN0cmluZywKICAgIHVybDogSlN0cmluZywKICAgIGFsbG93ZWQ6IEpTdHJpbmcsCikgLT4ganN0cmluZyB7CiAgICBsZXQgcmVzdWx0ID0gKHx8IC0+IGNyYXRlOjpSZXN1bHQ8dTY0PiB7CiAgICAgICAgbGV0IHJvb3QgPSBhcmcoJm11dCBlbnYsIHJvb3QpPzsKICAgICAgICBsZXQgdGl0bGUgPSBhcmcoJm11dCBlbnYsIHRpdGxlKT87CiAgICAgICAgbGV0IHVybCA9IGFyZygmbXV0IGVudiwgdXJsKT87CiAgICAgICAgbGV0IGFsbG93ZWQ6IFZlYzxTdHJpbmc+ID0ganNvbl9hcmcoJm11dCBlbnYsIGFsbG93ZWQpPzsKICAgICAgICBjcmF0ZTo6ZG93bmxvYWQ6OnJlc3VtZV9kb3dubG9hZChzdGQ6OnBhdGg6OlBhdGg6Om5ldygmcm9vdCksICZ0aXRsZSwgJnVybCwgJmFsbG93ZWQpCiAgICB9KSgpOwogICAgcmVwbHkoJm11dCBlbnYsIGVuY29kZSgmcmVzdWx0KSkKfQoKI1tub19tYW5nbGVdCnB1YiBleHRlcm4gInN5c3RlbSIgZm4gSmF2YV9jb21feWdzYW5kYm94X3NlY3VyZWNsaWVudF9jb3JlX05hdGl2ZUJyaWRnZV9mZXRjaFRodW1ibmFpbCgKICAgIG11dCBlbnY6IEpOSUVudiwKICAgIF9jbGFzczogSkNsYXNzLAogICAgcm9vdDogSlN0cmluZywKICAgIHVybDogSlN0cmluZywKICAgIGFsbG93ZWQ6IEpTdHJpbmcsCikgLT4ganN0cmluZyB7CiAgICBsZXQgcmVzdWx0ID0gKHx8IC0+IGNyYXRlOjpSZXN1bHQ8U3RyaW5nPiB7CiAgICAgICAgbGV0IHJvb3QgPSBhcmcoJm11dCBlbnYsIHJvb3QpPzsKICAgICAgICBsZXQgdXJsID0gYXJnKCZtdXQgZW52LCB1cmwpPzsKICAgICAgICBsZXQgYWxsb3dlZDogVmVjPFN0cmluZz4gPSBqc29uX2FyZygmbXV0IGVudiwgYWxsb3dlZCk/OwogICAgICAgIGNyYXRlOjppbWFnZTo6ZmV0Y2hfdGh1bWJuYWlsKHN0ZDo6cGF0aDo6UGF0aDo6bmV3KCZyb290KSwgJnVybCwgJmFsbG93ZWQpCiAgICB9KSgpOwogICAgcmVwbHkoJm11dCBlbnYsIGVuY29kZSgmcmVzdWx0KSkKfQoKI1tub19tYW5nbGVdCnB1YiBleHRlcm4gInN5c3RlbSIgZm4gSmF2YV9jb21feWdzYW5kYm94X3NlY3VyZWNsaWVudF9jb3JlX05hdGl2ZUJyaWRnZV9jbGVhclRodW1ibmFpbHMoCiAgICBtdXQgZW52OiBKTklFbnYsCiAgICBfY2xhc3M6IEpDbGFzcywKICAgIHJvb3Q6IEpTdHJpbmcsCikgLT4ganN0cmluZyB7CiAgICBsZXQgcmVzdWx0ID0gKHx8IC0+IGNyYXRlOjpSZXN1bHQ8KCk+IHsKICAgICAgICBsZXQgcm9vdCA9IGFyZygmbXV0IGVudiwgcm9vdCk/OwogICAgICAgIGNyYXRlOjppbWFnZTo6Y2xlYXJfdGh1bWJuYWlscyhzdGQ6OnBhdGg6OlBhdGg6Om5ldygmcm9vdCkpCiAgICB9KSgpOwogICAgcmVwbHkoJm11dCBlbnYsIGVuY29kZSgmcmVzdWx0KSkKfQoKI1tkZXJpdmUoc2VyZGU6OkRlc2VyaWFsaXplKV0Kc3RydWN0IElkRmxhZyB7CiAgICBpZDogU3RyaW5nLAogICAgd2F0Y2hlZDogYm9vbCwKfQoKI1tkZXJpdmUoc2VyZGU6OkRlc2VyaWFsaXplKV0Kc3RydWN0IElkT25seSB7CiAgICBpZDogU3RyaW5nLAp9CgojW2Rlcml2ZShzZXJkZTo6RGVzZXJpYWxpemUpXQpzdHJ1Y3QgQ2FyZFN0b3JlIHsKICAgIG5hbWU6IFN0cmluZywKICAgICNbc2VyZGUoZGVmYXVsdCldCiAgICBjYXJkczogVmVjPGNyYXRlOjptb2RlbDo6Q2FyZD4sCn0KCiNbbm9fbWFuZ2xlXQpwdWIgZXh0ZXJuICJzeXN0ZW0iIGZuIEphdmFfY29tX3lnc2FuZGJveF9zZWN1cmVjbGllbnRfY29yZV9OYXRpdmVCcmlkZ2Vfc3RvcmFnZU9wKAogICAgbXV0IGVudjogSk5JRW52LAogICAgX2NsYXNzOiBKQ2xhc3MsCiAgICBvcDogSlN0cmluZywKICAgIHJvb3Q6IEpTdHJpbmcsCiAgICBwYXlsb2FkOiBKU3RyaW5nLAopIC0+IGpzdHJpbmcgewogICAgbGV0IHJlc3VsdCA9ICh8fCAtPiBjcmF0ZTo6UmVzdWx0PHNlcmRlX2pzb246OlZhbHVlPiB7CiAgICAgICAgbGV0IG9wID0gYXJnKCZtdXQgZW52LCBvcCk/OwogICAgICAgIGxldCByb290ID0gc3RkOjpwYXRoOjpQYXRoQnVmOjpmcm9tKGFyZygmbXV0IGVudiwgcm9vdCk/KTsKICAgICAgICBsZXQgcGF5bG9hZCA9IGFyZygmbXV0IGVudiwgcGF5bG9hZCk/OwogICAgICAgIG1hdGNoIG9wLmFzX3N0cigpIHsKICAgICAgICAgICAgImxvYWRTZXR0aW5ncyIgPT4gT2soc2VyZGVfanNvbjo6dG9fdmFsdWUoY3JhdGU6OnN0b3JhZ2U6OmxvYWRfc2V0dGluZ3MoJnJvb3QpPyk/KSwKICAgICAgICAgICAgInNhdmVTZXR0aW5ncyIgPT4gewogICAgICAgICAgICAgICAgbGV0IHM6IGNyYXRlOjptb2RlbDo6U2V0dGluZ3MgPSBzZXJkZV9qc29uOjpmcm9tX3N0cigmcGF5bG9hZCk/OwogICAgICAgICAgICAgICAgT2soc2VyZGVfanNvbjo6dG9fdmFsdWUoY3JhdGU6OnN0b3JhZ2U6OnNhdmVfc2V0dGluZ3MoCiAgICAgICAgICAgICAgICAgICAgJnJvb3QsICZzLAogICAgICAgICAgICAgICAgKT8pPykKICAgICAgICAgICAgfQogICAgICAgICAgICAibG9hZFBsdWdpbnMiID0+IE9rKHNlcmRlX2pzb246OnRvX3ZhbHVlKGNyYXRlOjpzdG9yYWdlOjpsb2FkX3BsdWdpbnMoJnJvb3QpPyk/KSwKICAgICAgICAgICAgInNhdmVQbHVnaW5zIiA9PiB7CiAgICAgICAgICAgICAgICBsZXQgcDogVmVjPGNyYXRlOjptb2RlbDo6SW5zdGFsbGVkUGx1Z2luPiA9IHNlcmRlX2pzb246OmZyb21fc3RyKCZwYXlsb2FkKT87CiAgICAgICAgICAgICAgICBPayhzZXJkZV9qc29uOjp0b192YWx1ZShjcmF0ZTo6c3RvcmFnZTo6c2F2ZV9wbHVnaW5zKAogICAgICAgICAgICAgICAgICAgICZyb290LCAmcCwKICAgICAgICAgICAgICAgICk/KT8pCiAgICAgICAgICAgIH0KICAgICAgICAgICAgIndhdGNoZWRTZXQiID0+IE9rKHNlcmRlX2pzb246OnRvX3ZhbHVlKGNyYXRlOjpzdG9yYWdlOjp3YXRjaGVkX3NldCgmcm9vdCk/KT8pLAogICAgICAgICAgICAibWFya1dhdGNoZWQiID0+IHsKICAgICAgICAgICAgICAgIGxldCBhOiBJZEZsYWcgPSBzZXJkZV9qc29uOjpmcm9tX3N0cigmcGF5bG9hZCk/OwogICAgICAgICAgICAgICAgT2soc2VyZGVfanNvbjo6dG9fdmFsdWUoY3JhdGU6OnN0b3JhZ2U6Om1hcmtfd2F0Y2hlZCgKICAgICAgICAgICAgICAgICAgICAmcm9vdCwgJmEuaWQsIGEud2F0Y2hlZCwKICAgICAgICAgICAgICAgICk/KT8pCiAgICAgICAgICAgIH0KICAgICAgICAgICAgImZhdm9yaXRlU2V0IiA9PiBPayhzZXJkZV9qc29uOjp0b192YWx1ZShjcmF0ZTo6c3RvcmFnZTo6ZmF2b3JpdGVfc2V0KCZyb290KT8pPyksCiAgICAgICAgICAgICJ0b2dnbGVGYXZvcml0ZSIgPT4gewogICAgICAgICAgICAgICAgbGV0IGE6IElkT25seSA9IHNlcmRlX2pzb246OmZyb21fc3RyKCZwYXlsb2FkKT87CiAgICAgICAgICAgICAgICBPayhzZXJkZV9qc29uOjp0b192YWx1ZShjcmF0ZTo6c3RvcmFnZTo6dG9nZ2xlX2Zhdm9yaXRlKAogICAgICAgICAgICAgICAgICAgICZyb290LCAmYS5pZCwKICAgICAgICAgICAgICAgICk/KT8pCiAgICAgICAgICAgIH0KICAgICAgICAgICAgImxvYWRDYXJkcyIgPT4gewogICAgICAgICAgICAgICAgbGV0IGE6IElkT25seSA9IHNlcmRlX2pzb246OmZyb21fc3RyKCZwYXlsb2FkKT87CiAgICAgICAgICAgICAgICBPayhzZXJkZV9qc29uOjp0b192YWx1ZShjcmF0ZTo6c3RvcmFnZTo6bG9hZF9jYXJkcygKICAgICAgICAgICAgICAgICAgICAmcm9vdCwgJmEuaWQsCiAgICAgICAgICAgICAgICApPyk/KQogICAgICAgICAgICB9CiAgICAgICAgICAgICJzYXZlQ2FyZHMiID0+IHsKICAgICAgICAgICAgICAgIGxldCBhOiBDYXJkU3RvcmUgPSBzZXJkZV9qc29uOjpmcm9tX3N0cigmcGF5bG9hZCk/OwogICAgICAgICAgICAgICAgY3JhdGU6OnN0b3JhZ2U6OnNhdmVfY2FyZHMoJnJvb3QsICZhLm5hbWUsICZhLmNhcmRzKT87CiAgICAgICAgICAgICAgICBPayhzZXJkZV9qc29uOjpWYWx1ZTo6TnVsbCkKICAgICAgICAgICAgfQogICAgICAgICAgICAidmVyaWZ5RmlsZSIgPT4gewogICAgICAgICAgICAgICAgbGV0IHRpdGxlID0gc2VyZGVfanNvbjo6ZnJvbV9zdHI6OjxTdHJpbmc+KCZwYXlsb2FkKT87CiAgICAgICAgICAgICAgICBPayhzZXJkZV9qc29uOjp0b192YWx1ZShjcmF0ZTo6ZG93bmxvYWQ6OnZlcmlmeV9maWxlKAogICAgICAgICAgICAgICAgICAgICZyb290LCAmdGl0bGUsCiAgICAgICAgICAgICAgICApPyk/KQogICAgICAgICAgICB9CiAgICAgICAgICAgIG90aGVyID0+IEVycihjcmF0ZTo6Q29yZUVycm9yOjpDYXBhYmlsaXR5RGVuaWVkKGZvcm1hdCEoCiAgICAgICAgICAgICAgICAidW5rbm93biBzdG9yYWdlIG9wOiB7b3RoZXJ9IgogICAgICAgICAgICApKSksCiAgICAgICAgfQogICAgfSkoKTsKICAgIHJlcGx5KCZtdXQgZW52LCBlbmNvZGUoJnJlc3VsdCkpCn0K
+//! JNI bridge. Values cross the boundary as UTF-8 JSON strings; no Java object
+//! is dereferenced beyond string conversion. A malformed call returns a JSON
+//! error object instead of touching native memory out of bounds.
+
+use jni::objects::{JClass, JString};
+use jni::sys::jstring;
+use jni::JNIEnv;
+
+fn encode<T: serde::Serialize>(value: &crate::Result<T>) -> String {
+    match value {
+        Ok(v) => serde_json::json!({ "ok": true, "data": v }).to_string(),
+        Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }).to_string(),
+    }
+}
+
+fn arg(env: &mut JNIEnv, value: JString) -> crate::Result<String> {
+    env.get_string(&value)
+        .map(|s| s.into())
+        .map_err(|e| crate::CoreError::Parse(format!("jni string: {e}")))
+}
+
+fn json_arg<T: serde::de::DeserializeOwned>(env: &mut JNIEnv, value: JString) -> crate::Result<T> {
+    let s = arg(env, value)?;
+    serde_json::from_str(&s).map_err(crate::CoreError::Json)
+}
+
+fn reply(env: &mut JNIEnv, value: String) -> jstring {
+    env.new_string(value)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_importPlugin(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw: JString,
+) -> jstring {
+    let result = arg(&mut env, raw).and_then(|s| crate::plugin::import_manifest(s.as_bytes()));
+    reply(&mut env, encode(&result))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseListing(
+    mut env: JNIEnv,
+    _class: JClass,
+    html: JString,
+    plugin: JString,
+) -> jstring {
+    let result = (|| -> crate::Result<Vec<crate::model::Card>> {
+        let html = arg(&mut env, html)?;
+        let manifest: crate::model::PluginManifest = json_arg(&mut env, plugin)?;
+        crate::parse::parse_listing(&html, &manifest)
+    })();
+    reply(&mut env, encode(&result))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseDetail(
+    mut env: JNIEnv,
+    _class: JClass,
+    html: JString,
+    plugin: JString,
+) -> jstring {
+    let result = (|| -> crate::Result<crate::model::Detail> {
+        let html = arg(&mut env, html)?;
+        let manifest: crate::model::PluginManifest = json_arg(&mut env, plugin)?;
+        crate::parse::parse_detail(&html, &manifest)
+    })();
+    reply(&mut env, encode(&result))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_validateBridgeUrl(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw: JString,
+) -> jstring {
+    let result = arg(&mut env, raw).and_then(|s| crate::bridge::validate_bridge_url(&s));
+    reply(&mut env, encode(&result))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchDocument(
+    mut env: JNIEnv,
+    _class: JClass,
+    url: JString,
+    allowed: JString,
+    mode: JString,
+    relay: JString,
+) -> jstring {
+    let result = (|| -> crate::Result<String> {
+        let url = arg(&mut env, url)?;
+        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+        let mode = arg(&mut env, mode)?;
+        let relay = arg(&mut env, relay)?;
+        crate::net::fetch_text_mode(&url, &allowed, &mode, &relay)
+    })();
+    reply(&mut env, encode(&result))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeDownload(
+    mut env: JNIEnv,
+    _class: JClass,
+    root: JString,
+    title: JString,
+    url: JString,
+    allowed: JString,
+) -> jstring {
+    let result = (|| -> crate::Result<u64> {
+        let root = arg(&mut env, root)?;
+        let title = arg(&mut env, title)?;
+        let url = arg(&mut env, url)?;
+        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+        crate::download::resume_download(std::path::Path::new(&root), &title, &url, &allowed)
+    })();
+    reply(&mut env, encode(&result))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchThumbnail(
+    mut env: JNIEnv,
+    _class: JClass,
+    root: JString,
+    url: JString,
+    allowed: JString,
+) -> jstring {
+    let result = (|| -> crate::Result<String> {
+        let root = arg(&mut env, root)?;
+        let url = arg(&mut env, url)?;
+        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+        crate::image::fetch_thumbnail(std::path::Path::new(&root), &url, &allowed)
+    })();
+    reply(&mut env, encode(&result))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_clearThumbnails(
+    mut env: JNIEnv,
+    _class: JClass,
+    root: JString,
+) -> jstring {
+    let result = (|| -> crate::Result<()> {
+        let root = arg(&mut env, root)?;
+        crate::image::clear_thumbnails(std::path::Path::new(&root))
+    })();
+    reply(&mut env, encode(&result))
+}
+
+#[derive(serde::Deserialize)]
+struct IdFlag {
+    id: String,
+    watched: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct IdOnly {
+    id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct CardStore {
+    name: String,
+    #[serde(default)]
+    cards: Vec<crate::model::Card>,
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storageOp(
+    mut env: JNIEnv,
+    _class: JClass,
+    op: JString,
+    root: JString,
+    payload: JString,
+) -> jstring {
+    let result = (|| -> crate::Result<serde_json::Value> {
+        let op = arg(&mut env, op)?;
+        let root = std::path::PathBuf::from(arg(&mut env, root)?);
+        let payload = arg(&mut env, payload)?;
+        match op.as_str() {
+            "loadSettings" => Ok(serde_json::to_value(crate::storage::load_settings(&root)?)?),
+            "saveSettings" => {
+                let s: crate::model::Settings = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(crate::storage::save_settings(
+                    &root, &s,
+                )?)?)
+            }
+            "loadPlugins" => Ok(serde_json::to_value(crate::storage::load_plugins(&root)?)?),
+            "savePlugins" => {
+                let p: Vec<crate::model::InstalledPlugin> = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(crate::storage::save_plugins(
+                    &root, &p,
+                )?)?)
+            }
+            "watchedSet" => Ok(serde_json::to_value(crate::storage::watched_set(&root)?)?),
+            "markWatched" => {
+                let a: IdFlag = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(crate::storage::mark_watched(
+                    &root, &a.id, a.watched,
+                )?)?)
+            }
+            "favoriteSet" => Ok(serde_json::to_value(crate::storage::favorite_set(&root)?)?),
+            "toggleFavorite" => {
+                let a: IdOnly = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(crate::storage::toggle_favorite(
+                    &root, &a.id,
+                )?)?)
+            }
+            "loadCards" => {
+                let a: IdOnly = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(crate::storage::load_cards(
+                    &root, &a.id,
+                )?)?)
+            }
+            "saveCards" => {
+                let a: CardStore = serde_json::from_str(&payload)?;
+                crate::storage::save_cards(&root, &a.name, &a.cards)?;
+                Ok(serde_json::Value::Null)
+            }
+            "verifyFile" => {
+                let title = serde_json::from_str::<String>(&payload)?;
+                Ok(serde_json::to_value(crate::download::verify_file(
+                    &root, &title,
+                )?)?)
+            }
+            other => Err(crate::CoreError::CapabilityDenied(format!(
+                "unknown storage op: {other}"
+            ))),
+        }
+    })();
+    reply(&mut env, encode(&result))
+}

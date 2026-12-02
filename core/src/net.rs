@@ -1,1 +1,361 @@
-Ly8hIEFsbG93bGlzdGVkIEhUVFAgY2xpZW50LiBFdmVyeSBjYWxsIHJlY2VpdmVzIHRoZSBleGFjdCBzZXQgb2YgaG9zdHMgdGhlCi8vISBjYWxsZXIgaGFzIGF1dGhvcml6ZWQgYWZ0ZXIgcGx1Z2luIGNvbmZpcm1hdGlvbi4gUmVkaXJlY3RzIGFyZSBkaXNhYmxlZCBzbwovLyEgYW4gdXBzdHJlYW0gY2Fubm90IGJvdW5jZSB0aGUgY2xpZW50IHRvIGFuIHVuYXBwcm92ZWQgb3JpZ2luLiBObyBjb29raWVzLAovLyEgbm8gY3JlZGVudGlhbCBzdG9yZSwgbm8gZW52aXJvbm1lbnQgcHJveHk6IHRoZSBwYXRoIGlzIGV4cGxpY2l0IGFuZCBhdWRpdGFibGUuCgp1c2UgY3JhdGU6OmVycm9yOjp7Q29yZUVycm9yLCBSZXN1bHR9Owp1c2UgY3JhdGU6OnNhbml0aXplOjp7YWxsb3dsaXN0ZWRfaG9zdCwgaXNfaXBfbGl0ZXJhbH07CnVzZSBzdGQ6OmlvOjpSZWFkOwp1c2Ugc3RkOjpuZXQ6OntJcEFkZHIsIElwdjRBZGRyLCBTb2NrZXRBZGRyLCBUb1NvY2tldEFkZHJzfTsKdXNlIHN0ZDo6c3luYzo6T25jZUxvY2s7Cgpjb25zdCBBR0VOVDogJnN0ciA9IGNvbmNhdCEoCiAgICAiTW96aWxsYS81LjAgKExpbnV4OyBBbmRyb2lkIDE0OyBQaXhlbCA4KSBBcHBsZVdlYktpdC81MzcuMzYgIiwKICAgICIoS0hUTUwsIGxpa2UgR2Vja28pIENocm9tZS8xMjYuMC4wLjAgTW9iaWxlIFNhZmFyaS81MzcuMzYiCik7CgovLy8gTWF4aW11bSBieXRlcyByZWFkIGZyb20gb25lIHJhbmdlIHJlc3BvbnNlLiBFeHBvc2VkIHNvIGNhbGxlcnMgY2FuIGRldGVjdAovLy8gYSBjbGlwcGVkIHJlc3BvbnNlIGFuZCByZWZ1c2UgdG8gcGVyc2lzdCBhIHRydW5jYXRlZCBmaWxlLgpwdWIgY29uc3QgUkFOR0VfUkVBRF9DQVA6IHU2NCA9IDE2ICogMTAyNCAqIDEwMjQ7CgpmbiBhc3NlcnRfYWxsb3dlZCh1cmw6ICZzdHIsIGFsbG93ZWQ6ICZbU3RyaW5nXSkgLT4gUmVzdWx0PFN0cmluZz4gewogICAgbGV0IHBhcnNlZCA9CiAgICAgICAgdXJsOjpVcmw6OnBhcnNlKHVybCkubWFwX2Vycih8ZXwgQ29yZUVycm9yOjpOZXR3b3JrKGZvcm1hdCEoImludmFsaWQgdXJsOiB7ZX0iKSkpPzsKICAgIGlmICFwYXJzZWQudXNlcm5hbWUoKS5pc19lbXB0eSgpIHx8IHBhcnNlZC5wYXNzd29yZCgpLmlzX3NvbWUoKSB7CiAgICAgICAgcmV0dXJuIEVycihDb3JlRXJyb3I6OkNhcGFiaWxpdHlEZW5pZWQoImNyZWRlbnRpYWxzIGluIHVybCIuaW50bygpKSk7CiAgICB9CiAgICBsZXQgaG9zdCA9IGFsbG93bGlzdGVkX2hvc3QodXJsLCBhbGxvd2VkKT87CiAgICAvLyBSZWplY3QgcG9ydHMgdGhhdCBjb3VsZCByZWFjaCBhIGRpZmZlcmVudCBzZXJ2aWNlIG9uIGFuIGFsbG93ZWQgaG9zdC4KICAgIGlmIHBhcnNlZC5wb3J0KCkuaXNfc29tZSgpIHsKICAgICAgICByZXR1cm4gRXJyKENvcmVFcnJvcjo6SG9zdE5vdEFsbG93ZWQoImV4cGxpY2l0IHBvcnQiLmludG8oKSkpOwogICAgfQogICAgaWYgcGFyc2VkLmZyYWdtZW50KCkuaXNfc29tZSgpIHsKICAgICAgICByZXR1cm4gRXJyKENvcmVFcnJvcjo6TmV0d29yaygiZnJhZ21lbnQgaW4gZmV0Y2ggdXJsIi5pbnRvKCkpKTsKICAgIH0KICAgIE9rKGhvc3QpCn0KCi8vLyBSZWplY3QgYW55IHJlc29sdmVkIGFkZHJlc3Mgb3V0c2lkZSB0aGUgcHVibGljIEludGVybmV0LiBBIGNvbmZpcm1lZCBob3N0Ci8vLyBtdXN0IG5ldmVyIGNvbm5lY3QgdG8gbG9vcGJhY2ssIHByaXZhdGUsIGxpbmstbG9jYWwsIENHTkFUIG9yIHJlc2VydmVkCi8vLyByYW5nZXMsIGV2ZW4gaWYgaXRzIEROUyBhbnN3ZXIgY2hhbmdlcyBiZXR3ZWVuIHZhbGlkYXRpb24gYW5kIGNvbm5lY3QuCmZuIGlzX3B1YmxpY19pcChpcDogSXBBZGRyKSAtPiBib29sIHsKICAgIG1hdGNoIGlwIHsKICAgICAgICBJcEFkZHI6OlY0KHYpID0+IHsKICAgICAgICAgICAgbGV0IG8gPSB2Lm9jdGV0cygpOwogICAgICAgICAgICAhKHYuaXNfcHJpdmF0ZSgpCiAgICAgICAgICAgICAgICB8fCB2LmlzX2xvb3BiYWNrKCkKICAgICAgICAgICAgICAgIHx8IHYuaXNfbGlua19sb2NhbCgpCiAgICAgICAgICAgICAgICB8fCB2LmlzX3Vuc3BlY2lmaWVkKCkKICAgICAgICAgICAgICAgIHx8IHYuaXNfbXVsdGljYXN0KCkKICAgICAgICAgICAgICAgIHx8IG9bMF0gPT0gMAogICAgICAgICAgICAgICAgfHwgb1swXSA+PSAyMjQgLy8gbXVsdGljYXN0ICsgcmVzZXJ2ZWQKICAgICAgICAgICAgICAgIHx8IChvWzBdID09IDEwMCAmJiAoNjQuLj0xMjcpLmNvbnRhaW5zKCZvWzFdKSkpIC8vIENHTkFUIDEwMC42NC8xMAogICAgICAgIH0KICAgICAgICBJcEFkZHI6OlY2KHYpID0+IHsKICAgICAgICAgICAgbGV0IG8gPSB2Lm9jdGV0cygpOwogICAgICAgICAgICAvLyBJUHY0LW1hcHBlZCBhZGRyZXNzZXMgKDo6ZmZmZjphLmIuYy5kKSBpbmhlcml0IHRoZSB2NCBwb2xpY3kuCiAgICAgICAgICAgIGlmIG9bLi4xMF0uaXRlcigpLmFsbCh8YnwgKmIgPT0gMCkgJiYgb1sxMF0gPT0gMHhmZiAmJiBvWzExXSA9PSAweGZmIHsKICAgICAgICAgICAgICAgIHJldHVybiBpc19wdWJsaWNfaXAoSXBBZGRyOjpWNChJcHY0QWRkcjo6bmV3KG9bMTJdLCBvWzEzXSwgb1sxNF0sIG9bMTVdKSkpOwogICAgICAgICAgICB9CiAgICAgICAgICAgICEodi5pc19sb29wYmFjaygpCiAgICAgICAgICAgICAgICB8fCB2LmlzX3Vuc3BlY2lmaWVkKCkKICAgICAgICAgICAgICAgIHx8IHYuaXNfdW5pY2FzdF9saW5rX2xvY2FsKCkKICAgICAgICAgICAgICAgIHx8IHYuaXNfbXVsdGljYXN0KCkKICAgICAgICAgICAgICAgIHx8IChvWzBdICYgMHhmZSkgPT0gMHhmYykgLy8gdW5pcXVlIGxvY2FsIGZjMDA6Oi83CiAgICAgICAgfQogICAgfQp9CgovLy8gUmVzb2x2ZSBhIG5ldGxvYyB0byBwdWJsaWMgYWRkcmVzc2VzIG9ubHksIGFuZCByZXR1cm4gdGhhdCBleGFjdCBzZXQgdG8KLy8vIHVyZXEgc28gaXQgY29ubmVjdHMgdG8gdGhlIHBpbm5lZCBJUHMgcmF0aGVyIHRoYW4gcmVzb2x2aW5nIGEgc2Vjb25kIHRpbWUuCi8vLyBUaGlzIGNsb3NlcyB0aGUgRE5TLXJlYmluZGluZyBnYXAgYmV0d2VlbiBzdHJpbmcgdmFsaWRhdGlvbiBhbmQgY29ubmVjdC4KZm4gcHVibGljX3Jlc29sdmVyKG5ldGxvYzogJnN0cikgLT4gc3RkOjppbzo6UmVzdWx0PFZlYzxTb2NrZXRBZGRyPj4gewogICAgbGV0IChob3N0LCBwb3J0KSA9IG1hdGNoIG5ldGxvYy5yc3BsaXRfb25jZSgnOicpIHsKICAgICAgICBTb21lKChoLCBwKSkgaWYgcC5ieXRlcygpLmFsbCh8YnwgYi5pc19hc2NpaV9kaWdpdCgpKSA9PiB7CiAgICAgICAgICAgIChoLCBwLnBhcnNlOjo8dTE2PigpLnVud3JhcF9vcig0NDMpKQogICAgICAgIH0KICAgICAgICBfID0+IChuZXRsb2MsIDQ0MyksCiAgICB9OwogICAgbGV0IHJlc29sdmVkOiBWZWM8U29ja2V0QWRkcj4gPSAoaG9zdCwgcG9ydCkKICAgICAgICAudG9fc29ja2V0X2FkZHJzKCk/CiAgICAgICAgLmZpbHRlcih8YXwgaXNfcHVibGljX2lwKGEuaXAoKSkpCiAgICAgICAgLmNvbGxlY3QoKTsKICAgIGlmIHJlc29sdmVkLmlzX2VtcHR5KCkgewogICAgICAgIHJldHVybiBFcnIoc3RkOjppbzo6RXJyb3I6Om5ldygKICAgICAgICAgICAgc3RkOjppbzo6RXJyb3JLaW5kOjpQZXJtaXNzaW9uRGVuaWVkLAogICAgICAgICAgICAicmVzb2x2ZWQgYWRkcmVzcyBpcyBub3QgcHVibGljIiwKICAgICAgICApKTsKICAgIH0KICAgIE9rKHJlc29sdmVkKQp9CgpmbiBhZ2VudCgpIC0+ICYnc3RhdGljIHVyZXE6OkFnZW50IHsKICAgIC8vIE9uZSBjb25uZWN0aW9uIHBvb2wgcGVyIHByb2Nlc3MuIFJlYnVpbGRpbmcgdGhlIEFnZW50IGZvciBldmVyeSByZXF1ZXN0CiAgICAvLyBkaXNjYXJkZWQga2VlcC1hbGl2ZSBjb25uZWN0aW9ucyBhbmQgZm9yY2VkIGEgZnJlc2ggVExTIGhhbmRzaGFrZSBwZXIKICAgIC8vIGNodW5rL2ltYWdlOyBhIHNoYXJlZCBBZ2VudCByZXVzZXMgc29ja2V0cyBhY3Jvc3MgYWxsIGFsbG93bGlzdGVkIGNhbGxzLgogICAgLy8gVGhlIHJlc29sdmVyIHBpbnMgZXZlcnkgY29ubmVjdGlvbiB0byBhIHB1YmxpYyBJUCB2YWxpZGF0ZWQgYXQgcmVzb2x2ZQogICAgLy8gdGltZSwgc28gYSByZWJpbmRpbmcgRE5TIGFuc3dlciBjYW5ub3QgcmVkaXJlY3QgaXQgdG8gaW50ZXJuYWwgc2VydmljZXMuCiAgICBzdGF0aWMgQUdFTlQ6IE9uY2VMb2NrPHVyZXE6OkFnZW50PiA9IE9uY2VMb2NrOjpuZXcoKTsKICAgIEFHRU5ULmdldF9vcl9pbml0KHx8IHsKICAgICAgICB1cmVxOjpBZ2VudEJ1aWxkZXI6Om5ldygpCiAgICAgICAgICAgIC50aW1lb3V0X2Nvbm5lY3Qoc3RkOjp0aW1lOjpEdXJhdGlvbjo6ZnJvbV9zZWNzKDEwKSkKICAgICAgICAgICAgLnRpbWVvdXRfcmVhZChzdGQ6OnRpbWU6OkR1cmF0aW9uOjpmcm9tX3NlY3MoMjApKQogICAgICAgICAgICAucmVzb2x2ZXIocHVibGljX3Jlc29sdmVyKQogICAgICAgICAgICAvLyBOZXZlciBmb2xsb3cgYSByZWRpcmVjdDogdGhlIHRhcmdldCBob3N0IHdhcyBub3QgaW4gdGhlIGFsbG93bGlzdAogICAgICAgICAgICAvLyBjaGVjayBwZXJmb3JtZWQgYnkgYXNzZXJ0X2FsbG93ZWQoKS4KICAgICAgICAgICAgLnJlZGlyZWN0cygwKQogICAgICAgICAgICAuYnVpbGQoKQogICAgfSkKfQoKLy8vIFJlc29sdmUgYSByZWxheSBhZGRyZXNzLiBBIGxvb3BiYWNrIHJlbGF5IGlzIGFuIGFwcC1vd25lZCBsb2NhbCBzZXJ2aWNlIGFuZAovLy8gaXMgcmVzb2x2ZWQgYXMtaXM7IGEgcmVtb3RlIHJlbGF5IG11c3Qgc3RpbGwgcGluIHRvIGEgcHVibGljIGFkZHJlc3Mgc28gYQovLy8gcmViaW5kaW5nIGFuc3dlciBjYW5ub3QgcmVkaXJlY3QgaXQgc29tZXdoZXJlIHVuYXBwcm92ZWQuCmZuIHJlbGF5X3Jlc29sdmVyKG5ldGxvYzogJnN0cikgLT4gc3RkOjppbzo6UmVzdWx0PFZlYzxTb2NrZXRBZGRyPj4gewogICAgbGV0IGhvc3RfcGFydCA9IG5ldGxvYy5yc3BsaXRfb25jZSgnOicpLm1hcCh8KGgsIF8pfCBoKS51bndyYXBfb3IobmV0bG9jKTsKICAgIGxldCBiYXJlID0gaG9zdF9wYXJ0LnRyaW1fc3RhcnRfbWF0Y2hlcygnWycpLnRyaW1fZW5kX21hdGNoZXMoJ10nKTsKICAgIGlmIGJhcmUucGFyc2U6OjxJcEFkZHI+KCkuaXNfb2tfYW5kKHxpcHwgaXAuaXNfbG9vcGJhY2soKSkgewogICAgICAgIHJldHVybiBPayhuZXRsb2MudG9fc29ja2V0X2FkZHJzKCk/LmNvbGxlY3QoKSk7CiAgICB9CiAgICBwdWJsaWNfcmVzb2x2ZXIobmV0bG9jKQp9CgpmbiByZWxheV9hZ2VudCgpIC0+ICYnc3RhdGljIHVyZXE6OkFnZW50IHsKICAgIHN0YXRpYyBSRUxBWV9BR0VOVDogT25jZUxvY2s8dXJlcTo6QWdlbnQ+ID0gT25jZUxvY2s6Om5ldygpOwogICAgUkVMQVlfQUdFTlQuZ2V0X29yX2luaXQofHwgewogICAgICAgIHVyZXE6OkFnZW50QnVpbGRlcjo6bmV3KCkKICAgICAgICAgICAgLnRpbWVvdXRfY29ubmVjdChzdGQ6OnRpbWU6OkR1cmF0aW9uOjpmcm9tX3NlY3MoMTApKQogICAgICAgICAgICAudGltZW91dF9yZWFkKHN0ZDo6dGltZTo6RHVyYXRpb246OmZyb21fc2VjcygyMCkpCiAgICAgICAgICAgIC5yZXNvbHZlcihyZWxheV9yZXNvbHZlcikKICAgICAgICAgICAgLnJlZGlyZWN0cygwKQogICAgICAgICAgICAuYnVpbGQoKQogICAgfSkKfQoKLy8vIEZldGNoIGFuIGFsbG93bGlzdGVkIGRvY3VtZW50IHRocm91Z2ggYSB1c2VyLWNvbnRyb2xsZWQgcmVsYXkuIFRoZSByZWxheSBpcwovLy8gYSB0cmFuc3BvcnQgb25seTogdGhlIGNhbGxlciB2YWxpZGF0ZXMgdGhlIHRhcmdldCBhZ2FpbnN0IHRoZSBhbGxvd2xpc3QKLy8vIHNlcGFyYXRlbHksIHNvIHJvdXRpbmcgdGhyb3VnaCBhIHJlbGF5IG5ldmVyIHdpZGVucyB3aGF0IGNhbiBiZSByZWFjaGVkLgpwdWIgZm4gZmV0Y2hfcmVsYXlfdGV4dChyZWxheV9iYXNlOiAmc3RyLCB0YXJnZXQ6ICZzdHIpIC0+IFJlc3VsdDxTdHJpbmc+IHsKICAgIGxldCByZWxheV91cmwgPSBjcmF0ZTo6YnJpZGdlOjpidWlsZF9yZWxheV91cmwocmVsYXlfYmFzZSwgdGFyZ2V0KT87CiAgICBsZXQgcmVzcG9uc2UgPSByZWxheV9hZ2VudCgpCiAgICAgICAgLmdldCgmcmVsYXlfdXJsKQogICAgICAgIC5zZXQoIlVzZXItQWdlbnQiLCBBR0VOVCkKICAgICAgICAuc2V0KCJBY2NlcHQiLCAidGV4dC9odG1sLGFwcGxpY2F0aW9uL3hodG1sK3htbDtxPTAuOSwqLyo7cT0wLjgiKQogICAgICAgIC5jYWxsKCkKICAgICAgICAubWFwX2Vycih8ZXwgQ29yZUVycm9yOjpOZXR3b3JrKGZvcm1hdCEoInJlbGF5IEdFVCBmYWlsZWQ6IHtlfSIpKSk/OwogICAgbGV0IG11dCBib2R5ID0gVmVjOjpuZXcoKTsKICAgIHJlc3BvbnNlCiAgICAgICAgLmludG9fcmVhZGVyKCkKICAgICAgICAudGFrZSg4ICogMTAyNCAqIDEwMjQpCiAgICAgICAgLnJlYWRfdG9fZW5kKCZtdXQgYm9keSkKICAgICAgICAubWFwX2Vycih8ZXwgQ29yZUVycm9yOjpOZXR3b3JrKGZvcm1hdCEoInJlbGF5IGJvZHkgcmVhZCBmYWlsZWQ6IHtlfSIpKSk/OwogICAgU3RyaW5nOjpmcm9tX3V0ZjgoYm9keSkubWFwX2Vycih8ZXwgQ29yZUVycm9yOjpQYXJzZShmb3JtYXQhKCJ1dGY4OiB7ZX0iKSkpCn0KCi8vLyBGZXRjaCBhbiBhbGxvd2xpc3RlZCBkb2N1bWVudCB1c2luZyB0aGUgY29uZmlndXJlZCBjb25uZWN0aW9uIG1vZGU6Ci8vLyAgIGRpcmVjdCAtIG9ubHkgdGhlIGRpcmVjdCBhbGxvd2xpc3RlZCBodHRwcyBwYXRoCi8vLyAgIHJlbGF5ICAtIG9ubHkgdGhlIHVzZXItY29udHJvbGxlZCByZWxheQovLy8gICBhdXRvICAgLSBkaXJlY3QgZmlyc3QsIHJlbGF5IGFzIGEgZmFsbGJhY2sKLy8vIFRoZSB0YXJnZXQgaG9zdCBhbGxvd2xpc3QgaXMgZW5mb3JjZWQgaW4gZXZlcnkgbW9kZSBiZWZvcmUgYW55IHRyYW5zcG9ydCBpcwovLy8gY2hvc2VuLiBBbiB1bnJlY29nbml6ZWQgbW9kZSBkZWZhdWx0cyB0byB0aGUgYXVkaXRhYmxlIGRpcmVjdCBwYXRoLgpwdWIgZm4gZmV0Y2hfdGV4dF9tb2RlKHVybDogJnN0ciwgYWxsb3dlZDogJltTdHJpbmddLCBtb2RlOiAmc3RyLCByZWxheTogJnN0cikgLT4gUmVzdWx0PFN0cmluZz4gewogICAgYXNzZXJ0X2FsbG93ZWQodXJsLCBhbGxvd2VkKT87CiAgICBtYXRjaCBtb2RlIHsKICAgICAgICAicmVsYXkiID0+IHsKICAgICAgICAgICAgaWYgcmVsYXkudHJpbSgpLmlzX2VtcHR5KCkgewogICAgICAgICAgICAgICAgcmV0dXJuIEVycihDb3JlRXJyb3I6OkNhcGFiaWxpdHlEZW5pZWQoCiAgICAgICAgICAgICAgICAgICAgInJlbGF5IG1vZGUgbmVlZHMgYSByZWxheSB1cmwiLmludG8oKSwKICAgICAgICAgICAgICAgICkpOwogICAgICAgICAgICB9CiAgICAgICAgICAgIGZldGNoX3JlbGF5X3RleHQocmVsYXksIHVybCkKICAgICAgICB9CiAgICAgICAgImF1dG8iID0+IHsKICAgICAgICAgICAgaWYgcmVsYXkudHJpbSgpLmlzX2VtcHR5KCkgewogICAgICAgICAgICAgICAgcmV0dXJuIGZldGNoX3RleHQodXJsLCBhbGxvd2VkKTsKICAgICAgICAgICAgfQogICAgICAgICAgICBmZXRjaF90ZXh0KHVybCwgYWxsb3dlZCkub3JfZWxzZSh8X3wgZmV0Y2hfcmVsYXlfdGV4dChyZWxheSwgdXJsKSkKICAgICAgICB9CiAgICAgICAgXyA9PiBmZXRjaF90ZXh0KHVybCwgYWxsb3dlZCksCiAgICB9Cn0KCi8vLyBGZXRjaCBhbiBhbGxvd2xpc3RlZCBodHRwcyBkb2N1bWVudC4gVGhlIGJvZHkgaXMgY2FwcGVkIGF0IDggTWlCIHNvIGEKLy8vIGhvc3RpbGUgb3JpZ2luIGNhbm5vdCBleGhhdXN0IGFwcCBtZW1vcnkgdGhyb3VnaCBhbiBvdmVyc2l6ZWQgcmVzcG9uc2UuCnB1YiBmbiBmZXRjaF90ZXh0KHVybDogJnN0ciwgYWxsb3dlZDogJltTdHJpbmddKSAtPiBSZXN1bHQ8U3RyaW5nPiB7CiAgICBsZXQgX2hvc3QgPSBhc3NlcnRfYWxsb3dlZCh1cmwsIGFsbG93ZWQpPzsKICAgIGxldCByZXNwb25zZSA9IGFnZW50KCkKICAgICAgICAuZ2V0KHVybCkKICAgICAgICAuc2V0KCJVc2VyLUFnZW50IiwgQUdFTlQpCiAgICAgICAgLnNldCgiQWNjZXB0IiwgInRleHQvaHRtbCxhcHBsaWNhdGlvbi94aHRtbCt4bWw7cT0wLjksKi8qO3E9MC44IikKICAgICAgICAuc2V0KCJBY2NlcHQtTGFuZ3VhZ2UiLCAiemgtVFcsemg7cT0wLjksZW47cT0wLjYiKQogICAgICAgIC5zZXQoIlNlYy1GZXRjaC1EZXN0IiwgImRvY3VtZW50IikKICAgICAgICAuc2V0KCJTZWMtRmV0Y2gtTW9kZSIsICJuYXZpZ2F0ZSIpCiAgICAgICAgLnNldCgiU2VjLUZldGNoLVNpdGUiLCAibm9uZSIpCiAgICAgICAgLmNhbGwoKQogICAgICAgIC5tYXBfZXJyKHxlfCBDb3JlRXJyb3I6Ok5ldHdvcmsoZm9ybWF0ISgiR0VUIGZhaWxlZDoge2V9IikpKT87CiAgICBsZXQgbXV0IGJvZHkgPSBWZWM6Om5ldygpOwogICAgcmVzcG9uc2UKICAgICAgICAuaW50b19yZWFkZXIoKQogICAgICAgIC50YWtlKDggKiAxMDI0ICogMTAyNCkKICAgICAgICAucmVhZF90b19lbmQoJm11dCBib2R5KQogICAgICAgIC5tYXBfZXJyKHxlfCBDb3JlRXJyb3I6Ok5ldHdvcmsoZm9ybWF0ISgiYm9keSByZWFkIGZhaWxlZDoge2V9IikpKT87CiAgICBTdHJpbmc6OmZyb21fdXRmOChib2R5KS5tYXBfZXJyKHxlfCBDb3JlRXJyb3I6OlBhcnNlKGZvcm1hdCEoInV0Zjg6IHtlfSIpKSkKfQoKLy8vIEZldGNoIG9uZSBieXRlIHJhbmdlIG9mIGFuIGFsbG93bGlzdGVkIGh0dHBzIHJlc291cmNlLiBSZXR1cm5zCi8vLyAoaHR0cF9zdGF0dXMsIGJ5dGVzKTsgYSAyMDAgbWVhbnMgdGhlIG9yaWdpbiBpZ25vcmVkIHRoZSBSYW5nZSBoZWFkZXIgYW5kCi8vLyB0aGUgY2FsbGVyIG11c3QgcmVzdGFydCB0aGUgZmlsZSBmcm9tIHplcm8uCnB1YiBmbiBmZXRjaF9yYW5nZSgKICAgIHVybDogJnN0ciwKICAgIGFsbG93ZWQ6ICZbU3RyaW5nXSwKICAgIHN0YXJ0OiB1NjQsCiAgICBlbmRfaW5jbHVzaXZlOiB1NjQsCikgLT4gUmVzdWx0PCh1MTYsIFZlYzx1OD4pPiB7CiAgICBhc3NlcnRfYWxsb3dlZCh1cmwsIGFsbG93ZWQpPzsKICAgIGlmIGVuZF9pbmNsdXNpdmUgPCBzdGFydCB7CiAgICAgICAgcmV0dXJuIEVycihDb3JlRXJyb3I6Ok5ldHdvcmsoImludmFsaWQgcmFuZ2UiLmludG8oKSkpOwogICAgfQogICAgbGV0IGhlYWRlciA9IGZvcm1hdCEoImJ5dGVzPXtzdGFydH0te2VuZF9pbmNsdXNpdmV9Iik7CiAgICBsZXQgcmVzcG9uc2UgPSBhZ2VudCgpCiAgICAgICAgLmdldCh1cmwpCiAgICAgICAgLnNldCgiVXNlci1BZ2VudCIsIEFHRU5UKQogICAgICAgIC5zZXQoCiAgICAgICAgICAgICJBY2NlcHQiLAogICAgICAgICAgICAidmlkZW8vbXA0LGFwcGxpY2F0aW9uL29jdGV0LXN0cmVhbTtxPTAuOSwqLyo7cT0wLjgiLAogICAgICAgICkKICAgICAgICAuc2V0KCJBY2NlcHQtTGFuZ3VhZ2UiLCAiemgtVFcsemg7cT0wLjksZW47cT0wLjYiKQogICAgICAgIC5zZXQoIlNlYy1GZXRjaC1EZXN0IiwgInZpZGVvIikKICAgICAgICAuc2V0KCJTZWMtRmV0Y2gtTW9kZSIsICJuby1jb3JzIikKICAgICAgICAuc2V0KCJTZWMtRmV0Y2gtU2l0ZSIsICJjcm9zcy1zaXRlIikKICAgICAgICAuc2V0KCJSYW5nZSIsIGhlYWRlci5hc19zdHIoKSkKICAgICAgICAuY2FsbCgpCiAgICAgICAgLm1hcF9lcnIofGV8IENvcmVFcnJvcjo6TmV0d29yayhmb3JtYXQhKCJyYW5nZSBHRVQgZmFpbGVkOiB7ZX0iKSkpPzsKICAgIGxldCBzdGF0dXMgPSByZXNwb25zZS5zdGF0dXMoKTsKICAgIGxldCBtdXQgYm9keSA9IFZlYzo6bmV3KCk7CiAgICByZXNwb25zZQogICAgICAgIC5pbnRvX3JlYWRlcigpCiAgICAgICAgLnRha2UoUkFOR0VfUkVBRF9DQVApCiAgICAgICAgLnJlYWRfdG9fZW5kKCZtdXQgYm9keSkKICAgICAgICAubWFwX2Vycih8ZXwgQ29yZUVycm9yOjpOZXR3b3JrKGZvcm1hdCEoInJhbmdlIHJlYWQgZmFpbGVkOiB7ZX0iKSkpPzsKICAgIE9rKChzdGF0dXMsIGJvZHkpKQp9CgovLy8gRmV0Y2ggb25lIGFsbG93bGlzdGVkIGltYWdlIHdpdGggc3RyaWN0IHNpemUgYW5kIGNvbnRlbnQtdHlwZSBoYW5kbGluZy4KLy8vIFJldHVybnMgKENvbnRlbnQtVHlwZSwgYnl0ZXMpLiBSZWRpcmVjdHMgYXJlIGRpc2FibGVkIGJ5IHRoZSBzaGFyZWQgYWdlbnQuCnB1YiBmbiBmZXRjaF9pbWFnZSh1cmw6ICZzdHIsIGFsbG93ZWQ6ICZbU3RyaW5nXSwgbWF4X2J5dGVzOiB1NjQpIC0+IFJlc3VsdDwoU3RyaW5nLCBWZWM8dTg+KT4gewogICAgbGV0IF9ob3N0ID0gYXNzZXJ0X2FsbG93ZWQodXJsLCBhbGxvd2VkKT87CiAgICBsZXQgcmVzcG9uc2UgPSBhZ2VudCgpCiAgICAgICAgLmdldCh1cmwpCiAgICAgICAgLnNldCgiVXNlci1BZ2VudCIsIEFHRU5UKQogICAgICAgIC5zZXQoIkFjY2VwdCIsICJpbWFnZS9wbmcsaW1hZ2UvanBlZyxpbWFnZS93ZWJwLGltYWdlL2dpZiIpCiAgICAgICAgLnNldCgiU2VjLUZldGNoLURlc3QiLCAiaW1hZ2UiKQogICAgICAgIC5zZXQoIlNlYy1GZXRjaC1Nb2RlIiwgIm5vLWNvcnMiKQogICAgICAgIC5zZXQoIlNlYy1GZXRjaC1TaXRlIiwgImNyb3NzLXNpdGUiKQogICAgICAgIC5jYWxsKCkKICAgICAgICAubWFwX2Vycih8ZXwgQ29yZUVycm9yOjpOZXR3b3JrKGZvcm1hdCEoImltYWdlIEdFVCBmYWlsZWQ6IHtlfSIpKSk/OwogICAgbGV0IGNvbnRlbnRfdHlwZSA9IHJlc3BvbnNlCiAgICAgICAgLmhlYWRlcigiQ29udGVudC1UeXBlIikKICAgICAgICAudW53cmFwX29yKCIiKQogICAgICAgIC50b19hc2NpaV9sb3dlcmNhc2UoKTsKICAgIGxldCBtdXQgYm9keSA9IFZlYzo6bmV3KCk7CiAgICByZXNwb25zZQogICAgICAgIC5pbnRvX3JlYWRlcigpCiAgICAgICAgLnRha2UobWF4X2J5dGVzICsgMSkKICAgICAgICAucmVhZF90b19lbmQoJm11dCBib2R5KQogICAgICAgIC5tYXBfZXJyKHxlfCBDb3JlRXJyb3I6Ok5ldHdvcmsoZm9ybWF0ISgiaW1hZ2UgcmVhZCBmYWlsZWQ6IHtlfSIpKSk/OwogICAgaWYgYm9keS5sZW4oKSBhcyB1NjQgPiBtYXhfYnl0ZXMgewogICAgICAgIHJldHVybiBFcnIoQ29yZUVycm9yOjpOZXR3b3JrKCJpbWFnZSB0b28gbGFyZ2UiLmludG8oKSkpOwogICAgfQogICAgT2soKGNvbnRlbnRfdHlwZSwgYm9keSkpCn0KCnB1YiBmbiBpc19hbGxvd2VkX3VybCh1cmw6ICZzdHIsIGFsbG93ZWQ6ICZbU3RyaW5nXSkgLT4gYm9vbCB7CiAgICBhc3NlcnRfYWxsb3dlZCh1cmwsIGFsbG93ZWQpLmlzX29rKCkKfQoKLy8vIEhvc3QgbGlzdCBzYW5pdHkgY2hlY2sgdXNlZCB3aGVuIGEgcGx1Z2luIGlzIGNvbmZpcm1lZCBieSB0aGUgdXNlci4KcHViIGZuIHZhbGlkYXRlX2FsbG93bGlzdChob3N0czogJltTdHJpbmddKSAtPiBSZXN1bHQ8KCk+IHsKICAgIGZvciBoIGluIGhvc3RzIHsKICAgICAgICBpZiBpc19pcF9saXRlcmFsKGgpIHsKICAgICAgICAgICAgcmV0dXJuIEVycihDb3JlRXJyb3I6Okhvc3ROb3RBbGxvd2VkKGguY2xvbmUoKSkpOwogICAgICAgIH0KICAgICAgICBjcmF0ZTo6c2FuaXRpemU6OnZhbGlkX2hvc3QoaCkKICAgICAgICAgICAgLnRoZW5fc29tZSgoKSkKICAgICAgICAgICAgLm9rX29yX2Vsc2UofHwgQ29yZUVycm9yOjpIb3N0Tm90QWxsb3dlZChoLmNsb25lKCkpKT87CiAgICB9CiAgICBPaygoKSkKfQoKI1tjZmcodGVzdCldCm1vZCB0ZXN0cyB7CiAgICB1c2Ugc3VwZXI6Oio7CgogICAgZm4gYWxsb3coKSAtPiBWZWM8U3RyaW5nPiB7CiAgICAgICAgdmVjIVsiZXhhbXBsZS5pbnZhbGlkIi50b19zdHJpbmcoKV0KICAgIH0KCiAgICAjW3Rlc3RdCiAgICBmbiBhbGxvd2xpc3RfYmxvY2tzX2JlZm9yZV9hbnlfbmV0d29ya19jYWxsKCkgewogICAgICAgIGxldCBhID0gYWxsb3coKTsKICAgICAgICBhc3NlcnQhKGlzX2FsbG93ZWRfdXJsKCJodHRwczovL2V4YW1wbGUuaW52YWxpZC9wYWdlIiwgJmEpKTsKICAgICAgICBhc3NlcnQhKCFpc19hbGxvd2VkX3VybCgiaHR0cDovL2V4YW1wbGUuaW52YWxpZC9wYWdlIiwgJmEpKTsKICAgICAgICBhc3NlcnQhKCFpc19hbGxvd2VkX3VybCgiaHR0cHM6Ly9zdWIuZXhhbXBsZS5pbnZhbGlkL3BhZ2UiLCAmYSkpOwogICAgICAgIGFzc2VydCEoIWlzX2FsbG93ZWRfdXJsKCJodHRwczovL2V2aWwtZXhhbXBsZS5pbnZhbGlkL3BhZ2UiLCAmYSkpOwogICAgICAgIGFzc2VydCEoIWlzX2FsbG93ZWRfdXJsKCJodHRwczovL290aGVyLmludmFsaWQvcGFnZSIsICZhKSk7CiAgICAgICAgYXNzZXJ0ISghaXNfYWxsb3dlZF91cmwoImh0dHBzOi8vZXhhbXBsZS5pbnZhbGlkOjg0NDMvcGFnZSIsICZhKSk7CiAgICAgICAgYXNzZXJ0ISghaXNfYWxsb3dlZF91cmwoImh0dHBzOi8vdXNlckBleGFtcGxlLmludmFsaWQvcGFnZSIsICZhKSk7CiAgICAgICAgYXNzZXJ0ISghaXNfYWxsb3dlZF91cmwoImh0dHBzOi8vZXhhbXBsZS5pbnZhbGlkL3BhZ2UiLCAmW10pKTsKICAgIH0KCiAgICAjW3Rlc3RdCiAgICBmbiBhbGxvd2xpc3RfcmVqZWN0c19pcF9hbmRfbWFsZm9ybWVkX2hvc3RzKCkgewogICAgICAgIGFzc2VydCEodmFsaWRhdGVfYWxsb3dsaXN0KCZbImV4YW1wbGUuaW52YWxpZCIuaW50bygpXSkuaXNfb2soKSk7CiAgICAgICAgYXNzZXJ0ISh2YWxpZGF0ZV9hbGxvd2xpc3QoJlsiMTI3LjAuMC4xIi5pbnRvKCldKS5pc19lcnIoKSk7CiAgICAgICAgLy8gTnVtZXJpYy9vY3RhbC9oZXggZm9ybXMgcmVzb2x2ZSB0byBsb29wYmFjayB2aWEgZ2V0YWRkcmluZm8uCiAgICAgICAgYXNzZXJ0ISh2YWxpZGF0ZV9hbGxvd2xpc3QoJlsiMjEzMDcwNjQzMyIuaW50bygpXSkuaXNfZXJyKCkpOwogICAgICAgIGFzc2VydCEodmFsaWRhdGVfYWxsb3dsaXN0KCZbIjB4N2YwMDAwMDEiLmludG8oKV0pLmlzX2VycigpKTsKICAgICAgICBhc3NlcnQhKHZhbGlkYXRlX2FsbG93bGlzdCgmWyIwMTc3LjAuMC4xIi5pbnRvKCldKS5pc19lcnIoKSk7CiAgICAgICAgYXNzZXJ0ISh2YWxpZGF0ZV9hbGxvd2xpc3QoJlsiKi5leGFtcGxlLmludmFsaWQiLmludG8oKV0pLmlzX2VycigpKTsKICAgICAgICBhc3NlcnQhKHZhbGlkYXRlX2FsbG93bGlzdCgmWyJFWEFNUExFLklOVkFMSUQiLmludG8oKV0pLmlzX2VycigpKTsKICAgIH0KCiAgICAjW3Rlc3RdCiAgICBmbiBldmVyeV9jb25uZWN0aW9uX21vZGVfZW5mb3JjZXNfdGhlX3RhcmdldF9hbGxvd2xpc3QoKSB7CiAgICAgICAgLy8gVGhlIHRhcmdldCBhbGxvd2xpc3QgaXMgY2hlY2tlZCBiZWZvcmUgYW55IHRyYW5zcG9ydCBpcyBzZWxlY3RlZCwgc28KICAgICAgICAvLyBhIHJlbGF5IGNhbiBuZXZlciBiZSB1c2VkIHRvIHJlYWNoIGEgaG9zdCB0aGUgdXNlciBkaWQgbm90IGNvbmZpcm0uCiAgICAgICAgZm9yIG1vZGUgaW4gWyJkaXJlY3QiLCAicmVsYXkiLCAiYXV0byIsICJ1bmtub3duIl0gewogICAgICAgICAgICBhc3NlcnQhKGZldGNoX3RleHRfbW9kZSgKICAgICAgICAgICAgICAgICJodHRwczovL2V2aWwuaW52YWxpZC9wYWdlIiwKICAgICAgICAgICAgICAgICZhbGxvdygpLAogICAgICAgICAgICAgICAgbW9kZSwKICAgICAgICAgICAgICAgICJodHRwczovL3JlbGF5LmV4YW1wbGUuaW52YWxpZC9mZXRjaCIsCiAgICAgICAgICAgICkKICAgICAgICAgICAgLmlzX2VycigpKTsKICAgICAgICB9CiAgICAgICAgLy8gUmVsYXkgbW9kZSB3aXRob3V0IGEgY29uZmlndXJlZCByZWxheSBmYWlscyBjbG9zZWQuCiAgICAgICAgYXNzZXJ0IShmZXRjaF90ZXh0X21vZGUoCiAgICAgICAgICAgICJodHRwczovL2V4YW1wbGUuaW52YWxpZC9wYWdlIiwKICAgICAgICAgICAgJmFsbG93KCksCiAgICAgICAgICAgICJyZWxheSIsCiAgICAgICAgICAgICIiLAogICAgICAgICkKICAgICAgICAuaXNfZXJyKCkpOwogICAgfQoKICAgICNbdGVzdF0KICAgIGZuIG9ubHlfcHVibGljX2FkZHJlc3Nlc19wYXNzX3Jlc29sdmVyX2ZpbHRlcigpIHsKICAgICAgICAvLyBUaGUgcmVzb2x2ZXIgcGlucyBjb25uZWN0aW9ucyB0byB0aGVzZSBJUHM7IGEgcHJpdmF0ZSBhbnN3ZXIgbXVzdCBiZQogICAgICAgIC8vIHJlamVjdGVkIHNvIGEgcmViaW5kaW5nIEROUyBuYW1lIGNhbm5vdCByZWFjaCBpbnRlcm5hbCBzZXJ2aWNlcy4KICAgICAgICBhc3NlcnQhKGlzX3B1YmxpY19pcCgiOTMuMTg0LjIxNi4zNCIucGFyc2UoKS51bndyYXAoKSkpOwogICAgICAgIGFzc2VydCEoIWlzX3B1YmxpY19pcCgiMTI3LjAuMC4xIi5wYXJzZSgpLnVud3JhcCgpKSk7CiAgICAgICAgYXNzZXJ0ISghaXNfcHVibGljX2lwKCIxMC4wLjAuMSIucGFyc2UoKS51bndyYXAoKSkpOwogICAgICAgIGFzc2VydCEoIWlzX3B1YmxpY19pcCgiMTcyLjE2LjAuMSIucGFyc2UoKS51bndyYXAoKSkpOwogICAgICAgIGFzc2VydCEoIWlzX3B1YmxpY19pcCgiMTkyLjE2OC4xLjEiLnBhcnNlKCkudW53cmFwKCkpKTsKICAgICAgICBhc3NlcnQhKCFpc19wdWJsaWNfaXAoIjE2OS4yNTQuMTY5LjI1NCIucGFyc2UoKS51bndyYXAoKSkpOyAvLyBjbG91ZCBtZXRhZGF0YQogICAgICAgIGFzc2VydCEoIWlzX3B1YmxpY19pcCgiMTAwLjY0LjAuMSIucGFyc2UoKS51bndyYXAoKSkpOyAvLyBDR05BVAogICAgICAgIGFzc2VydCEoIWlzX3B1YmxpY19pcCgiOjoxIi5wYXJzZSgpLnVud3JhcCgpKSk7CiAgICAgICAgYXNzZXJ0ISghaXNfcHVibGljX2lwKCJmZDAwOjoxIi5wYXJzZSgpLnVud3JhcCgpKSk7CiAgICAgICAgLy8gSVB2NC1tYXBwZWQgSVB2NiBsb29wYmFjayBtdXN0IGluaGVyaXQgdGhlIHY0IHJlamVjdGlvbi4KICAgICAgICBhc3NlcnQhKCFpc19wdWJsaWNfaXAoIjo6ZmZmZjoxMjcuMC4wLjEiLnBhcnNlKCkudW53cmFwKCkpKTsKICAgIH0KfQo=
+//! Allowlisted HTTP client. Every call receives the exact set of hosts the
+//! caller has authorized after plugin confirmation. Redirects are disabled so
+//! an upstream cannot bounce the client to an unapproved origin. No cookies,
+//! no credential store, no environment proxy: the path is explicit and auditable.
+
+use crate::error::{CoreError, Result};
+use crate::sanitize::{allowlisted_host, is_ip_literal};
+use std::io::Read;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
+use std::sync::OnceLock;
+
+const AGENT: &str = concat!(
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ",
+    "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+);
+
+/// Maximum bytes read from one range response. Exposed so callers can detect
+/// a clipped response and refuse to persist a truncated file.
+pub const RANGE_READ_CAP: u64 = 16 * 1024 * 1024;
+
+fn assert_allowed(url: &str, allowed: &[String]) -> Result<String> {
+    let parsed =
+        url::Url::parse(url).map_err(|e| CoreError::Network(format!("invalid url: {e}")))?;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(CoreError::CapabilityDenied("credentials in url".into()));
+    }
+    let host = allowlisted_host(url, allowed)?;
+    // Reject ports that could reach a different service on an allowed host.
+    if parsed.port().is_some() {
+        return Err(CoreError::HostNotAllowed("explicit port".into()));
+    }
+    if parsed.fragment().is_some() {
+        return Err(CoreError::Network("fragment in fetch url".into()));
+    }
+    Ok(host)
+}
+
+/// Reject any resolved address outside the public Internet. A confirmed host
+/// must never connect to loopback, private, link-local, CGNAT or reserved
+/// ranges, even if its DNS answer changes between validation and connect.
+fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || o[0] == 0
+                || o[0] >= 224 // multicast + reserved
+                || (o[0] == 100 && (64..=127).contains(&o[1]))) // CGNAT 100.64/10
+        }
+        IpAddr::V6(v) => {
+            let o = v.octets();
+            // IPv4-mapped addresses (::ffff:a.b.c.d) inherit the v4 policy.
+            if o[..10].iter().all(|b| *b == 0) && o[10] == 0xff && o[11] == 0xff {
+                return is_public_ip(IpAddr::V4(Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+            }
+            !(v.is_loopback()
+                || v.is_unspecified()
+                || v.is_unicast_link_local()
+                || v.is_multicast()
+                || (o[0] & 0xfe) == 0xfc) // unique local fc00::/7
+        }
+    }
+}
+
+/// Resolve a netloc to public addresses only, and return that exact set to
+/// ureq so it connects to the pinned IPs rather than resolving a second time.
+/// This closes the DNS-rebinding gap between string validation and connect.
+fn public_resolver(netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
+    let (host, port) = match netloc.rsplit_once(':') {
+        Some((h, p)) if p.bytes().all(|b| b.is_ascii_digit()) => {
+            (h, p.parse::<u16>().unwrap_or(443))
+        }
+        _ => (netloc, 443),
+    };
+    let resolved: Vec<SocketAddr> = (host, port)
+        .to_socket_addrs()?
+        .filter(|a| is_public_ip(a.ip()))
+        .collect();
+    if resolved.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "resolved address is not public",
+        ));
+    }
+    Ok(resolved)
+}
+
+fn agent() -> &'static ureq::Agent {
+    // One connection pool per process. Rebuilding the Agent for every request
+    // discarded keep-alive connections and forced a fresh TLS handshake per
+    // chunk/image; a shared Agent reuses sockets across all allowlisted calls.
+    // The resolver pins every connection to a public IP validated at resolve
+    // time, so a rebinding DNS answer cannot redirect it to internal services.
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(std::time::Duration::from_secs(10))
+            .timeout_read(std::time::Duration::from_secs(20))
+            .resolver(public_resolver)
+            // Never follow a redirect: the target host was not in the allowlist
+            // check performed by assert_allowed().
+            .redirects(0)
+            .build()
+    })
+}
+
+/// Resolve a relay address. A loopback relay is an app-owned local service and
+/// is resolved as-is; a remote relay must still pin to a public address so a
+/// rebinding answer cannot redirect it somewhere unapproved.
+fn relay_resolver(netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
+    let host_part = netloc.rsplit_once(':').map(|(h, _)| h).unwrap_or(netloc);
+    let bare = host_part.trim_start_matches('[').trim_end_matches(']');
+    if bare.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) {
+        return Ok(netloc.to_socket_addrs()?.collect());
+    }
+    public_resolver(netloc)
+}
+
+fn relay_agent() -> &'static ureq::Agent {
+    static RELAY_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    RELAY_AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(std::time::Duration::from_secs(10))
+            .timeout_read(std::time::Duration::from_secs(20))
+            .resolver(relay_resolver)
+            .redirects(0)
+            .build()
+    })
+}
+
+/// Fetch an allowlisted document through a user-controlled relay. The relay is
+/// a transport only: the caller validates the target against the allowlist
+/// separately, so routing through a relay never widens what can be reached.
+pub fn fetch_relay_text(relay_base: &str, target: &str) -> Result<String> {
+    let relay_url = crate::bridge::build_relay_url(relay_base, target)?;
+    let response = relay_agent()
+        .get(&relay_url)
+        .set("User-Agent", AGENT)
+        .set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+        .call()
+        .map_err(|e| CoreError::Network(format!("relay GET failed: {e}")))?;
+    let mut body = Vec::new();
+    response
+        .into_reader()
+        .take(8 * 1024 * 1024)
+        .read_to_end(&mut body)
+        .map_err(|e| CoreError::Network(format!("relay body read failed: {e}")))?;
+    String::from_utf8(body).map_err(|e| CoreError::Parse(format!("utf8: {e}")))
+}
+
+/// Fetch an allowlisted document using the configured connection mode:
+///   direct - only the direct allowlisted https path
+///   relay  - only the user-controlled relay
+///   auto   - direct first, relay as a fallback
+/// The target host allowlist is enforced in every mode before any transport is
+/// chosen. An unrecognized mode defaults to the auditable direct path.
+pub fn fetch_text_mode(url: &str, allowed: &[String], mode: &str, relay: &str) -> Result<String> {
+    assert_allowed(url, allowed)?;
+    match mode {
+        "relay" => {
+            if relay.trim().is_empty() {
+                return Err(CoreError::CapabilityDenied(
+                    "relay mode needs a relay url".into(),
+                ));
+            }
+            fetch_relay_text(relay, url)
+        }
+        "auto" => {
+            if relay.trim().is_empty() {
+                return fetch_text(url, allowed);
+            }
+            fetch_text(url, allowed).or_else(|_| fetch_relay_text(relay, url))
+        }
+        _ => fetch_text(url, allowed),
+    }
+}
+
+/// Fetch an allowlisted https document. The body is capped at 8 MiB so a
+/// hostile origin cannot exhaust app memory through an oversized response.
+pub fn fetch_text(url: &str, allowed: &[String]) -> Result<String> {
+    let _host = assert_allowed(url, allowed)?;
+    let response = agent()
+        .get(url)
+        .set("User-Agent", AGENT)
+        .set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+        .set("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.6")
+        .set("Sec-Fetch-Dest", "document")
+        .set("Sec-Fetch-Mode", "navigate")
+        .set("Sec-Fetch-Site", "none")
+        .call()
+        .map_err(|e| CoreError::Network(format!("GET failed: {e}")))?;
+    let mut body = Vec::new();
+    response
+        .into_reader()
+        .take(8 * 1024 * 1024)
+        .read_to_end(&mut body)
+        .map_err(|e| CoreError::Network(format!("body read failed: {e}")))?;
+    String::from_utf8(body).map_err(|e| CoreError::Parse(format!("utf8: {e}")))
+}
+
+/// Fetch one byte range of an allowlisted https resource. Returns
+/// (http_status, bytes); a 200 means the origin ignored the Range header and
+/// the caller must restart the file from zero.
+pub fn fetch_range(
+    url: &str,
+    allowed: &[String],
+    start: u64,
+    end_inclusive: u64,
+) -> Result<(u16, Vec<u8>)> {
+    assert_allowed(url, allowed)?;
+    if end_inclusive < start {
+        return Err(CoreError::Network("invalid range".into()));
+    }
+    let header = format!("bytes={start}-{end_inclusive}");
+    let response = agent()
+        .get(url)
+        .set("User-Agent", AGENT)
+        .set(
+            "Accept",
+            "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8",
+        )
+        .set("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.6")
+        .set("Sec-Fetch-Dest", "video")
+        .set("Sec-Fetch-Mode", "no-cors")
+        .set("Sec-Fetch-Site", "cross-site")
+        .set("Range", header.as_str())
+        .call()
+        .map_err(|e| CoreError::Network(format!("range GET failed: {e}")))?;
+    let status = response.status();
+    let mut body = Vec::new();
+    response
+        .into_reader()
+        .take(RANGE_READ_CAP)
+        .read_to_end(&mut body)
+        .map_err(|e| CoreError::Network(format!("range read failed: {e}")))?;
+    Ok((status, body))
+}
+
+/// Fetch one allowlisted image with strict size and content-type handling.
+/// Returns (Content-Type, bytes). Redirects are disabled by the shared agent.
+pub fn fetch_image(url: &str, allowed: &[String], max_bytes: u64) -> Result<(String, Vec<u8>)> {
+    let _host = assert_allowed(url, allowed)?;
+    let response = agent()
+        .get(url)
+        .set("User-Agent", AGENT)
+        .set("Accept", "image/png,image/jpeg,image/webp,image/gif")
+        .set("Sec-Fetch-Dest", "image")
+        .set("Sec-Fetch-Mode", "no-cors")
+        .set("Sec-Fetch-Site", "cross-site")
+        .call()
+        .map_err(|e| CoreError::Network(format!("image GET failed: {e}")))?;
+    let content_type = response
+        .header("Content-Type")
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mut body = Vec::new();
+    response
+        .into_reader()
+        .take(max_bytes + 1)
+        .read_to_end(&mut body)
+        .map_err(|e| CoreError::Network(format!("image read failed: {e}")))?;
+    if body.len() as u64 > max_bytes {
+        return Err(CoreError::Network("image too large".into()));
+    }
+    Ok((content_type, body))
+}
+
+pub fn is_allowed_url(url: &str, allowed: &[String]) -> bool {
+    assert_allowed(url, allowed).is_ok()
+}
+
+/// Host list sanity check used when a plugin is confirmed by the user.
+pub fn validate_allowlist(hosts: &[String]) -> Result<()> {
+    for h in hosts {
+        if is_ip_literal(h) {
+            return Err(CoreError::HostNotAllowed(h.clone()));
+        }
+        crate::sanitize::valid_host(h)
+            .then_some(())
+            .ok_or_else(|| CoreError::HostNotAllowed(h.clone()))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn allow() -> Vec<String> {
+        vec!["example.invalid".to_string()]
+    }
+
+    #[test]
+    fn allowlist_blocks_before_any_network_call() {
+        let a = allow();
+        assert!(is_allowed_url("https://example.invalid/page", &a));
+        assert!(!is_allowed_url("http://example.invalid/page", &a));
+        assert!(!is_allowed_url("https://sub.example.invalid/page", &a));
+        assert!(!is_allowed_url("https://evil-example.invalid/page", &a));
+        assert!(!is_allowed_url("https://other.invalid/page", &a));
+        assert!(!is_allowed_url("https://example.invalid:8443/page", &a));
+        assert!(!is_allowed_url("https://user@example.invalid/page", &a));
+        assert!(!is_allowed_url("https://example.invalid/page", &[]));
+    }
+
+    #[test]
+    fn allowlist_rejects_ip_and_malformed_hosts() {
+        assert!(validate_allowlist(&["example.invalid".into()]).is_ok());
+        assert!(validate_allowlist(&["127.0.0.1".into()]).is_err());
+        // Numeric/octal/hex forms resolve to loopback via getaddrinfo.
+        assert!(validate_allowlist(&["2130706433".into()]).is_err());
+        assert!(validate_allowlist(&["0x7f000001".into()]).is_err());
+        assert!(validate_allowlist(&["0177.0.0.1".into()]).is_err());
+        assert!(validate_allowlist(&["*.example.invalid".into()]).is_err());
+        assert!(validate_allowlist(&["EXAMPLE.INVALID".into()]).is_err());
+    }
+
+    #[test]
+    fn every_connection_mode_enforces_the_target_allowlist() {
+        // The target allowlist is checked before any transport is selected, so
+        // a relay can never be used to reach a host the user did not confirm.
+        for mode in ["direct", "relay", "auto", "unknown"] {
+            assert!(fetch_text_mode(
+                "https://evil.invalid/page",
+                &allow(),
+                mode,
+                "https://relay.example.invalid/fetch",
+            )
+            .is_err());
+        }
+        // Relay mode without a configured relay fails closed.
+        assert!(fetch_text_mode(
+            "https://example.invalid/page",
+            &allow(),
+            "relay",
+            "",
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn only_public_addresses_pass_resolver_filter() {
+        // The resolver pins connections to these IPs; a private answer must be
+        // rejected so a rebinding DNS name cannot reach internal services.
+        assert!(is_public_ip("93.184.216.34".parse().unwrap()));
+        assert!(!is_public_ip("127.0.0.1".parse().unwrap()));
+        assert!(!is_public_ip("10.0.0.1".parse().unwrap()));
+        assert!(!is_public_ip("172.16.0.1".parse().unwrap()));
+        assert!(!is_public_ip("192.168.1.1".parse().unwrap()));
+        assert!(!is_public_ip("169.254.169.254".parse().unwrap())); // cloud metadata
+        assert!(!is_public_ip("100.64.0.1".parse().unwrap())); // CGNAT
+        assert!(!is_public_ip("::1".parse().unwrap()));
+        assert!(!is_public_ip("fd00::1".parse().unwrap()));
+        // IPv4-mapped IPv6 loopback must inherit the v4 rejection.
+        assert!(!is_public_ip("::ffff:127.0.0.1".parse().unwrap()));
+    }
+}

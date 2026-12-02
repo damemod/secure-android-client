@@ -1,1 +1,10 @@
-cGFja2FnZSBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4ubW9kZWwKCi8qKiBQZXItcmVxdWVzdCB0cmFuc3BvcnQgcG9saWN5LiBUaGUgY29uZmlybWVkIGRvbWFpbnMgYXJlIHRoZSBzb2xlIG5ldHdvcmsKICogYWxsb3dsaXN0OyB0aGUgY29ubmVjdGlvbiBtb2RlIGFuZCByZWxheSBvbmx5IHNlbGVjdCB0aGUgdHJhbnNwb3J0IHVzZWQgdG8KICogcmVhY2ggdGhvc2UgZG9tYWlucyBhbmQgbmV2ZXIgd2lkZW4gd2hhdCBtYXkgYmUgY29udGFjdGVkLiAqLwpkYXRhIGNsYXNzIEZldGNoT3B0aW9ucygKICAgIHZhbCBjb25maXJtZWREb21haW5zOiBTZXQ8U3RyaW5nPiwKICAgIHZhbCBjb25uZWN0aW9uTW9kZTogU3RyaW5nID0gImRpcmVjdCIsCiAgICB2YWwgcmVsYXlVcmw6IFN0cmluZyA9ICIiLAopCg==
+package com.ygsandbox.secureclient.domain.model
+
+/** Per-request transport policy. The confirmed domains are the sole network
+ * allowlist; the connection mode and relay only select the transport used to
+ * reach those domains and never widen what may be contacted. */
+data class FetchOptions(
+    val confirmedDomains: Set<String>,
+    val connectionMode: String = "direct",
+    val relayUrl: String = "",
+)

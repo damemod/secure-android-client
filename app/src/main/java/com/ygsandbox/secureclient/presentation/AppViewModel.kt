@@ -1,1 +1,423 @@
-cGFja2FnZSBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5wcmVzZW50YXRpb24KCmltcG9ydCBhbmRyb2lkeC5saWZlY3ljbGUuVmlld01vZGVsCmltcG9ydCBhbmRyb2lkeC5saWZlY3ljbGUudmlld01vZGVsU2NvcGUKaW1wb3J0IGNvbS55Z3NhbmRib3guc2VjdXJlY2xpZW50LmRvbWFpbi5tb2RlbC5DYXJkCmltcG9ydCBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4ubW9kZWwuRmV0Y2hPcHRpb25zCmltcG9ydCBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4ubW9kZWwuSW5zdGFsbGVkUGx1Z2luCmltcG9ydCBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4ubW9kZWwuU2V0dGluZ3MKaW1wb3J0IGNvbS55Z3NhbmRib3guc2VjdXJlY2xpZW50LmRvbWFpbi5yZXBvc2l0b3J5LkNsaWVudFJlcG9zaXRvcnkKaW1wb3J0IGNvbS55Z3NhbmRib3guc2VjdXJlY2xpZW50LmRvbWFpbi51c2VjYXNlLkZpbHRlcldhdGNoZWQKaW1wb3J0IGNvbS55Z3NhbmRib3guc2VjdXJlY2xpZW50LmRvbWFpbi51c2VjYXNlLkltcG9ydFBsdWdpbgppbXBvcnQgY29tLnlnc2FuZGJveC5zZWN1cmVjbGllbnQuZG9tYWluLnVzZWNhc2UuTG9hZERldGFpbAppbXBvcnQgY29tLnlnc2FuZGJveC5zZWN1cmVjbGllbnQuZG9tYWluLnVzZWNhc2UuTG9hZEhvbWUKaW1wb3J0IGNvbS55Z3NhbmRib3guc2VjdXJlY2xpZW50LmRvbWFpbi51c2VjYXNlLkxvYWRTZXR0aW5ncwppbXBvcnQgY29tLnlnc2FuZGJveC5zZWN1cmVjbGllbnQuZG9tYWluLnVzZWNhc2UuTWFya1dhdGNoZWQKaW1wb3J0IGNvbS55Z3NhbmRib3guc2VjdXJlY2xpZW50LmRvbWFpbi51c2VjYXNlLlNhdmVTZXR0aW5ncwppbXBvcnQgY29tLnlnc2FuZGJveC5zZWN1cmVjbGllbnQuZG9tYWluLnVzZWNhc2UuU2VhcmNoCmltcG9ydCBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4udXNlY2FzZS5Ub2dnbGVGYXZvcml0ZQppbXBvcnQga290bGlueC5jb3JvdXRpbmVzLkRpc3BhdGNoZXJzCmltcG9ydCBrb3RsaW54LmNvcm91dGluZXMuYXN5bmMKaW1wb3J0IGtvdGxpbnguY29yb3V0aW5lcy5hd2FpdEFsbAppbXBvcnQga290bGlueC5jb3JvdXRpbmVzLmZsb3cuTXV0YWJsZVNoYXJlZEZsb3cKaW1wb3J0IGtvdGxpbnguY29yb3V0aW5lcy5mbG93Lk11dGFibGVTdGF0ZUZsb3cKaW1wb3J0IGtvdGxpbnguY29yb3V0aW5lcy5mbG93LlNoYXJlZEZsb3cKaW1wb3J0IGtvdGxpbnguY29yb3V0aW5lcy5mbG93LlN0YXRlRmxvdwppbXBvcnQga290bGlueC5jb3JvdXRpbmVzLmZsb3cuYXNTaGFyZWRGbG93CmltcG9ydCBrb3RsaW54LmNvcm91dGluZXMuZmxvdy5hc1N0YXRlRmxvdwppbXBvcnQga290bGlueC5jb3JvdXRpbmVzLmZsb3cudXBkYXRlCmltcG9ydCBrb3RsaW54LmNvcm91dGluZXMubGF1bmNoCmltcG9ydCBrb3RsaW54LmNvcm91dGluZXMud2l0aENvbnRleHQKCmNsYXNzIEFwcFZpZXdNb2RlbCgKICAgIHByaXZhdGUgdmFsIHJlcG86IENsaWVudFJlcG9zaXRvcnksCikgOiBWaWV3TW9kZWwoKSB7CgogICAgcHJpdmF0ZSB2YWwgX3N0YXRlID0gTXV0YWJsZVN0YXRlRmxvdyhBcHBTdGF0ZSgpKQogICAgdmFsIHN0YXRlOiBTdGF0ZUZsb3c8QXBwU3RhdGU+ID0gX3N0YXRlLmFzU3RhdGVGbG93KCkKCiAgICBwcml2YXRlIHZhbCBfZWZmZWN0cyA9IE11dGFibGVTaGFyZWRGbG93PEVmZmVjdD4oZXh0cmFCdWZmZXJDYXBhY2l0eSA9IDEpCiAgICB2YWwgZWZmZWN0czogU2hhcmVkRmxvdzxFZmZlY3Q+ID0gX2VmZmVjdHMuYXNTaGFyZWRGbG93KCkKCiAgICAvKiogRGlzcGxheSBwYXlsb2FkcyBvbmx5LiBUaGUgY29yZSBzdG9yZXMgaWQgc2V0cyBhcyB0aGUgYXV0aG9yaXR5OyB0aGVzZQogICAgICogc25hcHNob3RzIGtlZXAgZmF2b3JpdGVzL2hpc3RvcnkgdXNhYmxlIGFmdGVyIGEgcHJvY2VzcyByZXN0YXJ0IGFuZCBhcmUKICAgICAqIGJvdW5kZWQgc28gYSBsb25nLWxpdmVkIGluc3RhbGwgY2Fubm90IGdyb3cgd2l0aG91dCBsaW1pdC4gKi8KICAgIHByaXZhdGUgdmFsIGNhcmRDYWNoZSA9IG9iamVjdCA6IExpbmtlZEhhc2hNYXA8U3RyaW5nLCBDYXJkPigxNiwgMC43NWYsIHRydWUpIHsKICAgICAgICBvdmVycmlkZSBmdW4gcmVtb3ZlRWxkZXN0RW50cnkoZWxkZXN0OiBNdXRhYmxlTWFwLk11dGFibGVFbnRyeTxTdHJpbmcsIENhcmQ+Pyk6IEJvb2xlYW4gPQogICAgICAgICAgICBzaXplID4gNTAwCiAgICB9CiAgICBwcml2YXRlIHZhciB3YXRjaGVkOiBTZXQ8U3RyaW5nPiA9IGVtcHR5U2V0KCkKICAgIHByaXZhdGUgdmFyIGZhdm9yaXRlczogU2V0PFN0cmluZz4gPSBlbXB0eVNldCgpCiAgICAvKiogVW5maWx0ZXJlZCBsaXN0aW5nIGtlcHQgc28gd2F0Y2hlZC9oaWRlIHRvZ2dsZXMgYXJlIHB1cmUgbG9jYWwgZmlsdGVycwogICAgICogYW5kIG5ldmVyIHJlLWZldGNoIG9yIGJsYW5rIG91dCBhIHNlYXJjaCByZXN1bHQuICovCiAgICBwcml2YXRlIHZhciBhbGxDYXJkczogTGlzdDxDYXJkPiA9IGVtcHR5TGlzdCgpCiAgICBwcml2YXRlIHZhciBsb2FkR2VuZXJhdGlvbiA9IDAKICAgIHByaXZhdGUgdmFyIHRodW1iR2VuZXJhdGlvbiA9IDAKCiAgICBwcml2YXRlIHZhbCBsb2FkSG9tZSA9IExvYWRIb21lKHJlcG8pCiAgICBwcml2YXRlIHZhbCBzZWFyY2ggPSBTZWFyY2gocmVwbykKICAgIHByaXZhdGUgdmFsIGxvYWREZXRhaWwgPSBMb2FkRGV0YWlsKHJlcG8pCiAgICBwcml2YXRlIHZhbCBmaWx0ZXJXYXRjaGVkID0gRmlsdGVyV2F0Y2hlZCgpCiAgICBwcml2YXRlIHZhbCB0b2dnbGVGYXZvcml0ZSA9IFRvZ2dsZUZhdm9yaXRlKHJlcG8pCiAgICBwcml2YXRlIHZhbCBtYXJrV2F0Y2hlZCA9IE1hcmtXYXRjaGVkKHJlcG8pCiAgICBwcml2YXRlIHZhbCBpbXBvcnRQbHVnaW4gPSBJbXBvcnRQbHVnaW4ocmVwbykKICAgIHByaXZhdGUgdmFsIGxvYWRTZXR0aW5ncyA9IExvYWRTZXR0aW5ncyhyZXBvKQogICAgcHJpdmF0ZSB2YWwgc2F2ZVNldHRpbmdzID0gU2F2ZVNldHRpbmdzKHJlcG8pCgogICAgcHJpdmF0ZSBkYXRhIGNsYXNzIEJvb3REYXRhKAogICAgICAgIHZhbCBzZXR0aW5nczogU2V0dGluZ3MsCiAgICAgICAgdmFsIHBsdWdpbnM6IExpc3Q8SW5zdGFsbGVkUGx1Z2luPiwKICAgICAgICB2YWwgd2F0Y2hlZDogU2V0PFN0cmluZz4sCiAgICAgICAgdmFsIGZhdm9yaXRlczogU2V0PFN0cmluZz4sCiAgICAgICAgdmFsIGZhdm9yaXRlQ2FyZHM6IExpc3Q8Q2FyZD4sCiAgICAgICAgdmFsIGhpc3RvcnlDYXJkczogTGlzdDxDYXJkPiwKICAgICkKCiAgICBpbml0IHsKICAgICAgICB2aWV3TW9kZWxTY29wZS5sYXVuY2ggewogICAgICAgICAgICB2YWwgYm9vdCA9IHdpdGhDb250ZXh0KERpc3BhdGNoZXJzLklPKSB7CiAgICAgICAgICAgICAgICBydW5DYXRjaGluZyB7CiAgICAgICAgICAgICAgICAgICAgQm9vdERhdGEoCiAgICAgICAgICAgICAgICAgICAgICAgIHNldHRpbmdzID0gbG9hZFNldHRpbmdzKCksCiAgICAgICAgICAgICAgICAgICAgICAgIHBsdWdpbnMgPSByZXBvLmxvYWRQbHVnaW5zKCksCiAgICAgICAgICAgICAgICAgICAgICAgIHdhdGNoZWQgPSByZXBvLndhdGNoZWRTZXQoKSwKICAgICAgICAgICAgICAgICAgICAgICAgZmF2b3JpdGVzID0gcmVwby5mYXZvcml0ZVNldCgpLAogICAgICAgICAgICAgICAgICAgICAgICBmYXZvcml0ZUNhcmRzID0gcmVwby5sb2FkQ2FyZHMoImZhdm9yaXRlcyIpLAogICAgICAgICAgICAgICAgICAgICAgICBoaXN0b3J5Q2FyZHMgPSByZXBvLmxvYWRDYXJkcygiaGlzdG9yeSIpLAogICAgICAgICAgICAgICAgICAgICkKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgfQogICAgICAgICAgICBib290LmZvbGQoCiAgICAgICAgICAgICAgICBvblN1Y2Nlc3MgPSB7IGRhdGEgLT4KICAgICAgICAgICAgICAgICAgICB3YXRjaGVkID0gZGF0YS53YXRjaGVkCiAgICAgICAgICAgICAgICAgICAgZmF2b3JpdGVzID0gZGF0YS5mYXZvcml0ZXMKICAgICAgICAgICAgICAgICAgICAoZGF0YS5mYXZvcml0ZUNhcmRzICsgZGF0YS5oaXN0b3J5Q2FyZHMpLmZvckVhY2ggeyBjYXJkQ2FjaGVbaXQuaWRdID0gaXQgfQogICAgICAgICAgICAgICAgICAgIHZhbCBhY3RpdmUgPSBkYXRhLnBsdWdpbnMuZmlyc3RPck51bGwgeyBpdC5lbmFibGVkIH0/Lm1hbmlmZXN0Py5pZCA/OiAiIgogICAgICAgICAgICAgICAgICAgIF9zdGF0ZS51cGRhdGUgewogICAgICAgICAgICAgICAgICAgICAgICBpdC5jb3B5KAogICAgICAgICAgICAgICAgICAgICAgICAgICAgc2V0dGluZ3MgPSBkYXRhLnNldHRpbmdzLAogICAgICAgICAgICAgICAgICAgICAgICAgICAgcGx1Z2lucyA9IGRhdGEucGx1Z2lucywKICAgICAgICAgICAgICAgICAgICAgICAgICAgIGFjdGl2ZVBsdWdpbklkID0gYWN0aXZlLAogICAgICAgICAgICAgICAgICAgICAgICAgICAgd2F0Y2hlZElkcyA9IGRhdGEud2F0Y2hlZCwKICAgICAgICAgICAgICAgICAgICAgICAgICAgIGZhdm9yaXRlSWRzID0gZGF0YS5mYXZvcml0ZXMsCiAgICAgICAgICAgICAgICAgICAgICAgICAgICBmYXZvcml0ZXMgPSBkYXRhLmZhdm9yaXRlQ2FyZHMuZmlsdGVyIHsgaXQuaWQgaW4gZGF0YS5mYXZvcml0ZXMgfSwKICAgICAgICAgICAgICAgICAgICAgICAgICAgIGhpc3RvcnkgPSBkYXRhLmhpc3RvcnlDYXJkcy5maWx0ZXIgeyBpdC5pZCBpbiBkYXRhLndhdGNoZWQgfSwKICAgICAgICAgICAgICAgICAgICAgICAgKQogICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgIH0sCiAgICAgICAgICAgICAgICBvbkZhaWx1cmUgPSB7IGUgLT4gX2VmZmVjdHMudHJ5RW1pdChFZmZlY3QuVG9hc3QoZnJpZW5kbHlFcnJvcihlLCAiTG9hZCBmYWlsZWQiKSkpIH0sCiAgICAgICAgICAgICkKICAgICAgICB9CiAgICB9CgogICAgZnVuIG9uVGFiKHRhYjogVGFiKSB7CiAgICAgICAgX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkodGFiID0gdGFiLCBtZXNzYWdlID0gbnVsbCwgcGFnZSA9IDEpIH0KICAgICAgICB3aGVuICh0YWIpIHsKICAgICAgICAgICAgVGFiLkhvbWUgLT4gcmVmcmVzaEhvbWUoKQogICAgICAgICAgICBlbHNlIC0+IFVuaXQKICAgICAgICB9CiAgICB9CgogICAgZnVuIG9uUGx1Z2luU2VsZWN0ZWQoaWQ6IFN0cmluZykgewogICAgICAgIF9zdGF0ZS51cGRhdGUgeyBpdC5jb3B5KGFjdGl2ZVBsdWdpbklkID0gaWQsIHBhZ2UgPSAxKSB9CiAgICAgICAgd2hlbiAoX3N0YXRlLnZhbHVlLnRhYikgewogICAgICAgICAgICBUYWIuSG9tZSAtPiByZWZyZXNoSG9tZSgpCiAgICAgICAgICAgIFRhYi5TZWFyY2ggLT4gc3VibWl0U2VhcmNoKF9zdGF0ZS52YWx1ZS5xdWVyeSkKICAgICAgICAgICAgZWxzZSAtPiBVbml0CiAgICAgICAgfQogICAgfQoKICAgIC8qKiBPbmUgcGxhY2UgYnVpbGRzIHRoZSByZXF1ZXN0IHBvbGljeSBzbyBldmVyeSBmZXRjaCBzaGFyZXMgdGhlIHNhbWUKICAgICAqIGFsbG93bGlzdCBhbmQgdHJhbnNwb3J0IHJ1bGVzLiAqLwogICAgcHJpdmF0ZSBmdW4gZmV0Y2hPcHRpb25zKCk6IEZldGNoT3B0aW9ucyB7CiAgICAgICAgdmFsIHNldHRpbmdzID0gX3N0YXRlLnZhbHVlLnNldHRpbmdzCiAgICAgICAgcmV0dXJuIEZldGNoT3B0aW9ucygKICAgICAgICAgICAgY29uZmlybWVkRG9tYWlucyA9IHNldHRpbmdzLmNvbmZpcm1lZERvbWFpbnMudG9TZXQoKSwKICAgICAgICAgICAgY29ubmVjdGlvbk1vZGUgPSBzZXR0aW5ncy5jb25uZWN0aW9uTW9kZSwKICAgICAgICAgICAgcmVsYXlVcmwgPSBzZXR0aW5ncy5icmlkZ2VVcmwsCiAgICAgICAgKQogICAgfQoKICAgIGZ1biByZWZyZXNoSG9tZSgpIHsKICAgICAgICB2YWwgcGx1Z2luID0gX3N0YXRlLnZhbHVlLmFjdGl2ZVBsdWdpbiA/OiByZXR1cm4gdG9hc3QoIk5vIGVuYWJsZWQgcGx1Z2luIikKICAgICAgICB2YWwgb3B0aW9ucyA9IGZldGNoT3B0aW9ucygpCiAgICAgICAgcnVuSW8oCiAgICAgICAgICAgIGJsb2NrID0geyBsb2FkSG9tZShwbHVnaW4sIF9zdGF0ZS52YWx1ZS5wYWdlLCBvcHRpb25zKSB9LAogICAgICAgICAgICBlcnJvck1lc3NhZ2UgPSAiTG9hZCBmYWlsZWQiLAogICAgICAgICAgICBvblN1Y2Nlc3MgPSA6OmFwcGx5Q2FyZHMsCiAgICAgICAgKQogICAgfQoKICAgIGZ1biBzdWJtaXRTZWFyY2gocXVlcnk6IFN0cmluZykgewogICAgICAgIHZhbCBwbHVnaW4gPSBfc3RhdGUudmFsdWUuYWN0aXZlUGx1Z2luID86IHJldHVybiB0b2FzdCgiTm8gZW5hYmxlZCBwbHVnaW4iKQogICAgICAgIF9zdGF0ZS51cGRhdGUgeyBpdC5jb3B5KHF1ZXJ5ID0gcXVlcnksIHBhZ2UgPSAxLCB0YWIgPSBUYWIuU2VhcmNoKSB9CiAgICAgICAgdmFsIG9wdGlvbnMgPSBmZXRjaE9wdGlvbnMoKQogICAgICAgIHJ1bklvKAogICAgICAgICAgICBibG9jayA9IHsgc2VhcmNoKHBsdWdpbiwgcXVlcnksIDEsIG9wdGlvbnMpIH0sCiAgICAgICAgICAgIGVycm9yTWVzc2FnZSA9ICJTZWFyY2ggZmFpbGVkIiwKICAgICAgICAgICAgb25TdWNjZXNzID0gOjphcHBseUNhcmRzLAogICAgICAgICkKICAgIH0KCiAgICBmdW4gbmV4dFBhZ2UoKSB7CiAgICAgICAgdmFsIHBsdWdpbiA9IF9zdGF0ZS52YWx1ZS5hY3RpdmVQbHVnaW4gPzogcmV0dXJuCiAgICAgICAgdmFsIG5leHQgPSBfc3RhdGUudmFsdWUucGFnZSArIDEKICAgICAgICBfc3RhdGUudXBkYXRlIHsgaXQuY29weShwYWdlID0gbmV4dCkgfQogICAgICAgIGxvYWRQYWdlKHBsdWdpbiwgbmV4dCkKICAgIH0KCiAgICBmdW4gcHJldmlvdXNQYWdlKCkgewogICAgICAgIHZhbCBjdXJyZW50ID0gX3N0YXRlLnZhbHVlLnBhZ2UKICAgICAgICBpZiAoY3VycmVudCA8PSAxKSByZXR1cm4KICAgICAgICB2YWwgcGx1Z2luID0gX3N0YXRlLnZhbHVlLmFjdGl2ZVBsdWdpbiA/OiByZXR1cm4KICAgICAgICB2YWwgbmV4dCA9IGN1cnJlbnQgLSAxCiAgICAgICAgX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkocGFnZSA9IG5leHQpIH0KICAgICAgICBsb2FkUGFnZShwbHVnaW4sIG5leHQpCiAgICB9CgogICAgcHJpdmF0ZSBmdW4gbG9hZFBhZ2UocGx1Z2luOiBJbnN0YWxsZWRQbHVnaW4sIHBhZ2U6IEludCkgewogICAgICAgIHZhbCBvcHRpb25zID0gZmV0Y2hPcHRpb25zKCkKICAgICAgICBpZiAoX3N0YXRlLnZhbHVlLnRhYiA9PSBUYWIuU2VhcmNoKSB7CiAgICAgICAgICAgIHJ1bklvKAogICAgICAgICAgICAgICAgYmxvY2sgPSB7IHNlYXJjaChwbHVnaW4sIF9zdGF0ZS52YWx1ZS5xdWVyeSwgcGFnZSwgb3B0aW9ucykgfSwKICAgICAgICAgICAgICAgIGVycm9yTWVzc2FnZSA9ICJTZWFyY2ggZmFpbGVkIiwKICAgICAgICAgICAgICAgIG9uU3VjY2VzcyA9IDo6YXBwbHlDYXJkcywKICAgICAgICAgICAgKQogICAgICAgIH0gZWxzZSB7CiAgICAgICAgICAgIHJ1bklvKAogICAgICAgICAgICAgICAgYmxvY2sgPSB7IGxvYWRIb21lKHBsdWdpbiwgcGFnZSwgb3B0aW9ucykgfSwKICAgICAgICAgICAgICAgIGVycm9yTWVzc2FnZSA9ICJMb2FkIGZhaWxlZCIsCiAgICAgICAgICAgICAgICBvblN1Y2Nlc3MgPSA6OmFwcGx5Q2FyZHMsCiAgICAgICAgICAgICkKICAgICAgICB9CiAgICB9CgogICAgZnVuIG9wZW5EZXRhaWwoaWQ6IFN0cmluZykgewogICAgICAgIHZhbCBwbHVnaW4gPSBfc3RhdGUudmFsdWUuYWN0aXZlUGx1Z2luID86IHJldHVybiB0b2FzdCgiTm8gZW5hYmxlZCBwbHVnaW4iKQogICAgICAgIHZhbCBvcHRpb25zID0gZmV0Y2hPcHRpb25zKCkKICAgICAgICBydW5JbygKICAgICAgICAgICAgYmxvY2sgPSB7IGxvYWREZXRhaWwocGx1Z2luLCBpZCwgb3B0aW9ucykgfSwKICAgICAgICAgICAgZXJyb3JNZXNzYWdlID0gIkRldGFpbCBmYWlsZWQiLAogICAgICAgICAgICBvblN1Y2Nlc3MgPSB7IGRldGFpbCAtPgogICAgICAgICAgICAgICAgY2FyZENhY2hlW2lkXT8ubGV0IHsgY2FyZCAtPgogICAgICAgICAgICAgICAgICAgIHZhbCB1cGRhdGVkID0gKF9zdGF0ZS52YWx1ZS5oaXN0b3J5LmZpbHRlck5vdCB7IGl0LmlkID09IGlkIH0gKyBjYXJkKS50YWtlTGFzdCg1MCkKICAgICAgICAgICAgICAgICAgICBfc3RhdGUudXBkYXRlIHsgaXQuY29weShoaXN0b3J5ID0gdXBkYXRlZCkgfQogICAgICAgICAgICAgICAgICAgIHZpZXdNb2RlbFNjb3BlLmxhdW5jaCB7CiAgICAgICAgICAgICAgICAgICAgICAgIHdpdGhDb250ZXh0KERpc3BhdGNoZXJzLklPKSB7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICBydW5DYXRjaGluZyB7IHJlcG8uc2F2ZUNhcmRzKCJoaXN0b3J5IiwgdXBkYXRlZCkgfQogICAgICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkoZGV0YWlsID0gZGV0YWlsKSB9CiAgICAgICAgICAgIH0sCiAgICAgICAgKQogICAgfQoKICAgIGZ1biBjbG9zZURldGFpbCgpID0gX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkoZGV0YWlsID0gbnVsbCkgfQoKICAgIGZ1biBvbkZhdm9yaXRlKGlkOiBTdHJpbmcpIHsKICAgICAgICB2YWwgbm93RmF2ID0gaWYgKGlkIGluIGZhdm9yaXRlcykgZmFsc2UgZWxzZSB0cnVlCiAgICAgICAgZmF2b3JpdGVzID0gaWYgKG5vd0ZhdikgZmF2b3JpdGVzICsgaWQgZWxzZSBmYXZvcml0ZXMgLSBpZAogICAgICAgIHZhbCBsaXN0ID0gY2FyZENhY2hlW2lkXT8ubGV0IHsgY2FyZCAtPgogICAgICAgICAgICBpZiAobm93RmF2KSBfc3RhdGUudmFsdWUuZmF2b3JpdGVzLmZpbHRlck5vdCB7IGl0LmlkID09IGlkIH0gKyBjYXJkCiAgICAgICAgICAgIGVsc2UgX3N0YXRlLnZhbHVlLmZhdm9yaXRlcy5maWx0ZXJOb3QgeyBpdC5pZCA9PSBpZCB9CiAgICAgICAgfSA/OiBfc3RhdGUudmFsdWUuZmF2b3JpdGVzLmZpbHRlck5vdCB7IGl0LmlkID09IGlkIH0KICAgICAgICBfc3RhdGUudXBkYXRlIHsgaXQuY29weShmYXZvcml0ZUlkcyA9IGZhdm9yaXRlcywgZmF2b3JpdGVzID0gbGlzdCkgfQogICAgICAgIHZpZXdNb2RlbFNjb3BlLmxhdW5jaCB7CiAgICAgICAgICAgIHdpdGhDb250ZXh0KERpc3BhdGNoZXJzLklPKSB7CiAgICAgICAgICAgICAgICBydW5DYXRjaGluZyB7CiAgICAgICAgICAgICAgICAgICAgdG9nZ2xlRmF2b3JpdGUoaWQpCiAgICAgICAgICAgICAgICAgICAgcmVwby5zYXZlQ2FyZHMoImZhdm9yaXRlcyIsIGxpc3QpCiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICB9CiAgICAgICAgdG9hc3QoaWYgKG5vd0ZhdikgIlNhdmVkIHRvIGZhdm9yaXRlcyIgZWxzZSAiUmVtb3ZlZCBmcm9tIGZhdm9yaXRlcyIpCiAgICB9CgogICAgZnVuIG9uV2F0Y2hlZChpZDogU3RyaW5nLCB3YXRjaGVkRmxhZzogQm9vbGVhbikgewogICAgICAgIHdhdGNoZWQgPSBpZiAod2F0Y2hlZEZsYWcpIHdhdGNoZWQgKyBpZCBlbHNlIHdhdGNoZWQgLSBpZAogICAgICAgIHZhbCBzaG93biA9IGZpbHRlcldhdGNoZWQoYWxsQ2FyZHMsIHdhdGNoZWQsIF9zdGF0ZS52YWx1ZS5zZXR0aW5ncy5oaWRlV2F0Y2hlZCkKICAgICAgICBfc3RhdGUudXBkYXRlIHsgaXQuY29weSh3YXRjaGVkSWRzID0gd2F0Y2hlZCwgY2FyZHMgPSBzaG93bikgfQogICAgICAgIHZpZXdNb2RlbFNjb3BlLmxhdW5jaCB7CiAgICAgICAgICAgIHdpdGhDb250ZXh0KERpc3BhdGNoZXJzLklPKSB7IHJ1bkNhdGNoaW5nIHsgbWFya1dhdGNoZWQoaWQsIHdhdGNoZWRGbGFnKSB9IH0KICAgICAgICB9CiAgICB9CgogICAgZnVuIG9uVGhlbWVNb2RlQ2hhbmdlZChtb2RlOiBTdHJpbmcpID0gcGVyc2lzdFNldHRpbmdzKF9zdGF0ZS52YWx1ZS5zZXR0aW5ncy5jb3B5KHRoZW1lTW9kZSA9IG1vZGUpKQoKICAgIGZ1biBvbkV5ZUNvbWZvcnRDaGFuZ2VkKHZhbHVlOiBCb29sZWFuKSA9IHBlcnNpc3RTZXR0aW5ncyhfc3RhdGUudmFsdWUuc2V0dGluZ3MuY29weShleWVDb21mb3J0ID0gdmFsdWUpKQoKICAgIGZ1biBvblNob3dJbWFnZXNDaGFuZ2VkKHZhbHVlOiBCb29sZWFuKSB7CiAgICAgICAgcGVyc2lzdFNldHRpbmdzKF9zdGF0ZS52YWx1ZS5zZXR0aW5ncy5jb3B5KHNob3dJbWFnZXMgPSB2YWx1ZSkpCiAgICAgICAgaWYgKCF2YWx1ZSkgewogICAgICAgICAgICBydW5DYXRjaGluZyB7IHJlcG8uY2xlYXJUaHVtYm5haWxzKCkgfQogICAgICAgICAgICBfc3RhdGUudXBkYXRlIHsgaXQuY29weSh0aHVtYm5haWxzID0gZW1wdHlNYXAoKSkgfQogICAgICAgIH0gZWxzZSB7CiAgICAgICAgICAgIGxvYWRUaHVtYm5haWxzKF9zdGF0ZS52YWx1ZS5jYXJkcykKICAgICAgICB9CiAgICB9CgogICAgZnVuIG9uUXVhbGl0eUNoYW5nZWQocXVhbGl0eTogSW50KSA9IHBlcnNpc3RTZXR0aW5ncyhfc3RhdGUudmFsdWUuc2V0dGluZ3MuY29weShxdWFsaXR5ID0gcXVhbGl0eSkpCgogICAgZnVuIG9uQXV0b3BsYXlDaGFuZ2VkKHZhbHVlOiBCb29sZWFuKSA9IHBlcnNpc3RTZXR0aW5ncyhfc3RhdGUudmFsdWUuc2V0dGluZ3MuY29weShhdXRvcGxheSA9IHZhbHVlKSkKCiAgICBmdW4gb25IaWRlV2F0Y2hlZENoYW5nZWQodmFsdWU6IEJvb2xlYW4pIHsKICAgICAgICBwZXJzaXN0U2V0dGluZ3MoX3N0YXRlLnZhbHVlLnNldHRpbmdzLmNvcHkoaGlkZVdhdGNoZWQgPSB2YWx1ZSkpCiAgICAgICAgdmFsIHNob3duID0gZmlsdGVyV2F0Y2hlZChhbGxDYXJkcywgd2F0Y2hlZCwgdmFsdWUpCiAgICAgICAgX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkoY2FyZHMgPSBzaG93bikgfQogICAgfQoKICAgIGZ1biBvbkJyaWRnZVVybENoYW5nZWQodmFsdWU6IFN0cmluZykgPSBwZXJzaXN0U2V0dGluZ3MoX3N0YXRlLnZhbHVlLnNldHRpbmdzLmNvcHkoYnJpZGdlVXJsID0gdmFsdWUudHJpbSgpKSkKCiAgICBmdW4gb25Db25uZWN0aW9uTW9kZUNoYW5nZWQobW9kZTogU3RyaW5nKSB7CiAgICAgICAgdmFsIHZhbHVlID0gaWYgKG1vZGUgaW4gc2V0T2YoImRpcmVjdCIsICJyZWxheSIsICJhdXRvIikpIG1vZGUgZWxzZSAiZGlyZWN0IgogICAgICAgIHBlcnNpc3RTZXR0aW5ncyhfc3RhdGUudmFsdWUuc2V0dGluZ3MuY29weShjb25uZWN0aW9uTW9kZSA9IHZhbHVlKSkKICAgIH0KCiAgICBmdW4gb25Eb3dubG9hZERpckNoYW5nZWQodmFsdWU6IFN0cmluZykgPSBwZXJzaXN0U2V0dGluZ3MoX3N0YXRlLnZhbHVlLnNldHRpbmdzLmNvcHkoZG93bmxvYWREaXIgPSB2YWx1ZS50cmltKCkpKQoKICAgIGZ1biBvblBsdWdpbkltcG9ydFRleHRDaGFuZ2VkKHZhbHVlOiBTdHJpbmcpID0gX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkocGx1Z2luSW1wb3J0VGV4dCA9IHZhbHVlKSB9CgogICAgZnVuIGltcG9ydFBsdWdpbkZyb21UZXh0KCkgewogICAgICAgIHZhbCByYXcgPSBfc3RhdGUudmFsdWUucGx1Z2luSW1wb3J0VGV4dAogICAgICAgIGlmIChyYXcuaXNCbGFuaygpKSByZXR1cm4gdG9hc3QoIlBhc3RlIGEgcGx1Z2luIG1hbmlmZXN0IGZpcnN0IikKICAgICAgICBydW5JbygKICAgICAgICAgICAgYmxvY2sgPSB7IGltcG9ydFBsdWdpbihyYXcpIH0sCiAgICAgICAgICAgIGVycm9yTWVzc2FnZSA9ICJJbXBvcnQgZmFpbGVkIiwKICAgICAgICAgICAgb25TdWNjZXNzID0geyBpbnN0YWxsZWQgLT4KICAgICAgICAgICAgICAgIHZhbCBwbHVnaW5zID0gX3N0YXRlLnZhbHVlLnBsdWdpbnMuZmlsdGVyTm90IHsgaXQubWFuaWZlc3QuaWQgPT0gaW5zdGFsbGVkLm1hbmlmZXN0LmlkIH0gKyBpbnN0YWxsZWQKICAgICAgICAgICAgICAgIHJ1bkNhdGNoaW5nIHsgcmVwby5zYXZlUGx1Z2lucyhwbHVnaW5zKSB9CiAgICAgICAgICAgICAgICB2YWwgYWN0aXZlID0gaWYgKGluc3RhbGxlZC5lbmFibGVkKSBpbnN0YWxsZWQubWFuaWZlc3QuaWQgZWxzZSBfc3RhdGUudmFsdWUuYWN0aXZlUGx1Z2luSWQKICAgICAgICAgICAgICAgIF9zdGF0ZS51cGRhdGUgewogICAgICAgICAgICAgICAgICAgIGl0LmNvcHkoCiAgICAgICAgICAgICAgICAgICAgICAgIHBsdWdpbnMgPSBwbHVnaW5zLAogICAgICAgICAgICAgICAgICAgICAgICBhY3RpdmVQbHVnaW5JZCA9IGFjdGl2ZSwKICAgICAgICAgICAgICAgICAgICAgICAgcGx1Z2luSW1wb3J0VGV4dCA9ICIiLAogICAgICAgICAgICAgICAgICAgICAgICBtZXNzYWdlID0gIlBsdWdpbiBpbXBvcnRlZDsgY29uZmlybSBpdHMgZG9tYWlucyBiZWZvcmUgdXNlIiwKICAgICAgICAgICAgICAgICAgICApCiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0sCiAgICAgICAgKQogICAgfQoKICAgIGZ1biBjb25maXJtUGx1Z2luRG9tYWluKHBsdWdpbklkOiBTdHJpbmcpIHsKICAgICAgICB2YWwgcGx1Z2luID0gX3N0YXRlLnZhbHVlLnBsdWdpbnMuZmlyc3RPck51bGwgeyBpdC5tYW5pZmVzdC5pZCA9PSBwbHVnaW5JZCB9ID86IHJldHVybgogICAgICAgIC8vIENvbmZpcm0gZXZlcnkgZGVjbGFyZWQgZG9tYWluIHRoYXQgdGhlIHVzZXIgd2FzIHNob3duLCBub3QganVzdCB0aGUKICAgICAgICAvLyBmaXJzdDogdGhlIHJlcXVlc3QgYWxsb3dsaXN0IGlzIGRlcml2ZWQgZnJvbSB0aGlzIGNvbmZpcm1lZCBzZXQuCiAgICAgICAgdmFsIGRvbWFpbnMgPSBwbHVnaW4ubWFuaWZlc3Quc2l0ZT8uZG9tYWlucy5vckVtcHR5KCkKICAgICAgICBpZiAoZG9tYWlucy5pc0VtcHR5KCkpIHJldHVybgogICAgICAgIHZhbCB1cGRhdGVkID0gcGx1Z2luLmNvcHkoZG9tYWluQ29uZmlybWVkID0gdHJ1ZSwgZW5hYmxlZCA9IHRydWUpCiAgICAgICAgdmFsIHBsdWdpbnMgPSBfc3RhdGUudmFsdWUucGx1Z2lucy5tYXAgeyBpZiAoaXQubWFuaWZlc3QuaWQgPT0gcGx1Z2luSWQpIHVwZGF0ZWQgZWxzZSBpdCB9CiAgICAgICAgcnVuQ2F0Y2hpbmcgeyByZXBvLnNhdmVQbHVnaW5zKHBsdWdpbnMpIH0KICAgICAgICB2YWwgc2V0dGluZ3MgPSBfc3RhdGUudmFsdWUuc2V0dGluZ3MuY29weSgKICAgICAgICAgICAgY29uZmlybWVkRG9tYWlucyA9IChfc3RhdGUudmFsdWUuc2V0dGluZ3MuY29uZmlybWVkRG9tYWlucyArIGRvbWFpbnMpLmRpc3RpbmN0KCksCiAgICAgICAgKQogICAgICAgIHBlcnNpc3RTZXR0aW5ncyhzZXR0aW5ncykKICAgICAgICBfc3RhdGUudXBkYXRlIHsKICAgICAgICAgICAgaXQuY29weShwbHVnaW5zID0gcGx1Z2lucywgYWN0aXZlUGx1Z2luSWQgPSBwbHVnaW5JZCwgbWVzc2FnZSA9ICJEb21haW5zIGNvbmZpcm1lZDogJHtkb21haW5zLmpvaW5Ub1N0cmluZygiLCAiKX0iKQogICAgICAgIH0KICAgICAgICByZWZyZXNoSG9tZSgpCiAgICB9CgogICAgZnVuIHJlbW92ZVBsdWdpbihwbHVnaW5JZDogU3RyaW5nKSB7CiAgICAgICAgdmFsIHBsdWdpbnMgPSBfc3RhdGUudmFsdWUucGx1Z2lucy5maWx0ZXJOb3QgeyBpdC5tYW5pZmVzdC5pZCA9PSBwbHVnaW5JZCB9CiAgICAgICAgcnVuQ2F0Y2hpbmcgeyByZXBvLnNhdmVQbHVnaW5zKHBsdWdpbnMpIH0KICAgICAgICB2YWwgYWN0aXZlID0gaWYgKF9zdGF0ZS52YWx1ZS5hY3RpdmVQbHVnaW5JZCA9PSBwbHVnaW5JZCkgewogICAgICAgICAgICBwbHVnaW5zLmZpcnN0T3JOdWxsIHsgaXQuZW5hYmxlZCB9Py5tYW5pZmVzdD8uaWQgPzogIiIKICAgICAgICB9IGVsc2UgewogICAgICAgICAgICBfc3RhdGUudmFsdWUuYWN0aXZlUGx1Z2luSWQKICAgICAgICB9CiAgICAgICAgX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkocGx1Z2lucyA9IHBsdWdpbnMsIGFjdGl2ZVBsdWdpbklkID0gYWN0aXZlKSB9CiAgICB9CgogICAgZnVuIHBsYXlTb3VyY2UodXJsOiBTdHJpbmcsIHRpdGxlOiBTdHJpbmcpIHsKICAgICAgICBfZWZmZWN0cy50cnlFbWl0KEVmZmVjdC5PcGVuUGxheWVyKHVybCwgdGl0bGUpKQogICAgfQoKICAgIGZ1biBjb25zdW1lTWVzc2FnZSgpID0gX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkobWVzc2FnZSA9IG51bGwpIH0KCiAgICBwcml2YXRlIGZ1biBwZXJzaXN0U2V0dGluZ3Moc2V0dGluZ3M6IFNldHRpbmdzKSB7CiAgICAgICAgX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkoc2V0dGluZ3MgPSBzZXR0aW5ncykgfQogICAgICAgIHZpZXdNb2RlbFNjb3BlLmxhdW5jaCB7CiAgICAgICAgICAgIHdpdGhDb250ZXh0KERpc3BhdGNoZXJzLklPKSB7IHJ1bkNhdGNoaW5nIHsgc2F2ZVNldHRpbmdzKHNldHRpbmdzKSB9IH0KICAgICAgICB9CiAgICB9CgogICAgcHJpdmF0ZSBmdW4gYXBwbHlDYXJkcyhjYXJkczogTGlzdDxDYXJkPikgewogICAgICAgIGNhcmRzLmZvckVhY2ggeyBjYXJkQ2FjaGVbaXQuaWRdID0gaXQgfQogICAgICAgIGFsbENhcmRzID0gY2FyZHMKICAgICAgICB2YWwgc2hvd24gPSBmaWx0ZXJXYXRjaGVkKGNhcmRzLCB3YXRjaGVkLCBfc3RhdGUudmFsdWUuc2V0dGluZ3MuaGlkZVdhdGNoZWQpCiAgICAgICAgX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkoY2FyZHMgPSBzaG93biwgaXNMb2FkaW5nID0gZmFsc2UpIH0KICAgICAgICBpZiAoX3N0YXRlLnZhbHVlLnNldHRpbmdzLnNob3dJbWFnZXMpIGxvYWRUaHVtYm5haWxzKHNob3duKQogICAgfQoKICAgIC8qKiBUaHVtYm5haWxzIGdvIHRocm91Z2ggdGhlIG5hdGl2ZSBhbGxvd2xpc3QgYW5kIGxhbmQgaW4gYXBwLXByaXZhdGUKICAgICAqIHN0b3JhZ2UuIEEgcmVqZWN0ZWQgVVJMIGlzIHNpbXBseSBza2lwcGVkOyBubyByZW1vdGUgaW1hZ2UgcmVxdWVzdCBpcwogICAgICogZXZlciBtYWRlIGJ5IHRoZSBVSSwgYW5kIGEgZmFpbGVkIGhvc3QgbmV2ZXIgZGVncmFkZXMgdG8gZGlyZWN0IGxvYWQuICovCiAgICBwcml2YXRlIGZ1biBsb2FkVGh1bWJuYWlscyhjYXJkczogTGlzdDxDYXJkPikgewogICAgICAgIHZhbCBwbHVnaW4gPSBfc3RhdGUudmFsdWUuYWN0aXZlUGx1Z2luID86IHJldHVybgogICAgICAgIHZhbCBzaXRlID0gcGx1Z2luLm1hbmlmZXN0LnNpdGUgPzogcmV0dXJuCiAgICAgICAgLy8gVGhlIHNpdGUgZG9tYWluIHNlcnZlcyB0aHVtYm5haWxzOyB0aGUgY29uZmlybWVkIHNldCBpcyB0aGUgZ2F0ZS4KICAgICAgICB2YWwgYWxsb3dlZCA9IHNpdGUuZG9tYWlucy5maWx0ZXIgeyBpdCBpbiBfc3RhdGUudmFsdWUuc2V0dGluZ3MuY29uZmlybWVkRG9tYWlucyB9CiAgICAgICAgaWYgKGFsbG93ZWQuaXNFbXB0eSgpKSByZXR1cm4KICAgICAgICB2YWwgZ2VuZXJhdGlvbiA9ICsrdGh1bWJHZW5lcmF0aW9uCiAgICAgICAgdmlld01vZGVsU2NvcGUubGF1bmNoIHsKICAgICAgICAgICAgdmFsIHBhaXJzID0gd2l0aENvbnRleHQoRGlzcGF0Y2hlcnMuSU8pIHsKICAgICAgICAgICAgICAgIGNhcmRzLm1hcCB7IGNhcmQgLT4KICAgICAgICAgICAgICAgICAgICBhc3luYyB7CiAgICAgICAgICAgICAgICAgICAgICAgIHZhbCByZWwgPSBpZiAoY2FyZC50aHVtYi5pc0JsYW5rKCkpIG51bGwgZWxzZSBydW5DYXRjaGluZyB7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICByZXBvLmZldGNoVGh1bWJuYWlsKGNhcmQudGh1bWIsIGFsbG93ZWQpCiAgICAgICAgICAgICAgICAgICAgICAgIH0uZ2V0T3JOdWxsKCkKICAgICAgICAgICAgICAgICAgICAgICAgY2FyZC5pZCB0byByZWwKICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICB9LmF3YWl0QWxsKCkKICAgICAgICAgICAgfQogICAgICAgICAgICBpZiAoZ2VuZXJhdGlvbiAhPSB0aHVtYkdlbmVyYXRpb24pIHJldHVybkBsYXVuY2gKICAgICAgICAgICAgdmFsIGFkZGl0aW9ucyA9IHBhaXJzLmZpbHRlciB7IGl0LnNlY29uZCAhPSBudWxsIH0KICAgICAgICAgICAgICAgIC50YWtlKDIwMCkKICAgICAgICAgICAgICAgIC5hc3NvY2lhdGUgeyBpdC5maXJzdCB0byBpdC5zZWNvbmQhISB9CiAgICAgICAgICAgIF9zdGF0ZS51cGRhdGUgeyBpdC5jb3B5KHRodW1ibmFpbHMgPSBpdC50aHVtYm5haWxzICsgYWRkaXRpb25zKSB9CiAgICAgICAgfQogICAgfQoKICAgIHByaXZhdGUgZnVuIDxUPiBydW5JbygKICAgICAgICBibG9jazogKCkgLT4gVCwKICAgICAgICBlcnJvck1lc3NhZ2U6IFN0cmluZywKICAgICAgICBvblN1Y2Nlc3M6IChUKSAtPiBVbml0LAogICAgKSB7CiAgICAgICAgLy8gVGFnIGVhY2ggcmVxdWVzdCBzbyBhIHNsb3cgZWFybGllciByZXNwb25zZSBjYW5ub3Qgb3ZlcndyaXRlIGEgbmV3ZXIKICAgICAgICAvLyBvbmUgYWZ0ZXIgdGhlIHVzZXIgc3dpdGNoZWQgdGFiLCBwbHVnaW4gb3IgcGFnZS4KICAgICAgICB2YWwgZ2VuZXJhdGlvbiA9ICsrbG9hZEdlbmVyYXRpb24KICAgICAgICB2aWV3TW9kZWxTY29wZS5sYXVuY2ggewogICAgICAgICAgICBfc3RhdGUudXBkYXRlIHsgaXQuY29weShpc0xvYWRpbmcgPSB0cnVlLCBtZXNzYWdlID0gbnVsbCkgfQogICAgICAgICAgICB2YWwgcmVzdWx0ID0gd2l0aENvbnRleHQoRGlzcGF0Y2hlcnMuSU8pIHsgcnVuQ2F0Y2hpbmcoYmxvY2spIH0KICAgICAgICAgICAgaWYgKGdlbmVyYXRpb24gIT0gbG9hZEdlbmVyYXRpb24pIHJldHVybkBsYXVuY2gKICAgICAgICAgICAgcmVzdWx0LmZvbGQoCiAgICAgICAgICAgICAgICBvblN1Y2Nlc3MgPSB7IHZhbHVlIC0+CiAgICAgICAgICAgICAgICAgICAgX3N0YXRlLnVwZGF0ZSB7IGl0LmNvcHkoaXNMb2FkaW5nID0gZmFsc2UpIH0KICAgICAgICAgICAgICAgICAgICBvblN1Y2Nlc3ModmFsdWUpCiAgICAgICAgICAgICAgICB9LAogICAgICAgICAgICAgICAgb25GYWlsdXJlID0geyBlIC0+CiAgICAgICAgICAgICAgICAgICAgX3N0YXRlLnVwZGF0ZSB7CiAgICAgICAgICAgICAgICAgICAgICAgIGl0LmNvcHkoaXNMb2FkaW5nID0gZmFsc2UsIG1lc3NhZ2UgPSBmcmllbmRseUVycm9yKGUsIGVycm9yTWVzc2FnZSkpCiAgICAgICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgfSwKICAgICAgICAgICAgKQogICAgICAgIH0KICAgIH0KCiAgICAvKiogTmV2ZXIgc3VyZmFjZSByYXcgdHJhbnNwb3J0IGVycm9yczogdGhleSBjYXJyeSBmdWxsIFVSTHMsIGhvc3QgbmFtZXMKICAgICAqIGFuZCBPUyBlcnJvciBjb2RlcyB0aGF0IGNhbiBsZWFrIGJyb3dzZSBhY3Rpdml0eSB0byBhbnlvbmUgbmVhciB0aGUKICAgICAqIHNjcmVlbi4gS2VlcCB0aGUgbWVzc2FnZSBzaG9ydCBhbmQgc3RhYmxlLiAqLwogICAgcHJpdmF0ZSBmdW4gZnJpZW5kbHlFcnJvcihlOiBUaHJvd2FibGUsIGZhbGxiYWNrOiBTdHJpbmcpOiBTdHJpbmcgPSB3aGVuIHsKICAgICAgICBlLm1lc3NhZ2U/LmNvbnRhaW5zKCJObyByb3V0ZSB0byBob3N0IiwgdHJ1ZSkgPT0gdHJ1ZSB8fAogICAgICAgICAgICBlLm1lc3NhZ2U/LmNvbnRhaW5zKCJvcyBlcnJvciAxMTMiLCB0cnVlKSA9PSB0cnVlIC0+ICJOZXR3b3JrIHVucmVhY2hhYmxlIgogICAgICAgIGUubWVzc2FnZT8uY29udGFpbnMoIkNvbm5lY3Rpb24iLCB0cnVlKSA9PSB0cnVlIHx8CiAgICAgICAgICAgIGUubWVzc2FnZT8uY29udGFpbnMoInRpbWVkIG91dCIsIHRydWUpID09IHRydWUgLT4gIkNvbm5lY3Rpb24gZmFpbGVkIgogICAgICAgIGVsc2UgLT4gZmFsbGJhY2sKICAgIH0KCiAgICBwcml2YXRlIGZ1biB0b2FzdCh0ZXh0OiBTdHJpbmcpIHsKICAgICAgICBfZWZmZWN0cy50cnlFbWl0KEVmZmVjdC5Ub2FzdCh0ZXh0KSkKICAgIH0KfQo=
+package com.ygsandbox.secureclient.presentation
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.ygsandbox.secureclient.domain.model.Card
+import com.ygsandbox.secureclient.domain.model.FetchOptions
+import com.ygsandbox.secureclient.domain.model.InstalledPlugin
+import com.ygsandbox.secureclient.domain.model.Settings
+import com.ygsandbox.secureclient.domain.repository.ClientRepository
+import com.ygsandbox.secureclient.domain.usecase.FilterWatched
+import com.ygsandbox.secureclient.domain.usecase.ImportPlugin
+import com.ygsandbox.secureclient.domain.usecase.LoadDetail
+import com.ygsandbox.secureclient.domain.usecase.LoadHome
+import com.ygsandbox.secureclient.domain.usecase.LoadSettings
+import com.ygsandbox.secureclient.domain.usecase.MarkWatched
+import com.ygsandbox.secureclient.domain.usecase.SaveSettings
+import com.ygsandbox.secureclient.domain.usecase.Search
+import com.ygsandbox.secureclient.domain.usecase.ToggleFavorite
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class AppViewModel(
+    private val repo: ClientRepository,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(AppState())
+    val state: StateFlow<AppState> = _state.asStateFlow()
+
+    private val _effects = MutableSharedFlow<Effect>(extraBufferCapacity = 1)
+    val effects: SharedFlow<Effect> = _effects.asSharedFlow()
+
+    /** Display payloads only. The core stores id sets as the authority; these
+     * snapshots keep favorites/history usable after a process restart and are
+     * bounded so a long-lived install cannot grow without limit. */
+    private val cardCache = object : LinkedHashMap<String, Card>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Card>?): Boolean =
+            size > 500
+    }
+    private var watched: Set<String> = emptySet()
+    private var favorites: Set<String> = emptySet()
+    /** Unfiltered listing kept so watched/hide toggles are pure local filters
+     * and never re-fetch or blank out a search result. */
+    private var allCards: List<Card> = emptyList()
+    private var loadGeneration = 0
+    private var thumbGeneration = 0
+
+    private val loadHome = LoadHome(repo)
+    private val search = Search(repo)
+    private val loadDetail = LoadDetail(repo)
+    private val filterWatched = FilterWatched()
+    private val toggleFavorite = ToggleFavorite(repo)
+    private val markWatched = MarkWatched(repo)
+    private val importPlugin = ImportPlugin(repo)
+    private val loadSettings = LoadSettings(repo)
+    private val saveSettings = SaveSettings(repo)
+
+    private data class BootData(
+        val settings: Settings,
+        val plugins: List<InstalledPlugin>,
+        val watched: Set<String>,
+        val favorites: Set<String>,
+        val favoriteCards: List<Card>,
+        val historyCards: List<Card>,
+    )
+
+    init {
+        viewModelScope.launch {
+            val boot = withContext(Dispatchers.IO) {
+                runCatching {
+                    BootData(
+                        settings = loadSettings(),
+                        plugins = repo.loadPlugins(),
+                        watched = repo.watchedSet(),
+                        favorites = repo.favoriteSet(),
+                        favoriteCards = repo.loadCards("favorites"),
+                        historyCards = repo.loadCards("history"),
+                    )
+                }
+            }
+            boot.fold(
+                onSuccess = { data ->
+                    watched = data.watched
+                    favorites = data.favorites
+                    (data.favoriteCards + data.historyCards).forEach { cardCache[it.id] = it }
+                    val active = data.plugins.firstOrNull { it.enabled }?.manifest?.id ?: ""
+                    _state.update {
+                        it.copy(
+                            settings = data.settings,
+                            plugins = data.plugins,
+                            activePluginId = active,
+                            watchedIds = data.watched,
+                            favoriteIds = data.favorites,
+                            favorites = data.favoriteCards.filter { it.id in data.favorites },
+                            history = data.historyCards.filter { it.id in data.watched },
+                        )
+                    }
+                },
+                onFailure = { e -> _effects.tryEmit(Effect.Toast(friendlyError(e, "Load failed"))) },
+            )
+        }
+    }
+
+    fun onTab(tab: Tab) {
+        _state.update { it.copy(tab = tab, message = null, page = 1) }
+        when (tab) {
+            Tab.Home -> refreshHome()
+            else -> Unit
+        }
+    }
+
+    fun onPluginSelected(id: String) {
+        _state.update { it.copy(activePluginId = id, page = 1) }
+        when (_state.value.tab) {
+            Tab.Home -> refreshHome()
+            Tab.Search -> submitSearch(_state.value.query)
+            else -> Unit
+        }
+    }
+
+    /** One place builds the request policy so every fetch shares the same
+     * allowlist and transport rules. */
+    private fun fetchOptions(): FetchOptions {
+        val settings = _state.value.settings
+        return FetchOptions(
+            confirmedDomains = settings.confirmedDomains.toSet(),
+            connectionMode = settings.connectionMode,
+            relayUrl = settings.bridgeUrl,
+        )
+    }
+
+    fun refreshHome() {
+        val plugin = _state.value.activePlugin ?: return toast("No enabled plugin")
+        val options = fetchOptions()
+        runIo(
+            block = { loadHome(plugin, _state.value.page, options) },
+            errorMessage = "Load failed",
+            onSuccess = ::applyCards,
+        )
+    }
+
+    fun submitSearch(query: String) {
+        val plugin = _state.value.activePlugin ?: return toast("No enabled plugin")
+        _state.update { it.copy(query = query, page = 1, tab = Tab.Search) }
+        val options = fetchOptions()
+        runIo(
+            block = { search(plugin, query, 1, options) },
+            errorMessage = "Search failed",
+            onSuccess = ::applyCards,
+        )
+    }
+
+    fun nextPage() {
+        val plugin = _state.value.activePlugin ?: return
+        val next = _state.value.page + 1
+        _state.update { it.copy(page = next) }
+        loadPage(plugin, next)
+    }
+
+    fun previousPage() {
+        val current = _state.value.page
+        if (current <= 1) return
+        val plugin = _state.value.activePlugin ?: return
+        val next = current - 1
+        _state.update { it.copy(page = next) }
+        loadPage(plugin, next)
+    }
+
+    private fun loadPage(plugin: InstalledPlugin, page: Int) {
+        val options = fetchOptions()
+        if (_state.value.tab == Tab.Search) {
+            runIo(
+                block = { search(plugin, _state.value.query, page, options) },
+                errorMessage = "Search failed",
+                onSuccess = ::applyCards,
+            )
+        } else {
+            runIo(
+                block = { loadHome(plugin, page, options) },
+                errorMessage = "Load failed",
+                onSuccess = ::applyCards,
+            )
+        }
+    }
+
+    fun openDetail(id: String) {
+        val plugin = _state.value.activePlugin ?: return toast("No enabled plugin")
+        val options = fetchOptions()
+        runIo(
+            block = { loadDetail(plugin, id, options) },
+            errorMessage = "Detail failed",
+            onSuccess = { detail ->
+                cardCache[id]?.let { card ->
+                    val updated = (_state.value.history.filterNot { it.id == id } + card).takeLast(50)
+                    _state.update { it.copy(history = updated) }
+                    viewModelScope.launch {
+                        withContext(Dispatchers.IO) {
+                            runCatching { repo.saveCards("history", updated) }
+                        }
+                    }
+                }
+                _state.update { it.copy(detail = detail) }
+            },
+        )
+    }
+
+    fun closeDetail() = _state.update { it.copy(detail = null) }
+
+    fun onFavorite(id: String) {
+        val nowFav = if (id in favorites) false else true
+        favorites = if (nowFav) favorites + id else favorites - id
+        val list = cardCache[id]?.let { card ->
+            if (nowFav) _state.value.favorites.filterNot { it.id == id } + card
+            else _state.value.favorites.filterNot { it.id == id }
+        } ?: _state.value.favorites.filterNot { it.id == id }
+        _state.update { it.copy(favoriteIds = favorites, favorites = list) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    toggleFavorite(id)
+                    repo.saveCards("favorites", list)
+                }
+            }
+        }
+        toast(if (nowFav) "Saved to favorites" else "Removed from favorites")
+    }
+
+    fun onWatched(id: String, watchedFlag: Boolean) {
+        watched = if (watchedFlag) watched + id else watched - id
+        val shown = filterWatched(allCards, watched, _state.value.settings.hideWatched)
+        _state.update { it.copy(watchedIds = watched, cards = shown) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { markWatched(id, watchedFlag) } }
+        }
+    }
+
+    fun onThemeModeChanged(mode: String) = persistSettings(_state.value.settings.copy(themeMode = mode))
+
+    fun onEyeComfortChanged(value: Boolean) = persistSettings(_state.value.settings.copy(eyeComfort = value))
+
+    fun onShowImagesChanged(value: Boolean) {
+        persistSettings(_state.value.settings.copy(showImages = value))
+        if (!value) {
+            runCatching { repo.clearThumbnails() }
+            _state.update { it.copy(thumbnails = emptyMap()) }
+        } else {
+            loadThumbnails(_state.value.cards)
+        }
+    }
+
+    fun onQualityChanged(quality: Int) = persistSettings(_state.value.settings.copy(quality = quality))
+
+    fun onAutoplayChanged(value: Boolean) = persistSettings(_state.value.settings.copy(autoplay = value))
+
+    fun onHideWatchedChanged(value: Boolean) {
+        persistSettings(_state.value.settings.copy(hideWatched = value))
+        val shown = filterWatched(allCards, watched, value)
+        _state.update { it.copy(cards = shown) }
+    }
+
+    fun onBridgeUrlChanged(value: String) = persistSettings(_state.value.settings.copy(bridgeUrl = value.trim()))
+
+    fun onConnectionModeChanged(mode: String) {
+        val value = if (mode in setOf("direct", "relay", "auto")) mode else "direct"
+        persistSettings(_state.value.settings.copy(connectionMode = value))
+    }
+
+    fun onDownloadDirChanged(value: String) = persistSettings(_state.value.settings.copy(downloadDir = value.trim()))
+
+    fun onPluginImportTextChanged(value: String) = _state.update { it.copy(pluginImportText = value) }
+
+    fun importPluginFromText() {
+        val raw = _state.value.pluginImportText
+        if (raw.isBlank()) return toast("Paste a plugin manifest first")
+        runIo(
+            block = { importPlugin(raw) },
+            errorMessage = "Import failed",
+            onSuccess = { installed ->
+                val plugins = _state.value.plugins.filterNot { it.manifest.id == installed.manifest.id } + installed
+                runCatching { repo.savePlugins(plugins) }
+                val active = if (installed.enabled) installed.manifest.id else _state.value.activePluginId
+                _state.update {
+                    it.copy(
+                        plugins = plugins,
+                        activePluginId = active,
+                        pluginImportText = "",
+                        message = "Plugin imported; confirm its domains before use",
+                    )
+                }
+            },
+        )
+    }
+
+    fun confirmPluginDomain(pluginId: String) {
+        val plugin = _state.value.plugins.firstOrNull { it.manifest.id == pluginId } ?: return
+        // Confirm every declared domain that the user was shown, not just the
+        // first: the request allowlist is derived from this confirmed set.
+        val domains = plugin.manifest.site?.domains.orEmpty()
+        if (domains.isEmpty()) return
+        val updated = plugin.copy(domainConfirmed = true, enabled = true)
+        val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
+        runCatching { repo.savePlugins(plugins) }
+        val settings = _state.value.settings.copy(
+            confirmedDomains = (_state.value.settings.confirmedDomains + domains).distinct(),
+        )
+        persistSettings(settings)
+        _state.update {
+            it.copy(plugins = plugins, activePluginId = pluginId, message = "Domains confirmed: ${domains.joinToString(", ")}")
+        }
+        refreshHome()
+    }
+
+    fun removePlugin(pluginId: String) {
+        val plugins = _state.value.plugins.filterNot { it.manifest.id == pluginId }
+        runCatching { repo.savePlugins(plugins) }
+        val active = if (_state.value.activePluginId == pluginId) {
+            plugins.firstOrNull { it.enabled }?.manifest?.id ?: ""
+        } else {
+            _state.value.activePluginId
+        }
+        _state.update { it.copy(plugins = plugins, activePluginId = active) }
+    }
+
+    fun playSource(url: String, title: String) {
+        _effects.tryEmit(Effect.OpenPlayer(url, title))
+    }
+
+    fun consumeMessage() = _state.update { it.copy(message = null) }
+
+    private fun persistSettings(settings: Settings) {
+        _state.update { it.copy(settings = settings) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { saveSettings(settings) } }
+        }
+    }
+
+    private fun applyCards(cards: List<Card>) {
+        cards.forEach { cardCache[it.id] = it }
+        allCards = cards
+        val shown = filterWatched(cards, watched, _state.value.settings.hideWatched)
+        _state.update { it.copy(cards = shown, isLoading = false) }
+        if (_state.value.settings.showImages) loadThumbnails(shown)
+    }
+
+    /** Thumbnails go through the native allowlist and land in app-private
+     * storage. A rejected URL is simply skipped; no remote image request is
+     * ever made by the UI, and a failed host never degrades to direct load. */
+    private fun loadThumbnails(cards: List<Card>) {
+        val plugin = _state.value.activePlugin ?: return
+        val site = plugin.manifest.site ?: return
+        // The site domain serves thumbnails; the confirmed set is the gate.
+        val allowed = site.domains.filter { it in _state.value.settings.confirmedDomains }
+        if (allowed.isEmpty()) return
+        val generation = ++thumbGeneration
+        viewModelScope.launch {
+            val pairs = withContext(Dispatchers.IO) {
+                cards.map { card ->
+                    async {
+                        val rel = if (card.thumb.isBlank()) null else runCatching {
+                            repo.fetchThumbnail(card.thumb, allowed)
+                        }.getOrNull()
+                        card.id to rel
+                    }
+                }.awaitAll()
+            }
+            if (generation != thumbGeneration) return@launch
+            val additions = pairs.filter { it.second != null }
+                .take(200)
+                .associate { it.first to it.second!! }
+            _state.update { it.copy(thumbnails = it.thumbnails + additions) }
+        }
+    }
+
+    private fun <T> runIo(
+        block: () -> T,
+        errorMessage: String,
+        onSuccess: (T) -> Unit,
+    ) {
+        // Tag each request so a slow earlier response cannot overwrite a newer
+        // one after the user switched tab, plugin or page.
+        val generation = ++loadGeneration
+        viewModelScope.launch {
+            _state.update { it.copy(isLoading = true, message = null) }
+            val result = withContext(Dispatchers.IO) { runCatching(block) }
+            if (generation != loadGeneration) return@launch
+            result.fold(
+                onSuccess = { value ->
+                    _state.update { it.copy(isLoading = false) }
+                    onSuccess(value)
+                },
+                onFailure = { e ->
+                    _state.update {
+                        it.copy(isLoading = false, message = friendlyError(e, errorMessage))
+                    }
+                },
+            )
+        }
+    }
+
+    /** Never surface raw transport errors: they carry full URLs, host names
+     * and OS error codes that can leak browse activity to anyone near the
+     * screen. Keep the message short and stable. */
+    private fun friendlyError(e: Throwable, fallback: String): String = when {
+        e.message?.contains("No route to host", true) == true ||
+            e.message?.contains("os error 113", true) == true -> "Network unreachable"
+        e.message?.contains("Connection", true) == true ||
+            e.message?.contains("timed out", true) == true -> "Connection failed"
+        else -> fallback
+    }
+
+    private fun toast(text: String) {
+        _effects.tryEmit(Effect.Toast(text))
+    }
+}

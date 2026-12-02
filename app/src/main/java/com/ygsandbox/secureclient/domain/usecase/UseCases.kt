@@ -1,1 +1,59 @@
-cGFja2FnZSBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4udXNlY2FzZQoKaW1wb3J0IGNvbS55Z3NhbmRib3guc2VjdXJlY2xpZW50LmRvbWFpbi5tb2RlbC5DYXJkCmltcG9ydCBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4ubW9kZWwuRGV0YWlsCmltcG9ydCBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4ubW9kZWwuRmV0Y2hPcHRpb25zCmltcG9ydCBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4ubW9kZWwuSW5zdGFsbGVkUGx1Z2luCmltcG9ydCBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4ubW9kZWwuU2V0dGluZ3MKaW1wb3J0IGNvbS55Z3NhbmRib3guc2VjdXJlY2xpZW50LmRvbWFpbi5yZXBvc2l0b3J5LkNsaWVudFJlcG9zaXRvcnkKCmNsYXNzIExvYWRIb21lKHByaXZhdGUgdmFsIHJlcG86IENsaWVudFJlcG9zaXRvcnkpIHsKICAgIG9wZXJhdG9yIGZ1biBpbnZva2UoCiAgICAgICAgcGx1Z2luOiBJbnN0YWxsZWRQbHVnaW4sCiAgICAgICAgcGFnZTogSW50LAogICAgICAgIG9wdGlvbnM6IEZldGNoT3B0aW9ucywKICAgICk6IExpc3Q8Q2FyZD4gPSByZXBvLmZldGNoTGlzdGluZyhwbHVnaW4sICJob21lIiwgIiIsIHBhZ2UsIG9wdGlvbnMpCn0KCmNsYXNzIFNlYXJjaChwcml2YXRlIHZhbCByZXBvOiBDbGllbnRSZXBvc2l0b3J5KSB7CiAgICBvcGVyYXRvciBmdW4gaW52b2tlKAogICAgICAgIHBsdWdpbjogSW5zdGFsbGVkUGx1Z2luLAogICAgICAgIHF1ZXJ5OiBTdHJpbmcsCiAgICAgICAgcGFnZTogSW50LAogICAgICAgIG9wdGlvbnM6IEZldGNoT3B0aW9ucywKICAgICk6IExpc3Q8Q2FyZD4gPSByZXBvLmZldGNoTGlzdGluZyhwbHVnaW4sICJzZWFyY2giLCBxdWVyeSwgcGFnZSwgb3B0aW9ucykKfQoKY2xhc3MgTG9hZERldGFpbChwcml2YXRlIHZhbCByZXBvOiBDbGllbnRSZXBvc2l0b3J5KSB7CiAgICBvcGVyYXRvciBmdW4gaW52b2tlKAogICAgICAgIHBsdWdpbjogSW5zdGFsbGVkUGx1Z2luLAogICAgICAgIGlkOiBTdHJpbmcsCiAgICAgICAgb3B0aW9uczogRmV0Y2hPcHRpb25zLAogICAgKTogRGV0YWlsID0gcmVwby5mZXRjaERldGFpbChwbHVnaW4sIGlkLCBvcHRpb25zKQp9CgovKiogQXBwbGllcyB0aGUgImhpZGUgd2F0Y2hlZCIgdXNlciBzZXR0aW5nIGJlZm9yZSBjYXJkcyByZWFjaCB0aGUgVUkuICovCmNsYXNzIEZpbHRlcldhdGNoZWQgewogICAgb3BlcmF0b3IgZnVuIGludm9rZShjYXJkczogTGlzdDxDYXJkPiwgd2F0Y2hlZDogU2V0PFN0cmluZz4sIGVuYWJsZWQ6IEJvb2xlYW4pOiBMaXN0PENhcmQ+ID0KICAgICAgICBpZiAoIWVuYWJsZWQpIGNhcmRzIGVsc2UgY2FyZHMuZmlsdGVyTm90IHsgaXQuaWQgaW4gd2F0Y2hlZCB9Cn0KCmNsYXNzIFRvZ2dsZUZhdm9yaXRlKHByaXZhdGUgdmFsIHJlcG86IENsaWVudFJlcG9zaXRvcnkpIHsKICAgIG9wZXJhdG9yIGZ1biBpbnZva2UoaWQ6IFN0cmluZyk6IEJvb2xlYW4gPSByZXBvLnRvZ2dsZUZhdm9yaXRlKGlkKQp9CgpjbGFzcyBNYXJrV2F0Y2hlZChwcml2YXRlIHZhbCByZXBvOiBDbGllbnRSZXBvc2l0b3J5KSB7CiAgICBvcGVyYXRvciBmdW4gaW52b2tlKGlkOiBTdHJpbmcsIHdhdGNoZWQ6IEJvb2xlYW4pID0gcmVwby5tYXJrV2F0Y2hlZChpZCwgd2F0Y2hlZCkKfQoKY2xhc3MgSW1wb3J0UGx1Z2luKHByaXZhdGUgdmFsIHJlcG86IENsaWVudFJlcG9zaXRvcnkpIHsKICAgIG9wZXJhdG9yIGZ1biBpbnZva2UocmF3TWFuaWZlc3Q6IFN0cmluZyk6IEluc3RhbGxlZFBsdWdpbiA9IHJlcG8uaW1wb3J0UGx1Z2luKHJhd01hbmlmZXN0KQp9CgpjbGFzcyBMb2FkU2V0dGluZ3MocHJpdmF0ZSB2YWwgcmVwbzogQ2xpZW50UmVwb3NpdG9yeSkgewogICAgb3BlcmF0b3IgZnVuIGludm9rZSgpOiBTZXR0aW5ncyA9IHJlcG8ubG9hZFNldHRpbmdzKCkKfQoKY2xhc3MgU2F2ZVNldHRpbmdzKHByaXZhdGUgdmFsIHJlcG86IENsaWVudFJlcG9zaXRvcnkpIHsKICAgIG9wZXJhdG9yIGZ1biBpbnZva2Uoc2V0dGluZ3M6IFNldHRpbmdzKSA9IHJlcG8uc2F2ZVNldHRpbmdzKHNldHRpbmdzKQp9Cg==
+package com.ygsandbox.secureclient.domain.usecase
+
+import com.ygsandbox.secureclient.domain.model.Card
+import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.domain.model.FetchOptions
+import com.ygsandbox.secureclient.domain.model.InstalledPlugin
+import com.ygsandbox.secureclient.domain.model.Settings
+import com.ygsandbox.secureclient.domain.repository.ClientRepository
+
+class LoadHome(private val repo: ClientRepository) {
+    operator fun invoke(
+        plugin: InstalledPlugin,
+        page: Int,
+        options: FetchOptions,
+    ): List<Card> = repo.fetchListing(plugin, "home", "", page, options)
+}
+
+class Search(private val repo: ClientRepository) {
+    operator fun invoke(
+        plugin: InstalledPlugin,
+        query: String,
+        page: Int,
+        options: FetchOptions,
+    ): List<Card> = repo.fetchListing(plugin, "search", query, page, options)
+}
+
+class LoadDetail(private val repo: ClientRepository) {
+    operator fun invoke(
+        plugin: InstalledPlugin,
+        id: String,
+        options: FetchOptions,
+    ): Detail = repo.fetchDetail(plugin, id, options)
+}
+
+/** Applies the "hide watched" user setting before cards reach the UI. */
+class FilterWatched {
+    operator fun invoke(cards: List<Card>, watched: Set<String>, enabled: Boolean): List<Card> =
+        if (!enabled) cards else cards.filterNot { it.id in watched }
+}
+
+class ToggleFavorite(private val repo: ClientRepository) {
+    operator fun invoke(id: String): Boolean = repo.toggleFavorite(id)
+}
+
+class MarkWatched(private val repo: ClientRepository) {
+    operator fun invoke(id: String, watched: Boolean) = repo.markWatched(id, watched)
+}
+
+class ImportPlugin(private val repo: ClientRepository) {
+    operator fun invoke(rawManifest: String): InstalledPlugin = repo.importPlugin(rawManifest)
+}
+
+class LoadSettings(private val repo: ClientRepository) {
+    operator fun invoke(): Settings = repo.loadSettings()
+}
+
+class SaveSettings(private val repo: ClientRepository) {
+    operator fun invoke(settings: Settings) = repo.saveSettings(settings)
+}

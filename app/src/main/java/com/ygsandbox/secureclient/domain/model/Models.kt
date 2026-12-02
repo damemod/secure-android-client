@@ -1,1 +1,96 @@
-cGFja2FnZSBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5kb21haW4ubW9kZWwKCmltcG9ydCBrb3RsaW54LnNlcmlhbGl6YXRpb24uU2VyaWFsTmFtZQppbXBvcnQga290bGlueC5zZXJpYWxpemF0aW9uLlNlcmlhbGl6YWJsZQoKLyoqIFBsYWluLXRleHQgY2FyZCByZW5kZXJlZCBmcm9tIGEgcGx1Z2luJ3MgY2FyZCBzZWxlY3Rvci4gKi8KQFNlcmlhbGl6YWJsZQpkYXRhIGNsYXNzIENhcmQoCiAgICB2YWwgaWQ6IFN0cmluZyA9ICIiLAogICAgdmFsIHRpdGxlOiBTdHJpbmcgPSAiIiwKICAgIHZhbCB0aHVtYjogU3RyaW5nID0gIiIsCiAgICB2YWwgZHVyYXRpb246IFN0cmluZyA9ICIiLAogICAgdmFsIGJhZGdlczogTGlzdDxTdHJpbmc+ID0gZW1wdHlMaXN0KCksCikKCkBTZXJpYWxpemFibGUKZGF0YSBjbGFzcyBTb3VyY2UoCiAgICB2YWwgbGFiZWw6IFN0cmluZyA9ICIiLAogICAgdmFsIHVybDogU3RyaW5nID0gIiIsCiAgICB2YWwgcXVhbGl0eTogSW50ID0gMCwKKQoKQFNlcmlhbGl6YWJsZQpkYXRhIGNsYXNzIERldGFpbCgKICAgIHZhbCBpZDogU3RyaW5nID0gIiIsCiAgICB2YWwgdGl0bGU6IFN0cmluZyA9ICIiLAogICAgdmFsIHBvc3RlcjogU3RyaW5nID0gIiIsCiAgICB2YWwgZGVzY3JpcHRpb246IFN0cmluZyA9ICIiLAogICAgdmFsIHNvdXJjZXM6IExpc3Q8U291cmNlPiA9IGVtcHR5TGlzdCgpLAogICAgdmFsIHRhZ3M6IExpc3Q8U3RyaW5nPiA9IGVtcHR5TGlzdCgpLAogICAgdmFsIHJlbGF0ZWQ6IExpc3Q8Q2FyZD4gPSBlbXB0eUxpc3QoKSwKKQoKQFNlcmlhbGl6YWJsZQpkYXRhIGNsYXNzIFNldHRpbmdzKAogICAgdmFsIGJyaWRnZVVybDogU3RyaW5nID0gIiIsCiAgICB2YWwgYXV0b3BsYXk6IEJvb2xlYW4gPSBmYWxzZSwKICAgIHZhbCBxdWFsaXR5OiBJbnQgPSA3MjAsCiAgICB2YWwgaGlkZVdhdGNoZWQ6IEJvb2xlYW4gPSB0cnVlLAogICAgdmFsIGRvd25sb2FkRGlyOiBTdHJpbmcgPSAiIiwKICAgIHZhbCBlbmFibGVkUGx1Z2luczogTGlzdDxTdHJpbmc+ID0gZW1wdHlMaXN0KCksCiAgICB2YWwgY29uZmlybWVkRG9tYWluczogTGlzdDxTdHJpbmc+ID0gZW1wdHlMaXN0KCksCiAgICB2YWwgdGhlbWVNb2RlOiBTdHJpbmcgPSAic3lzdGVtIiwKICAgIHZhbCBleWVDb21mb3J0OiBCb29sZWFuID0gZmFsc2UsCiAgICB2YWwgc2hvd0ltYWdlczogQm9vbGVhbiA9IGZhbHNlLAogICAgdmFsIGNvbm5lY3Rpb25Nb2RlOiBTdHJpbmcgPSAiZGlyZWN0IiwKKQoKQFNlcmlhbGl6YWJsZQpkYXRhIGNsYXNzIEluc3RhbGxlZFBsdWdpbigKICAgIHZhbCBtYW5pZmVzdDogUGx1Z2luTWFuaWZlc3QsCiAgICB2YWwgY2hlY2tzdW06IFN0cmluZyA9ICIiLAogICAgdmFsIGRvbWFpbkNvbmZpcm1lZDogQm9vbGVhbiA9IGZhbHNlLAogICAgdmFsIGVuYWJsZWQ6IEJvb2xlYW4gPSBmYWxzZSwKKQoKQFNlcmlhbGl6YWJsZQpkYXRhIGNsYXNzIFBsdWdpbk1hbmlmZXN0KAogICAgdmFsIHNjaGVtYTogU3RyaW5nID0gIjEiLAogICAgdmFsIGlkOiBTdHJpbmcgPSAiIiwKICAgIHZhbCBuYW1lOiBTdHJpbmcgPSAiIiwKICAgIHZhbCB2ZXJzaW9uOiBTdHJpbmcgPSAiIiwKICAgIHZhbCBraW5kOiBQbHVnaW5LaW5kID0gUGx1Z2luS2luZC5TaXRlLAogICAgdmFsIGRlc2NyaXB0aW9uOiBTdHJpbmcgPSAiIiwKICAgIHZhbCBwZXJtaXNzaW9uczogTGlzdDxTdHJpbmc+ID0gZW1wdHlMaXN0KCksCiAgICB2YWwgc2l0ZTogU2l0ZVNwZWM/ID0gbnVsbCwKICAgIHZhbCBmZWF0dXJlOiBGZWF0dXJlU3BlYz8gPSBudWxsLAopCgpAU2VyaWFsaXphYmxlCmVudW0gY2xhc3MgUGx1Z2luS2luZCB7CiAgICBAU2VyaWFsTmFtZSgic2l0ZSIpIFNpdGUsCiAgICBAU2VyaWFsTmFtZSgiZmVhdHVyZSIpIEZlYXR1cmUsCn0KCkBTZXJpYWxpemFibGUKZGF0YSBjbGFzcyBTaXRlU3BlYygKICAgIHZhbCBkb21haW5zOiBMaXN0PFN0cmluZz4gPSBlbXB0eUxpc3QoKSwKICAgIHZhbCBlbmRwb2ludHM6IE1hcDxTdHJpbmcsIFN0cmluZz4gPSBlbXB0eU1hcCgpLAogICAgdmFsIHNlbGVjdG9yczogTWFwPFN0cmluZywgU2VsZWN0b3JSdWxlPiA9IGVtcHR5TWFwKCksCiAgICB2YWwgbWVkaWFIb3N0czogTGlzdDxTdHJpbmc+ID0gZW1wdHlMaXN0KCksCikKCkBTZXJpYWxpemFibGUKZGF0YSBjbGFzcyBGZWF0dXJlU3BlYygKICAgIHZhbCBleHRlbnNpb25Qb2ludDogU3RyaW5nID0gIiIsCiAgICB2YWwgbGFiZWw6IFN0cmluZyA9ICIiLAogICAgdmFsIGNvbmZpZzogTWFwPFN0cmluZywgU3RyaW5nPiA9IGVtcHR5TWFwKCksCikKCkBTZXJpYWxpemFibGUKZGF0YSBjbGFzcyBTZWxlY3RvclJ1bGUoCiAgICB2YWwgc2VsZWN0b3I6IFN0cmluZyA9ICIiLAogICAgdmFsIGV4dHJhY3Q6IFN0cmluZyA9ICJ0ZXh0IiwKICAgIHZhbCBtdWx0aXBsZTogQm9vbGVhbiA9IGZhbHNlLAopCg==
+package com.ygsandbox.secureclient.domain.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Plain-text card rendered from a plugin's card selector. */
+@Serializable
+data class Card(
+    val id: String = "",
+    val title: String = "",
+    val thumb: String = "",
+    val duration: String = "",
+    val badges: List<String> = emptyList(),
+)
+
+@Serializable
+data class Source(
+    val label: String = "",
+    val url: String = "",
+    val quality: Int = 0,
+)
+
+@Serializable
+data class Detail(
+    val id: String = "",
+    val title: String = "",
+    val poster: String = "",
+    val description: String = "",
+    val sources: List<Source> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val related: List<Card> = emptyList(),
+)
+
+@Serializable
+data class Settings(
+    val bridgeUrl: String = "",
+    val autoplay: Boolean = false,
+    val quality: Int = 720,
+    val hideWatched: Boolean = true,
+    val downloadDir: String = "",
+    val enabledPlugins: List<String> = emptyList(),
+    val confirmedDomains: List<String> = emptyList(),
+    val themeMode: String = "system",
+    val eyeComfort: Boolean = false,
+    val showImages: Boolean = false,
+    val connectionMode: String = "direct",
+)
+
+@Serializable
+data class InstalledPlugin(
+    val manifest: PluginManifest,
+    val checksum: String = "",
+    val domainConfirmed: Boolean = false,
+    val enabled: Boolean = false,
+)
+
+@Serializable
+data class PluginManifest(
+    val schema: String = "1",
+    val id: String = "",
+    val name: String = "",
+    val version: String = "",
+    val kind: PluginKind = PluginKind.Site,
+    val description: String = "",
+    val permissions: List<String> = emptyList(),
+    val site: SiteSpec? = null,
+    val feature: FeatureSpec? = null,
+)
+
+@Serializable
+enum class PluginKind {
+    @SerialName("site") Site,
+    @SerialName("feature") Feature,
+}
+
+@Serializable
+data class SiteSpec(
+    val domains: List<String> = emptyList(),
+    val endpoints: Map<String, String> = emptyMap(),
+    val selectors: Map<String, SelectorRule> = emptyMap(),
+    val mediaHosts: List<String> = emptyList(),
+)
+
+@Serializable
+data class FeatureSpec(
+    val extensionPoint: String = "",
+    val label: String = "",
+    val config: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class SelectorRule(
+    val selector: String = "",
+    val extract: String = "text",
+    val multiple: Boolean = false,
+)

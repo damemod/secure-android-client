@@ -1,1 +1,131 @@
-dXNlIHNlcmRlOjp7RGVzZXJpYWxpemUsIFNlcmlhbGl6ZX07CnVzZSBzdGQ6OmNvbGxlY3Rpb25zOjpCVHJlZU1hcDsKCiNbZGVyaXZlKERlYnVnLCBDbG9uZSwgU2VyaWFsaXplLCBEZXNlcmlhbGl6ZSwgUGFydGlhbEVxLCBEZWZhdWx0KV0KcHViIHN0cnVjdCBDYXJkIHsKICAgIHB1YiBpZDogU3RyaW5nLAogICAgcHViIHRpdGxlOiBTdHJpbmcsCiAgICBwdWIgdGh1bWI6IFN0cmluZywKICAgIHB1YiBkdXJhdGlvbjogU3RyaW5nLAogICAgcHViIGJhZGdlczogVmVjPFN0cmluZz4sCn0KCiNbZGVyaXZlKERlYnVnLCBDbG9uZSwgU2VyaWFsaXplLCBEZXNlcmlhbGl6ZSwgUGFydGlhbEVxKV0KcHViIHN0cnVjdCBTb3VyY2UgewogICAgcHViIGxhYmVsOiBTdHJpbmcsCiAgICBwdWIgdXJsOiBTdHJpbmcsCiAgICBwdWIgcXVhbGl0eTogdTMyLAp9CgojW2Rlcml2ZShEZWJ1ZywgQ2xvbmUsIFNlcmlhbGl6ZSwgRGVzZXJpYWxpemUsIFBhcnRpYWxFcSwgRGVmYXVsdCldCnB1YiBzdHJ1Y3QgRGV0YWlsIHsKICAgIHB1YiBpZDogU3RyaW5nLAogICAgcHViIHRpdGxlOiBTdHJpbmcsCiAgICBwdWIgcG9zdGVyOiBTdHJpbmcsCiAgICBwdWIgZGVzY3JpcHRpb246IFN0cmluZywKICAgIHB1YiBzb3VyY2VzOiBWZWM8U291cmNlPiwKICAgIHB1YiB0YWdzOiBWZWM8U3RyaW5nPiwKICAgIHB1YiByZWxhdGVkOiBWZWM8Q2FyZD4sCn0KCiNbZGVyaXZlKERlYnVnLCBDbG9uZSwgU2VyaWFsaXplLCBEZXNlcmlhbGl6ZSwgUGFydGlhbEVxKV0KcHViIHN0cnVjdCBTZXR0aW5ncyB7CiAgICBwdWIgYnJpZGdlX3VybDogU3RyaW5nLAogICAgcHViIGF1dG9wbGF5OiBib29sLAogICAgcHViIHF1YWxpdHk6IHUzMiwKICAgIHB1YiBoaWRlX3dhdGNoZWQ6IGJvb2wsCiAgICBwdWIgZG93bmxvYWRfZGlyOiBTdHJpbmcsCiAgICBwdWIgZW5hYmxlZF9wbHVnaW5zOiBWZWM8U3RyaW5nPiwKICAgIHB1YiBjb25maXJtZWRfZG9tYWluczogVmVjPFN0cmluZz4sCiAgICAvLy8gVGhlbWUgc2VsZWN0aW9uOiAic3lzdGVtIiwgImxpZ2h0Iiwgb3IgImRhcmsiLgogICAgI1tzZXJkZShkZWZhdWx0KV0KICAgIHB1YiB0aGVtZV9tb2RlOiBTdHJpbmcsCiAgICAvLy8gUmVkdWNlIGJsdWUgbGlnaHQgd2l0aCBhIHdhcm0gb3ZlcmxheS4KICAgICNbc2VyZGUoZGVmYXVsdCldCiAgICBwdWIgZXllX2NvbWZvcnQ6IGJvb2wsCiAgICAvLy8gTG9hZCBjYXJkIHRodW1ibmFpbHMgdGhyb3VnaCB0aGUgYWxsb3dsaXN0ZWQgbmF0aXZlIGNoYW5uZWwuCiAgICAjW3NlcmRlKGRlZmF1bHQpXQogICAgcHViIHNob3dfaW1hZ2VzOiBib29sLAogICAgLy8vIFRyYW5zcG9ydCBzZWxlY3Rpb246ICJkaXJlY3QiLCAicmVsYXkiLCBvciAiYXV0byIgKGRpcmVjdCB0aGVuIHJlbGF5KS4KICAgICNbc2VyZGUoZGVmYXVsdCldCiAgICBwdWIgY29ubmVjdGlvbl9tb2RlOiBTdHJpbmcsCn0KCmltcGwgRGVmYXVsdCBmb3IgU2V0dGluZ3MgewogICAgZm4gZGVmYXVsdCgpIC0+IFNlbGYgewogICAgICAgIFNlbGYgewogICAgICAgICAgICBicmlkZ2VfdXJsOiBTdHJpbmc6Om5ldygpLAogICAgICAgICAgICBhdXRvcGxheTogZmFsc2UsCiAgICAgICAgICAgIHF1YWxpdHk6IDcyMCwKICAgICAgICAgICAgaGlkZV93YXRjaGVkOiB0cnVlLAogICAgICAgICAgICBkb3dubG9hZF9kaXI6IFN0cmluZzo6bmV3KCksCiAgICAgICAgICAgIGVuYWJsZWRfcGx1Z2luczogVmVjOjpuZXcoKSwKICAgICAgICAgICAgY29uZmlybWVkX2RvbWFpbnM6IFZlYzo6bmV3KCksCiAgICAgICAgICAgIHRoZW1lX21vZGU6ICJzeXN0ZW0iLmludG8oKSwKICAgICAgICAgICAgZXllX2NvbWZvcnQ6IGZhbHNlLAogICAgICAgICAgICBzaG93X2ltYWdlczogZmFsc2UsCiAgICAgICAgICAgIGNvbm5lY3Rpb25fbW9kZTogImRpcmVjdCIuaW50bygpLAogICAgICAgIH0KICAgIH0KfQoKI1tkZXJpdmUoRGVidWcsIENsb25lLCBTZXJpYWxpemUsIERlc2VyaWFsaXplLCBQYXJ0aWFsRXEpXQojW3NlcmRlKHJlbmFtZV9hbGwgPSAibG93ZXJjYXNlIildCnB1YiBlbnVtIFBsdWdpbktpbmQgewogICAgU2l0ZSwKICAgIEZlYXR1cmUsCn0KCiNbZGVyaXZlKERlYnVnLCBDbG9uZSwgU2VyaWFsaXplLCBEZXNlcmlhbGl6ZSwgUGFydGlhbEVxKV0KI1tzZXJkZShkZW55X3Vua25vd25fZmllbGRzKV0KcHViIHN0cnVjdCBTZWxlY3RvclJ1bGUgewogICAgcHViIHNlbGVjdG9yOiBTdHJpbmcsCiAgICAvLy8gRWl0aGVyICJ0ZXh0IiBvciAiYXR0cjo8bmFtZT4iIHdoZXJlIG5hbWUgaXMgYSBsb3dlcmNhc2UgSFRNTCBhdHRyaWJ1dGUuCiAgICAvLy8gS2VwdCBhcyBhIHN0cmluZyBzbyB0aGUgdmFsaWRhdG9yIGNhbiBlbmZvcmNlIHRoZSBncmFtbWFyIGV4cGxpY2l0bHkuCiAgICBwdWIgZXh0cmFjdDogU3RyaW5nLAogICAgcHViIG11bHRpcGxlOiBib29sLAp9CgojW2Rlcml2ZShEZWJ1ZywgQ2xvbmUsIFNlcmlhbGl6ZSwgRGVzZXJpYWxpemUsIFBhcnRpYWxFcSldCiNbc2VyZGUoZGVueV91bmtub3duX2ZpZWxkcyldCnB1YiBzdHJ1Y3QgU2l0ZVNwZWMgewogICAgcHViIGRvbWFpbnM6IFZlYzxTdHJpbmc+LAogICAgcHViIGVuZHBvaW50czogQlRyZWVNYXA8U3RyaW5nLCBTdHJpbmc+LAogICAgcHViIHNlbGVjdG9yczogQlRyZWVNYXA8U3RyaW5nLCBTZWxlY3RvclJ1bGU+LAogICAgLy8vIEhvc3RzIGFsbG93ZWQgdG8gc2VydmUgbWVkaWEgaW4gZGV0YWlsIHBhZ2VzLiBFbXB0eSBtZWFucyBubyBtZWRpYS4KICAgICNbc2VyZGUoZGVmYXVsdCldCiAgICBwdWIgbWVkaWFfaG9zdHM6IFZlYzxTdHJpbmc+LAp9CgojW2Rlcml2ZShEZWJ1ZywgQ2xvbmUsIFNlcmlhbGl6ZSwgRGVzZXJpYWxpemUsIFBhcnRpYWxFcSldCiNbc2VyZGUoZGVueV91bmtub3duX2ZpZWxkcyldCnB1YiBzdHJ1Y3QgRmVhdHVyZVNwZWMgewogICAgcHViIGV4dGVuc2lvbl9wb2ludDogU3RyaW5nLAogICAgcHViIGxhYmVsOiBTdHJpbmcsCiAgICAjW3NlcmRlKGRlZmF1bHQpXQogICAgcHViIGNvbmZpZzogQlRyZWVNYXA8U3RyaW5nLCBTdHJpbmc+LAp9CgojW2Rlcml2ZShEZWJ1ZywgQ2xvbmUsIFNlcmlhbGl6ZSwgRGVzZXJpYWxpemUsIFBhcnRpYWxFcSldCiNbc2VyZGUoZGVueV91bmtub3duX2ZpZWxkcyldCnB1YiBzdHJ1Y3QgUGx1Z2luTWFuaWZlc3QgewogICAgcHViIHNjaGVtYTogU3RyaW5nLAogICAgcHViIGlkOiBTdHJpbmcsCiAgICBwdWIgbmFtZTogU3RyaW5nLAogICAgcHViIHZlcnNpb246IFN0cmluZywKICAgIHB1YiBraW5kOiBQbHVnaW5LaW5kLAogICAgI1tzZXJkZShkZWZhdWx0KV0KICAgIHB1YiBkZXNjcmlwdGlvbjogU3RyaW5nLAogICAgI1tzZXJkZShkZWZhdWx0KV0KICAgIHB1YiBwZXJtaXNzaW9uczogVmVjPFN0cmluZz4sCiAgICBwdWIgc2l0ZTogT3B0aW9uPFNpdGVTcGVjPiwKICAgIHB1YiBmZWF0dXJlOiBPcHRpb248RmVhdHVyZVNwZWM+LAp9CgojW2Rlcml2ZShEZWJ1ZywgQ2xvbmUsIFNlcmlhbGl6ZSwgRGVzZXJpYWxpemUsIFBhcnRpYWxFcSldCnB1YiBzdHJ1Y3QgSW5zdGFsbGVkUGx1Z2luIHsKICAgIHB1YiBtYW5pZmVzdDogUGx1Z2luTWFuaWZlc3QsCiAgICBwdWIgY2hlY2tzdW06IFN0cmluZywKICAgIHB1YiBkb21haW5fY29uZmlybWVkOiBib29sLAogICAgcHViIGVuYWJsZWQ6IGJvb2wsCn0K
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct Card {
+    pub id: String,
+    pub title: String,
+    pub thumb: String,
+    pub duration: String,
+    pub badges: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Source {
+    pub label: String,
+    pub url: String,
+    pub quality: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct Detail {
+    pub id: String,
+    pub title: String,
+    pub poster: String,
+    pub description: String,
+    pub sources: Vec<Source>,
+    pub tags: Vec<String>,
+    pub related: Vec<Card>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Settings {
+    pub bridge_url: String,
+    pub autoplay: bool,
+    pub quality: u32,
+    pub hide_watched: bool,
+    pub download_dir: String,
+    pub enabled_plugins: Vec<String>,
+    pub confirmed_domains: Vec<String>,
+    /// Theme selection: "system", "light", or "dark".
+    #[serde(default)]
+    pub theme_mode: String,
+    /// Reduce blue light with a warm overlay.
+    #[serde(default)]
+    pub eye_comfort: bool,
+    /// Load card thumbnails through the allowlisted native channel.
+    #[serde(default)]
+    pub show_images: bool,
+    /// Transport selection: "direct", "relay", or "auto" (direct then relay).
+    #[serde(default)]
+    pub connection_mode: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            bridge_url: String::new(),
+            autoplay: false,
+            quality: 720,
+            hide_watched: true,
+            download_dir: String::new(),
+            enabled_plugins: Vec::new(),
+            confirmed_domains: Vec::new(),
+            theme_mode: "system".into(),
+            eye_comfort: false,
+            show_images: false,
+            connection_mode: "direct".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum PluginKind {
+    Site,
+    Feature,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SelectorRule {
+    pub selector: String,
+    /// Either "text" or "attr:<name>" where name is a lowercase HTML attribute.
+    /// Kept as a string so the validator can enforce the grammar explicitly.
+    pub extract: String,
+    pub multiple: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SiteSpec {
+    pub domains: Vec<String>,
+    pub endpoints: BTreeMap<String, String>,
+    pub selectors: BTreeMap<String, SelectorRule>,
+    /// Hosts allowed to serve media in detail pages. Empty means no media.
+    #[serde(default)]
+    pub media_hosts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FeatureSpec {
+    pub extension_point: String,
+    pub label: String,
+    #[serde(default)]
+    pub config: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PluginManifest {
+    pub schema: String,
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub kind: PluginKind,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    pub site: Option<SiteSpec>,
+    pub feature: Option<FeatureSpec>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct InstalledPlugin {
+    pub manifest: PluginManifest,
+    pub checksum: String,
+    pub domain_confirmed: bool,
+    pub enabled: bool,
+}

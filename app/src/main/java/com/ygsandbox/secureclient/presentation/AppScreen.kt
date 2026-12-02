@@ -1,1 +1,128 @@
-cGFja2FnZSBjb20ueWdzYW5kYm94LnNlY3VyZWNsaWVudC5wcmVzZW50YXRpb24KCmltcG9ydCBhbmRyb2lkeC5hY3Rpdml0eS5jb21wb3NlLkJhY2tIYW5kbGVyCmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLmZvdW5kYXRpb24ubGF5b3V0LkJveAppbXBvcnQgYW5kcm9pZHguY29tcG9zZS5mb3VuZGF0aW9uLmxheW91dC5wYWRkaW5nCmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLm1hdGVyaWFsLmljb25zLkljb25zCmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLm1hdGVyaWFsLmljb25zLmZpbGxlZC5IaXN0b3J5CmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLm1hdGVyaWFsLmljb25zLmZpbGxlZC5Ib21lCmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLm1hdGVyaWFsLmljb25zLmZpbGxlZC5TZWFyY2gKaW1wb3J0IGFuZHJvaWR4LmNvbXBvc2UubWF0ZXJpYWwuaWNvbnMuZmlsbGVkLlNldHRpbmdzCmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLm1hdGVyaWFsLmljb25zLmZpbGxlZC5TdGFyCmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLm1hdGVyaWFsMy5JY29uCmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLm1hdGVyaWFsMy5OYXZpZ2F0aW9uQmFyCmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLm1hdGVyaWFsMy5OYXZpZ2F0aW9uQmFySXRlbQppbXBvcnQgYW5kcm9pZHguY29tcG9zZS5tYXRlcmlhbDMuU2NhZmZvbGQKaW1wb3J0IGFuZHJvaWR4LmNvbXBvc2UubWF0ZXJpYWwzLlNuYWNrYmFySG9zdAppbXBvcnQgYW5kcm9pZHguY29tcG9zZS5tYXRlcmlhbDMuU25hY2tiYXJIb3N0U3RhdGUKaW1wb3J0IGFuZHJvaWR4LmNvbXBvc2UubWF0ZXJpYWwzLlRleHQKaW1wb3J0IGFuZHJvaWR4LmNvbXBvc2UucnVudGltZS5Db21wb3NhYmxlCmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLnJ1bnRpbWUuTGF1bmNoZWRFZmZlY3QKaW1wb3J0IGFuZHJvaWR4LmNvbXBvc2UucnVudGltZS5nZXRWYWx1ZQppbXBvcnQgYW5kcm9pZHguY29tcG9zZS5ydW50aW1lLm11dGFibGVTdGF0ZU9mCmltcG9ydCBhbmRyb2lkeC5jb21wb3NlLnJ1bnRpbWUucmVtZW1iZXIKaW1wb3J0IGFuZHJvaWR4LmNvbXBvc2UucnVudGltZS5zZXRWYWx1ZQppbXBvcnQgYW5kcm9pZHguY29tcG9zZS51aS5Nb2RpZmllcgppbXBvcnQgYW5kcm9pZHguY29tcG9zZS51aS5ncmFwaGljcy52ZWN0b3IuSW1hZ2VWZWN0b3IKaW1wb3J0IGtvdGxpbnguY29yb3V0aW5lcy5mbG93LmNvbGxlY3RMYXRlc3QKCnByaXZhdGUgZGF0YSBjbGFzcyBOYXZJdGVtKHZhbCB0YWI6IFRhYiwgdmFsIGxhYmVsOiBTdHJpbmcsIHZhbCBpY29uOiBJbWFnZVZlY3RvcikKCkBDb21wb3NhYmxlCmZ1biBBcHBTY3JlZW4oc3RhdGU6IEFwcFN0YXRlLCB2bTogQXBwVmlld01vZGVsLCBtb2RpZmllcjogTW9kaWZpZXIgPSBNb2RpZmllcikgewogICAgdmFsIHNuYWNrYmFyID0gcmVtZW1iZXIgeyBTbmFja2Jhckhvc3RTdGF0ZSgpIH0KICAgIHZhciBwbGF5ZXJUYXJnZXQgYnkgcmVtZW1iZXIgeyBtdXRhYmxlU3RhdGVPZjxQYWlyPFN0cmluZywgU3RyaW5nPj8+KG51bGwpIH0KICAgIHZhciBmYXZvcml0ZUlkcyBieSByZW1lbWJlciB7IG11dGFibGVTdGF0ZU9mPFNldDxTdHJpbmc+PihlbXB0eVNldCgpKSB9CiAgICB2YXIgd2F0Y2hlZElkcyBieSByZW1lbWJlciB7IG11dGFibGVTdGF0ZU9mPFNldDxTdHJpbmc+PihlbXB0eVNldCgpKSB9CgogICAgTGF1bmNoZWRFZmZlY3QoVW5pdCkgewogICAgICAgIHZtLmVmZmVjdHMuY29sbGVjdExhdGVzdCB7IGVmZmVjdCAtPgogICAgICAgICAgICB3aGVuIChlZmZlY3QpIHsKICAgICAgICAgICAgICAgIGlzIEVmZmVjdC5Ub2FzdCAtPiBzbmFja2Jhci5zaG93U25hY2tiYXIoZWZmZWN0LnRleHQpCiAgICAgICAgICAgICAgICBpcyBFZmZlY3QuT3BlblBsYXllciAtPiBwbGF5ZXJUYXJnZXQgPSBlZmZlY3QudXJsIHRvIGVmZmVjdC50aXRsZQogICAgICAgICAgICB9CiAgICAgICAgfQogICAgfQoKICAgIExhdW5jaGVkRWZmZWN0KHN0YXRlLm1lc3NhZ2UpIHsKICAgICAgICBzdGF0ZS5tZXNzYWdlPy5sZXQgewogICAgICAgICAgICBzbmFja2Jhci5zaG93U25hY2tiYXIoaXQpCiAgICAgICAgICAgIHZtLmNvbnN1bWVNZXNzYWdlKCkKICAgICAgICB9CiAgICB9CgogICAgLy8gUmVmcmVzaCB0aGUgaWQgc2V0cyB3aGVuZXZlciB0aGUgc2NyZWVuIHN0YXRlIGNoYW5nZXMgc28gY2FyZCBpY29ucyBzdGF5CiAgICAvLyBpbiBzeW5jIGFmdGVyIGZhdm9yaXRlcy93YXRjaGVkIHRvZ2dsZXMuCiAgICBMYXVuY2hlZEVmZmVjdChzdGF0ZS5mYXZvcml0ZXMsIHN0YXRlLmNhcmRzKSB7CiAgICAgICAgZmF2b3JpdGVJZHMgPSBzdGF0ZS5mYXZvcml0ZXMubWFwIHsgaXQuaWQgfS50b1NldCgpCiAgICAgICAgd2F0Y2hlZElkcyA9IHN0YXRlLndhdGNoZWRJZHMKICAgIH0KCiAgICAvLyBUaGUgc3lzdGVtIGJhY2sga2V5IHdvdWxkIG90aGVyd2lzZSBmaW5pc2ggdGhlIGFjdGl2aXR5IGFuZCBsZWF2ZSB0aGUKICAgIC8vIGFwcDsgc3RlcCBvdXQgb2YgdGhlIGN1cnJlbnQgb3ZlcmxheSBmaXJzdCwgbWF0Y2hpbmcgdGhlIG9uLXNjcmVlbiBCYWNrLgogICAgQmFja0hhbmRsZXIoZW5hYmxlZCA9IHBsYXllclRhcmdldCAhPSBudWxsKSB7IHBsYXllclRhcmdldCA9IG51bGwgfQogICAgQmFja0hhbmRsZXIoZW5hYmxlZCA9IHBsYXllclRhcmdldCA9PSBudWxsICYmIHN0YXRlLmRldGFpbCAhPSBudWxsKSB7CiAgICAgICAgdm0uY2xvc2VEZXRhaWwoKQogICAgfQoKICAgIGlmIChwbGF5ZXJUYXJnZXQgIT0gbnVsbCkgewogICAgICAgIFBsYXllclNjcmVlbigKICAgICAgICAgICAgdXJsID0gcGxheWVyVGFyZ2V0ISEuZmlyc3QsCiAgICAgICAgICAgIGF1dG9wbGF5ID0gc3RhdGUuc2V0dGluZ3MuYXV0b3BsYXksCiAgICAgICAgICAgIG9uQmFjayA9IHsgcGxheWVyVGFyZ2V0ID0gbnVsbCB9LAogICAgICAgICAgICBtb2RpZmllciA9IG1vZGlmaWVyLAogICAgICAgICkKICAgICAgICByZXR1cm4KICAgIH0KCiAgICBTY2FmZm9sZCgKICAgICAgICBtb2RpZmllciA9IG1vZGlmaWVyLAogICAgICAgIHNuYWNrYmFySG9zdCA9IHsgU25hY2tiYXJIb3N0KHNuYWNrYmFyKSB9LAogICAgICAgIGJvdHRvbUJhciA9IHsgQm90dG9tTmF2KHN0YXRlID0gc3RhdGUsIG9uVGFiID0gdm06Om9uVGFiKSB9LAogICAgKSB7IHBhZGRpbmcgLT4KICAgICAgICBCb3gobW9kaWZpZXIgPSBNb2RpZmllci5wYWRkaW5nKHBhZGRpbmcpKSB7CiAgICAgICAgICAgIHZhbCBkZXRhaWwgPSBzdGF0ZS5kZXRhaWwKICAgICAgICAgICAgaWYgKGRldGFpbCAhPSBudWxsKSB7CiAgICAgICAgICAgICAgICBEZXRhaWxTY3JlZW4oCiAgICAgICAgICAgICAgICAgICAgZGV0YWlsID0gZGV0YWlsLAogICAgICAgICAgICAgICAgICAgIGlzRmF2b3JpdGUgPSBkZXRhaWwuaWQgaW4gZmF2b3JpdGVJZHMsCiAgICAgICAgICAgICAgICAgICAgaXNXYXRjaGVkID0gZGV0YWlsLmlkIGluIHdhdGNoZWRJZHMsCiAgICAgICAgICAgICAgICAgICAgb25CYWNrID0gdm06OmNsb3NlRGV0YWlsLAogICAgICAgICAgICAgICAgICAgIG9uRmF2b3JpdGUgPSB7IHZtLm9uRmF2b3JpdGUoZGV0YWlsLmlkKSB9LAogICAgICAgICAgICAgICAgICAgIG9uV2F0Y2hlZCA9IHsgdm0ub25XYXRjaGVkKGRldGFpbC5pZCwgaXQpIH0sCiAgICAgICAgICAgICAgICAgICAgb25QbGF5ID0gdm06OnBsYXlTb3VyY2UsCiAgICAgICAgICAgICAgICApCiAgICAgICAgICAgIH0gZWxzZSB7CiAgICAgICAgICAgICAgICB3aGVuIChzdGF0ZS50YWIpIHsKICAgICAgICAgICAgICAgICAgICBUYWIuSG9tZSwgVGFiLlNlYXJjaCAtPiBMaXN0aW5nU2NyZWVuKHN0YXRlID0gc3RhdGUsIHZtID0gdm0pCiAgICAgICAgICAgICAgICAgICAgVGFiLkZhdm9yaXRlcyAtPiBGYXZvcml0ZVNjcmVlbihzdGF0ZSA9IHN0YXRlLCB2bSA9IHZtKQogICAgICAgICAgICAgICAgICAgIFRhYi5IaXN0b3J5IC0+IEhpc3RvcnlTY3JlZW4oc3RhdGUgPSBzdGF0ZSwgdm0gPSB2bSkKICAgICAgICAgICAgICAgICAgICBUYWIuUGx1Z2lucyAtPiBQbHVnaW5TY3JlZW4oc3RhdGUgPSBzdGF0ZSwgdm0gPSB2bSkKICAgICAgICAgICAgICAgICAgICBUYWIuU2V0dGluZ3MgLT4gU2V0dGluZ3NTY3JlZW4oc3RhdGUgPSBzdGF0ZSwgdm0gPSB2bSkKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgfQogICAgICAgIH0KICAgIH0KfQoKQENvbXBvc2FibGUKcHJpdmF0ZSBmdW4gQm90dG9tTmF2KHN0YXRlOiBBcHBTdGF0ZSwgb25UYWI6IChUYWIpIC0+IFVuaXQpIHsKICAgIHZhbCBpdGVtcyA9IGxpc3RPZigKICAgICAgICBOYXZJdGVtKFRhYi5Ib21lLCAiSG9tZSIsIEljb25zLkZpbGxlZC5Ib21lKSwKICAgICAgICBOYXZJdGVtKFRhYi5TZWFyY2gsICJTZWFyY2giLCBJY29ucy5GaWxsZWQuU2VhcmNoKSwKICAgICAgICBOYXZJdGVtKFRhYi5GYXZvcml0ZXMsICJTYXZlZCIsIEljb25zLkZpbGxlZC5TdGFyKSwKICAgICAgICBOYXZJdGVtKFRhYi5IaXN0b3J5LCAiSGlzdG9yeSIsIEljb25zLkZpbGxlZC5IaXN0b3J5KSwKICAgICAgICBOYXZJdGVtKFRhYi5QbHVnaW5zLCAiUGx1Z2lucyIsIEljb25zLkZpbGxlZC5TZXR0aW5ncyksCiAgICAgICAgTmF2SXRlbShUYWIuU2V0dGluZ3MsICJTZXR0aW5ncyIsIEljb25zLkZpbGxlZC5TZXR0aW5ncyksCiAgICApCiAgICBOYXZpZ2F0aW9uQmFyIHsKICAgICAgICBpdGVtcy5mb3JFYWNoIHsgaXRlbSAtPgogICAgICAgICAgICBOYXZpZ2F0aW9uQmFySXRlbSgKICAgICAgICAgICAgICAgIHNlbGVjdGVkID0gc3RhdGUudGFiID09IGl0ZW0udGFiLAogICAgICAgICAgICAgICAgb25DbGljayA9IHsgb25UYWIoaXRlbS50YWIpIH0sCiAgICAgICAgICAgICAgICBpY29uID0geyBJY29uKGl0ZW0uaWNvbiwgY29udGVudERlc2NyaXB0aW9uID0gaXRlbS5sYWJlbCkgfSwKICAgICAgICAgICAgICAgIGxhYmVsID0geyBUZXh0KGl0ZW0ubGFiZWwpIH0sCiAgICAgICAgICAgICkKICAgICAgICB9CiAgICB9Cn0K
+package com.ygsandbox.secureclient.presentation
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.flow.collectLatest
+
+private data class NavItem(val tab: Tab, val label: String, val icon: ImageVector)
+
+@Composable
+fun AppScreen(state: AppState, vm: AppViewModel, modifier: Modifier = Modifier) {
+    val snackbar = remember { SnackbarHostState() }
+    var playerTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var favoriteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var watchedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(Unit) {
+        vm.effects.collectLatest { effect ->
+            when (effect) {
+                is Effect.Toast -> snackbar.showSnackbar(effect.text)
+                is Effect.OpenPlayer -> playerTarget = effect.url to effect.title
+            }
+        }
+    }
+
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            snackbar.showSnackbar(it)
+            vm.consumeMessage()
+        }
+    }
+
+    // Refresh the id sets whenever the screen state changes so card icons stay
+    // in sync after favorites/watched toggles.
+    LaunchedEffect(state.favorites, state.cards) {
+        favoriteIds = state.favorites.map { it.id }.toSet()
+        watchedIds = state.watchedIds
+    }
+
+    // The system back key would otherwise finish the activity and leave the
+    // app; step out of the current overlay first, matching the on-screen Back.
+    BackHandler(enabled = playerTarget != null) { playerTarget = null }
+    BackHandler(enabled = playerTarget == null && state.detail != null) {
+        vm.closeDetail()
+    }
+
+    if (playerTarget != null) {
+        PlayerScreen(
+            url = playerTarget!!.first,
+            autoplay = state.settings.autoplay,
+            onBack = { playerTarget = null },
+            modifier = modifier,
+        )
+        return
+    }
+
+    Scaffold(
+        modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = { BottomNav(state = state, onTab = vm::onTab) },
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding)) {
+            val detail = state.detail
+            if (detail != null) {
+                DetailScreen(
+                    detail = detail,
+                    isFavorite = detail.id in favoriteIds,
+                    isWatched = detail.id in watchedIds,
+                    onBack = vm::closeDetail,
+                    onFavorite = { vm.onFavorite(detail.id) },
+                    onWatched = { vm.onWatched(detail.id, it) },
+                    onPlay = vm::playSource,
+                )
+            } else {
+                when (state.tab) {
+                    Tab.Home, Tab.Search -> ListingScreen(state = state, vm = vm)
+                    Tab.Favorites -> FavoriteScreen(state = state, vm = vm)
+                    Tab.History -> HistoryScreen(state = state, vm = vm)
+                    Tab.Plugins -> PluginScreen(state = state, vm = vm)
+                    Tab.Settings -> SettingsScreen(state = state, vm = vm)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomNav(state: AppState, onTab: (Tab) -> Unit) {
+    val items = listOf(
+        NavItem(Tab.Home, "Home", Icons.Filled.Home),
+        NavItem(Tab.Search, "Search", Icons.Filled.Search),
+        NavItem(Tab.Favorites, "Saved", Icons.Filled.Star),
+        NavItem(Tab.History, "History", Icons.Filled.History),
+        NavItem(Tab.Plugins, "Plugins", Icons.Filled.Settings),
+        NavItem(Tab.Settings, "Settings", Icons.Filled.Settings),
+    )
+    NavigationBar {
+        items.forEach { item ->
+            NavigationBarItem(
+                selected = state.tab == item.tab,
+                onClick = { onTab(item.tab) },
+                icon = { Icon(item.icon, contentDescription = item.label) },
+                label = { Text(item.label) },
+            )
+        }
+    }
+}
