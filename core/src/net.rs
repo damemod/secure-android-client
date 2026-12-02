@@ -202,6 +202,50 @@ pub fn fetch_text(url: &str, allowed: &[String]) -> Result<String> {
     String::from_utf8(body).map_err(|e| CoreError::Parse(format!("utf8: {e}")))
 }
 
+/// Public form of the target gate, used by JNI entry points that need to
+/// validate a URL against the confirmed allowlist before a media operation.
+pub fn assert_allowlisted(url: &str, allowed: &[String]) -> Result<String> {
+    assert_allowed(url, allowed)
+}
+
+/// Read the total media length without downloading the body. A one-byte Range
+/// request is used because some origins reject HEAD; the total comes from
+/// Content-Range (`bytes 0-0/TOTAL`) or, failing that, Content-Length.
+pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
+    let response = agent()
+        .get(url)
+        .set("User-Agent", AGENT)
+        .set("Accept", "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8")
+        .set("Sec-Fetch-Dest", "video")
+        .set("Sec-Fetch-Mode", "no-cors")
+        .set("Sec-Fetch-Site", "cross-site")
+        .set("Range", "bytes=0-0")
+        .call()
+        .map_err(|e| CoreError::Network(format!("meta GET failed: {e}")))?;
+    let content_type = response
+        .header("Content-Type")
+        .unwrap_or("video/mp4")
+        .split(';')
+        .next()
+        .unwrap_or("video/mp4")
+        .trim()
+        .to_ascii_lowercase();
+    let length = response
+        .header("Content-Range")
+        .and_then(|cr| cr.rsplit('/').next())
+        .and_then(|total| total.parse::<u64>().ok())
+        .or_else(|| {
+            response
+                .header("Content-Length")
+                .and_then(|v| v.parse::<u64>().ok())
+        })
+        .unwrap_or(0);
+    // Drain the one-byte body so the socket can be reused by the shared agent.
+    let mut sink = Vec::new();
+    let _ = response.into_reader().take(2).read_to_end(&mut sink);
+    Ok((length, content_type))
+}
+
 /// Fetch one byte range of an allowlisted https resource. Returns
 /// (http_status, bytes); a 200 means the origin ignored the Range header and
 /// the caller must restart the file from zero.

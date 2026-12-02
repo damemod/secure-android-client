@@ -61,6 +61,9 @@ object NativeBridge {
     external fun storageOp(op: String, root: String, payload: String): String
     external fun fetchThumbnail(root: String, url: String, allowed: String): String
     external fun clearThumbnails(root: String): String
+    external fun streamRange(url: String, allowed: String, start: Long, end: Long): String
+    external fun mediaMeta(url: String, allowed: String): String
+    external fun mediaPath(root: String, title: String): String
 
     fun fetchDocumentDecoded(url: String, allowed: List<String>, mode: String = "direct", relay: String = ""): String =
         unwrap(fetchDocument(url, json.encodeToString(allowed), mode, relay))
@@ -85,6 +88,30 @@ object NativeBridge {
         unwrap(fetchThumbnail(root, url, json.encodeToString(allowed)))
 
     fun clearThumbnailsDecoded(root: String) = unwrapUnit(clearThumbnails(root))
+
+    @Serializable
+    data class RangeReply(
+        val status: Int = 0,
+        val body: String = "",
+        val contentType: String = "video/mp4",
+        val contentLength: Long = 0,
+    )
+
+    @Serializable
+    data class MediaMeta(
+        val length: Long = 0,
+        val contentType: String = "video/mp4",
+    )
+
+    fun streamRangeDecoded(url: String, allowed: List<String>, start: Long, end: Long): RangeReply =
+        unwrap(streamRange(url, json.encodeToString(allowed), start, end))
+
+    fun mediaMetaDecoded(url: String, allowed: List<String>): MediaMeta =
+        unwrap(mediaMeta(url, json.encodeToString(allowed)))
+
+    /** Absolute app-private path for a previously downloaded media title. */
+    fun mediaPathDecoded(root: String, title: String): String =
+        unwrap(mediaPath(root, title))
 
     fun storageLoadSettings(root: String) =
         unwrap<com.ygsandbox.secureclient.domain.model.Settings>(storageOp("loadSettings", root, "{}"))

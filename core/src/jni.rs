@@ -118,6 +118,74 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeD
     reply(&mut env, encode(&result))
 }
 
+/// Probe a media URL for its total length and content type without reading
+/// the body. A Range 0-0 request is used because some origins reject HEAD.
+/// The same allowlist/public-IP/no-redirect rules apply as to any fetch.
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_mediaMeta(
+    mut env: JNIEnv,
+    _class: JClass,
+    url: JString,
+    allowed: JString,
+) -> jstring {
+    #[derive(serde::Serialize)]
+    struct Meta {
+        length: u64,
+        content_type: String,
+    }
+    let result = (|| -> crate::Result<Meta> {
+        let url = arg(&mut env, url)?;
+        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+        crate::net::assert_allowlisted(&url, &allowed)?;
+        let (length, content_type) = crate::net::media_meta(&url, &allowed)?;
+        Ok(Meta { length, content_type })
+    })();
+    reply(&mut env, encode(&result))
+}
+
+/// Fetch one byte range of an allowlisted media URL for the local streaming
+/// proxy. ExoPlayer connects only to 127.0.0.1; the core performs the remote
+/// fetch under the same host allowlist, public-IP pinning and no-redirect rules
+/// as every other request. The response is returned as base64 plus the status
+/// so the Kotlin proxy can replay 206/200/416 semantics to the player.
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_streamRange(
+    mut env: JNIEnv,
+    _class: JClass,
+    url: JString,
+    allowed: JString,
+    start: jni::sys::jlong,
+    end: jni::sys::jlong,
+) -> jstring {
+    #[derive(serde::Serialize)]
+    struct RangeReply {
+        status: u16,
+        body: String,
+        content_type: String,
+        content_length: u64,
+    }
+    fn b64(bytes: &[u8]) -> String {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    }
+    let result = (|| -> crate::Result<RangeReply> {
+        let url = arg(&mut env, url)?;
+        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+        if start < 0 || end < start {
+            return Err(crate::CoreError::Network("invalid range".into()));
+        }
+        let (status, bytes) =
+            crate::net::fetch_range(&url, &allowed, start as u64, end as u64)?;
+        Ok(RangeReply {
+            status,
+            body: b64(&bytes),
+            content_type: "video/mp4".into(),
+            content_length: bytes.len() as u64,
+        })
+    })();
+    reply(&mut env, encode(&result))
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchThumbnail(
     mut env: JNIEnv,
@@ -131,6 +199,24 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchTh
         let url = arg(&mut env, url)?;
         let allowed: Vec<String> = json_arg(&mut env, allowed)?;
         crate::image::fetch_thumbnail(std::path::Path::new(&root), &url, &allowed)
+    })();
+    reply(&mut env, encode(&result))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_mediaPath(
+    mut env: JNIEnv,
+    _class: JClass,
+    root: JString,
+    title: JString,
+) -> jstring {
+    let result = (|| -> crate::Result<String> {
+        let root = arg(&mut env, root)?;
+        let title = arg(&mut env, title)?;
+        let path = crate::download::media_path(std::path::Path::new(&root), &title)?;
+        path.to_str()
+            .map(|s| s.to_string())
+            .ok_or_else(|| crate::CoreError::Storage("path not utf8".into()))
     })();
     reply(&mut env, encode(&result))
 }

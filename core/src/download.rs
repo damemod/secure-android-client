@@ -29,14 +29,20 @@ pub fn safe_folder(raw: &str) -> String {
     out
 }
 
+/// Path used for a downloaded media item. Kept here so the downloader, the
+/// verifier and the UI-facing path query all agree on one naming rule.
+pub fn media_path(root: &Path, title: &str) -> Result<std::path::PathBuf> {
+    let name = format!("{}.mp4", safe_folder(&clean_text(title, 60)));
+    confined_path(root, &name)
+}
+
 /// Download one https resource into `root/<safe name>`. Existing bytes are
 /// reused: a Range request is sent for the remainder. Returns total size.
 pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) -> Result<u64> {
     if !net::is_allowed_url(url, allowed) {
         return Err(CoreError::HostNotAllowed(url.to_string()));
     }
-    let name = format!("{}.mp4", safe_folder(&clean_text(title, 60)));
-    let path = confined_path(root, &name)?;
+    let path = media_path(root, title)?;
     let mut existing = 0u64;
     if path.exists() {
         existing = fs_metadata_len(&path)?;
@@ -85,8 +91,7 @@ fn fs_metadata_len(path: &Path) -> Result<u64> {
 /// Verify a completed file is readable from the beginning; used by the UI
 /// before handing the path to the media player.
 pub fn verify_file(root: &Path, title: &str) -> Result<u64> {
-    let name = format!("{}.mp4", safe_folder(&clean_text(title, 60)));
-    let path = confined_path(root, &name)?;
+    let path = media_path(root, title)?;
     let mut file = File::open(&path)?;
     let mut buf = [0u8; 16];
     let n = file.read(&mut buf)?;
