@@ -422,7 +422,9 @@ mod tests {
         assert!(!is_public_ip("::ffff:127.0.0.1".parse().unwrap()));
         // IPv4-compatible IPv6 loopback (::7f00:1) embeds 127.0.0.1 too.
         assert!(!is_public_ip("::7f00:1".parse().unwrap()));
-        assert!(!is_public_ip("::a00:1".parse().unwrap())); // ::10.0.0.1
+        // ::10.0.0.1 in IPv4-compatible form must be rejected too.
+        assert!(!is_public_ip("::a00:1".parse().unwrap()));
+
         // A genuinely public IPv6 address stays allowed.
         assert!(is_public_ip("2606:4700:4700::1111".parse().unwrap()));
     }

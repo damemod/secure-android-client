@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.io.IOException
 
@@ -98,6 +99,10 @@ class SecureMediaDataSource(
     }
 
     override fun getUri(): Uri? = sourceUri
+
+    // This data source performs no transfer of its own; the native core owns
+    // the only network I/O, so there is no listener to register.
+    override fun addTransferListener(transferListener: TransferListener) = Unit
 
     override fun close() {
         pending = ByteArray(0)
