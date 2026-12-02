@@ -141,11 +141,10 @@ pub fn save_cards(root: &Path, name: &str, cards: &[Card]) -> Result<()> {
 }
 
 fn read_downloads(root: &Path) -> Result<Vec<DownloadRecord>> {
-    Ok(read_json::<Vec<DownloadRecord>>(&confined_path(
-        root,
-        "downloads.json",
-    )?)?
-    .unwrap_or_default())
+    Ok(
+        read_json::<Vec<DownloadRecord>>(&confined_path(root, "downloads.json")?)?
+            .unwrap_or_default(),
+    )
 }
 
 pub fn save_downloads(root: &Path, records: &[DownloadRecord]) -> Result<()> {
