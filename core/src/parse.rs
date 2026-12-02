@@ -127,6 +127,11 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
     }
 
     let mut sources = Vec::new();
+    let media_hosts: Vec<String> = m
+        .site
+        .as_ref()
+        .map(|s| s.media_hosts.clone())
+        .unwrap_or_default();
     if let Ok(r) = rule(m, "playerSource") {
         let sel = compile(&r.selector)?;
         for node in doc.select(&sel) {
@@ -135,7 +140,10 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
                 .attr("src")
                 .map(|s| clean_text(s, 2048))
                 .unwrap_or_default();
-            if !url.starts_with("https://") {
+            // A source is accepted only when its host was declared by the
+            // plugin and confirmed by the user. An https prefix alone would
+            // let an origin inject an arbitrary player URL.
+            if crate::sanitize::allowlisted_host(&url, &media_hosts).is_err() {
                 continue;
             }
             let label = node
@@ -221,9 +229,10 @@ mod tests {
     fn manifest() -> PluginManifest {
         let raw = r#"{
           "schema":"1","id":"com.example.site.v1","name":"Example","version":"1.0.0",
-          "kind":"site","permissions":["network:example.invalid"],
+          "kind":"site","permissions":["network:example.invalid","media:media.example.invalid"],
           "site":{
             "domains":["example.invalid"],
+            "media_hosts":["media.example.invalid"],
             "endpoints":{"home":"https://{domain}/"},
             "selectors":{
               "card":{ "selector":".video-item","extract":"text","multiple":true },
@@ -269,12 +278,14 @@ mod tests {
           <h1>Title</h1>
           <video><source src="https://media.example.invalid/720.mp4" size="720">
           <source src="https://media.example.invalid/1080.mp4" size="1080">
-          <source src="http://media.example.invalid/480.mp4" size="480"></video>
+          <source src="http://media.example.invalid/480.mp4" size="480">
+          <source src="https://tracker.invalid/2160.mp4" size="2160"></video>
         "#;
         let d = parse_detail(html, &manifest()).unwrap();
         assert_eq!(d.sources.len(), 2);
         assert_eq!(d.sources[0].quality, 1080);
         assert_eq!(d.sources[1].quality, 720);
+        assert!(!d.sources.iter().any(|s| s.url.contains("tracker.invalid")));
     }
 
     #[test]
