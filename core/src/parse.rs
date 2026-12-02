@@ -1,0 +1,286 @@
+//! Zero-injection parsing. All text is extracted as plain strings through
+//! clean_text; no HTML, attribute value, or script reaches the UI unescaped.
+//! Selectors are supplied by a validated declarative plugin spec.
+
+use crate::error::{CoreError, Result};
+use crate::model::{Card, Detail, PluginManifest, SelectorRule, Source};
+use crate::sanitize::clean_text;
+use scraper::{ElementRef, Html, Selector};
+
+fn compile(sel: &str) -> Result<Selector> {
+    Selector::parse(sel).map_err(|e| CoreError::Parse(format!("selector {sel}: {e:?}")))
+}
+
+fn apply_rule(element: &ElementRef, rule: &SelectorRule) -> Result<Vec<String>> {
+    let sel = compile(&rule.selector)?;
+    let mut out = Vec::new();
+    for node in element.select(&sel) {
+        let value = if rule.extract == "text" {
+            clean_text(&node.text().collect::<String>(), 300)
+        } else if let Some(attr) = rule.extract.strip_prefix("attr:") {
+            clean_text(node.value().attr(attr).unwrap_or(""), 1024)
+        } else {
+            return Err(CoreError::Parse(format!(
+                "unknown extract mode: {}",
+                rule.extract
+            )));
+        };
+        if !value.is_empty() {
+            out.push(value);
+        }
+        if !rule.multiple {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+fn rule<'a>(m: &'a PluginManifest, key: &str) -> Result<&'a SelectorRule> {
+    m.site
+        .as_ref()
+        .and_then(|s| s.selectors.get(key))
+        .ok_or_else(|| CoreError::Parse(format!("missing selector: {key}")))
+}
+
+fn card_from(element: &ElementRef, m: &PluginManifest) -> Result<Card> {
+    let title = apply_rule(element, rule(m, "cardTitle")?)?
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    if title.is_empty() {
+        return Err(CoreError::Parse("card has no title".into()));
+    }
+    let link = apply_rule(element, rule(m, "cardLink")?)?
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let thumb = rule(m, "cardThumb")
+        .ok()
+        .and_then(|r| apply_rule(element, r).ok())
+        .and_then(|v| v.into_iter().next())
+        .unwrap_or_default();
+    let duration = rule(m, "cardDuration")
+        .ok()
+        .and_then(|r| apply_rule(element, r).ok())
+        .and_then(|v| v.into_iter().next())
+        .unwrap_or_default();
+    let id = extract_video_id(&link).unwrap_or_else(|| clean_text(&title, 64));
+    let mut badges = Vec::new();
+    if let Ok(r) = rule(m, "cardBadge") {
+        if let Ok(values) = apply_rule(element, r) {
+            badges = values.into_iter().take(4).collect();
+        }
+    }
+    Ok(Card {
+        id,
+        title,
+        thumb,
+        duration,
+        badges,
+    })
+}
+
+/// Return the watch id from an html-escaped or raw watch link. Only the exact
+/// `watch?v=` query form is recognized; anything else is treated as untrusted.
+pub fn extract_video_id(link: &str) -> Option<String> {
+    let marker = "watch?v=";
+    let i = link.find(marker)?;
+    let raw = &link[i + marker.len()..];
+    let id: String = raw
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if id.is_empty() {
+        None
+    } else {
+        Some(clean_text(&id, 64))
+    }
+}
+
+pub fn parse_listing(html: &str, m: &PluginManifest) -> Result<Vec<Card>> {
+    let doc = Html::parse_document(html);
+    let card_sel = compile(&rule(m, "card")?.selector)?;
+    let mut cards = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for element in doc.select(&card_sel) {
+        match card_from(&element, m) {
+            Ok(card) => {
+                if seen.insert(card.id.clone()) {
+                    cards.push(card);
+                }
+            }
+            Err(CoreError::Parse(reason)) if reason == "card has no title" => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(cards)
+}
+
+pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
+    let doc = Html::parse_document(html);
+    let title = apply_rule(&doc.root_element(), rule(m, "detailTitle")?)?
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    if title.is_empty() {
+        return Err(CoreError::Parse("detail has no title".into()));
+    }
+
+    let mut sources = Vec::new();
+    if let Ok(r) = rule(m, "playerSource") {
+        let sel = compile(&r.selector)?;
+        for node in doc.select(&sel) {
+            let url = node
+                .value()
+                .attr("src")
+                .map(|s| clean_text(s, 2048))
+                .unwrap_or_default();
+            if !url.starts_with("https://") {
+                continue;
+            }
+            let label = node
+                .value()
+                .attr("size")
+                .map(|s| clean_text(s, 16))
+                .unwrap_or_default();
+            let quality: u32 = label.parse().unwrap_or(0);
+            if !sources.iter().any(|s: &Source| s.url == url) {
+                sources.push(Source {
+                    label,
+                    url,
+                    quality,
+                });
+            }
+        }
+    }
+    sources.sort_by(|a, b| b.quality.cmp(&a.quality));
+
+    let poster = rule(m, "detailPoster")
+        .ok()
+        .and_then(|r| apply_rule(&doc.root_element(), r).ok())
+        .and_then(|v| v.into_iter().next())
+        .unwrap_or_default();
+    let description = rule(m, "detailDescription")
+        .ok()
+        .and_then(|r| apply_rule(&doc.root_element(), r).ok())
+        .and_then(|v| v.into_iter().next())
+        .unwrap_or_default();
+    let mut tags = Vec::new();
+    if let Ok(r) = rule(m, "detailTag") {
+        if let Ok(values) = apply_rule(&doc.root_element(), r) {
+            tags = values.into_iter().take(12).collect();
+        }
+    }
+    let mut related = Vec::new();
+    if let Ok(r) = rule(m, "relatedCard") {
+        if let Ok(values) = apply_rule(&doc.root_element(), r) {
+            for v in values.into_iter().take(12) {
+                let related_title = clean_text(&v, 200);
+                if related_title.is_empty() {
+                    continue;
+                }
+                if !related.iter().any(|c: &Card| c.title == related_title) {
+                    related.push(Card {
+                        id: clean_text(&related_title, 64),
+                        title: related_title,
+                        thumb: String::new(),
+                        duration: String::new(),
+                        badges: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
+
+    let id = sources
+        .first()
+        .and_then(|s| {
+            s.url
+                .split('/')
+                .next_back()
+                .map(|p| clean_text(p.split('?').next().unwrap_or(""), 64))
+        })
+        .unwrap_or_else(|| clean_text(&title, 64));
+
+    Ok(Detail {
+        id,
+        title,
+        poster,
+        description,
+        sources,
+        tags,
+        related,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin::import_manifest;
+
+    fn manifest() -> PluginManifest {
+        let raw = r#"{
+          "schema":"1","id":"com.example.site.v1","name":"Example","version":"1.0.0",
+          "kind":"site","permissions":["network:example.invalid"],
+          "site":{
+            "domains":["example.invalid"],
+            "endpoints":{"home":"https://{domain}/"},
+            "selectors":{
+              "card":{ "selector":".video-item","extract":"text","multiple":true },
+              "cardTitle":{ "selector":".name","extract":"text","multiple":false },
+              "cardLink":{ "selector":"a","extract":"attr:href","multiple":false },
+              "detailTitle":{ "selector":"h1","extract":"text","multiple":false },
+              "playerSource":{ "selector":"source","extract":"attr:src","multiple":true }
+            }
+          }
+        }"#;
+        import_manifest(raw.as_bytes()).unwrap().manifest
+    }
+
+    #[test]
+    fn inline_script_is_never_emitted_as_text() {
+        let html = r#"
+          <div class="video-item"><a href="watch?v=ok123"><span class="name">Alpha</span></a>
+          <script>alert('tracker')</script></div>
+          <div class="video-item"><a href="watch?v=ok456"><span class="name">Beta</span></a></div>
+        "#;
+        let cards = parse_listing(html, &manifest()).unwrap();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].title, "Alpha");
+        assert_eq!(cards[1].title, "Beta");
+        assert!(!cards.iter().any(|c| c.title.contains("alert")));
+    }
+
+    #[test]
+    fn duplicate_cards_collapse_and_empty_titles_are_skipped() {
+        let html = r#"
+          <div class="video-item"><a href="watch?v=one"><span class="name">A</span></a></div>
+          <div class="video-item"><a href="watch?v=one"><span class="name">A</span></a></div>
+          <div class="video-item"><a href="watch?v=two"><span></span></a></div>
+        "#;
+        let cards = parse_listing(html, &manifest()).unwrap();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].id, "one");
+    }
+
+    #[test]
+    fn detail_sources_are_https_only_and_sorted_by_quality() {
+        let html = r#"
+          <h1>Title</h1>
+          <video><source src="https://media.example.invalid/720.mp4" size="720">
+          <source src="https://media.example.invalid/1080.mp4" size="1080">
+          <source src="http://media.example.invalid/480.mp4" size="480"></video>
+        "#;
+        let d = parse_detail(html, &manifest()).unwrap();
+        assert_eq!(d.sources.len(), 2);
+        assert_eq!(d.sources[0].quality, 1080);
+        assert_eq!(d.sources[1].quality, 720);
+    }
+
+    #[test]
+    fn id_extraction_accepts_only_watch_query() {
+        assert_eq!(extract_video_id("watch?v=abc_12"), Some("abc_12".into()));
+        assert_eq!(extract_video_id("?v=abc"), None);
+        assert_eq!(extract_video_id("https://x/watch?v=abc&x=1"), Some("abc".into()));
+    }
+}
