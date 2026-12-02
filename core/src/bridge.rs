@@ -109,7 +109,11 @@ mod tests {
         assert!(built.contains("https%3A%2F%2Fexample.invalid%2Fwatch"));
         assert!(built.contains("%3Fv%3Da%26x%3D1"));
         // An existing query is preserved with a second parameter.
-        let with_query = build_relay_url("https://relay.example.invalid/fetch?k=1", "https://x.invalid/").unwrap();
+        let with_query = build_relay_url(
+            "https://relay.example.invalid/fetch?k=1",
+            "https://x.invalid/",
+        )
+        .unwrap();
         assert!(with_query.contains("?k=1&url="));
     }
 }

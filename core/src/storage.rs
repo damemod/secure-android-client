@@ -117,7 +117,11 @@ pub fn save_cards(root: &Path, name: &str, cards: &[Card]) -> Result<()> {
         _ => return Err(CoreError::Storage("unknown card store".into())),
     };
     // Bound the cache so a long-lived install cannot grow without limit.
-    let capped = if cards.len() > 200 { &cards[cards.len() - 200..] } else { cards };
+    let capped = if cards.len() > 200 {
+        &cards[cards.len() - 200..]
+    } else {
+        cards
+    };
     write_json(&confined_path(root, file)?, &capped)
 }
 
@@ -139,7 +143,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("sc-cards-{}", std::process::id()));
         let _ = fs::create_dir_all(&root);
         let cards: Vec<Card> = (0..250)
-            .map(|i| Card { id: format!("id{i}"), title: format!("title {i}"), ..Default::default() })
+            .map(|i| Card {
+                id: format!("id{i}"),
+                title: format!("title {i}"),
+                ..Default::default()
+            })
             .collect();
         save_cards(&root, "history", &cards).unwrap();
         let loaded = load_cards(&root, "history").unwrap();

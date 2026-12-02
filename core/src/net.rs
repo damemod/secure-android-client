@@ -333,13 +333,7 @@ mod tests {
             .is_err());
         }
         // Relay mode without a configured relay fails closed.
-        assert!(fetch_text_mode(
-            "https://example.invalid/page",
-            &allow(),
-            "relay",
-            "",
-        )
-        .is_err());
+        assert!(fetch_text_mode("https://example.invalid/page", &allow(), "relay", "",).is_err());
     }
 
     #[test]
