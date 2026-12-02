@@ -24,11 +24,14 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
     if host.is_empty() {
         return Err(CoreError::PluginInvalid("bridge has no host".into()));
     }
-    let is_loopback = matches!(host.parse::<IpAddr>(), Ok(IpAddr::V4(v)) if v.is_loopback());
+    let bare_host = host.trim_start_matches('[').trim_end_matches(']');
+    let is_loopback = bare_host
+        .parse::<IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback());
     match url.scheme() {
         "http" if is_loopback => {}
         "https" => {
-            if host.parse::<IpAddr>().is_ok() {
+            if bare_host.parse::<IpAddr>().is_ok() {
                 return Err(CoreError::PluginInvalid(
                     "bridge https host is an IP".into(),
                 ));
@@ -36,9 +39,15 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
             if !valid_host(&host) {
                 return Err(CoreError::PluginInvalid("invalid bridge host".into()));
             }
-            let lower = raw.to_ascii_lowercase();
-            for known in ["allorigins", "corsproxy", "cors.eu.org", "cors-anywhere"] {
-                if lower.contains(known) {
+            // Exact host or subdomain only: substring matching lets a relay
+            // domain survive as a label of an unrelated host.
+            for known in [
+                "allorigins.win",
+                "corsproxy.io",
+                "cors.eu.org",
+                "cors-anywhere.dev",
+            ] {
+                if host == known || host.ends_with(&format!(".{known}")) {
                     return Err(CoreError::PluginInvalid(
                         "public relay is not a bridge".into(),
                     ));
@@ -61,6 +70,8 @@ mod tests {
     #[test]
     fn local_bridge_is_accepted() {
         assert!(validate_bridge_url("http://127.0.0.1:8787/relay?u=").is_ok());
+        assert!(validate_bridge_url("http://[::1]:8787/relay?u=").is_ok());
+        assert!(validate_bridge_url("http://[fe80::1]:8787/").is_err());
     }
 
     #[test]
@@ -68,6 +79,8 @@ mod tests {
         assert!(validate_bridge_url("https://api.allorigins.win/raw?url=").is_err());
         assert!(validate_bridge_url("https://corsproxy.io/?url=").is_err());
         assert!(validate_bridge_url("https://cors.eu.org/").is_err());
+        assert!(validate_bridge_url("https://api.allorigins.win.evil.invalid/").is_ok());
+        assert!(validate_bridge_url("https://sub.api.allorigins.win/").is_err());
     }
 
     #[test]

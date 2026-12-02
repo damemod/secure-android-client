@@ -27,7 +27,6 @@ fn assert_allowed(url: &str, allowed: &[String]) -> Result<String> {
     if parsed.fragment().is_some() {
         return Err(CoreError::Network("fragment in fetch url".into()));
     }
-    let _ = parsed;
     Ok(host)
 }
 

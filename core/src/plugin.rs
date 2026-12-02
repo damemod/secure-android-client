@@ -98,9 +98,6 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
     if !version_re().is_match(&m.version) {
         return Err(CoreError::PluginInvalid("invalid version".into()));
     }
-    // Description is sanitized; no markup survives into the UI.
-    let _ = clean_text(&m.description, 300);
-
     let mut declared_network: Vec<&str> = Vec::new();
     let mut declared_media: Vec<&str> = Vec::new();
     for p in &m.permissions {
@@ -251,7 +248,9 @@ pub fn checksum(raw: &[u8]) -> String {
 
 /// Parse and validate in one step. Returns the manifest plus checksum.
 pub fn import_manifest(raw: &[u8]) -> Result<InstalledPlugin> {
-    let manifest: PluginManifest = serde_json::from_slice(raw)?;
+    let mut manifest: PluginManifest = serde_json::from_slice(raw)?;
+    // Sanitize before the manifest reaches any UI or the JNI boundary.
+    manifest.description = clean_text(&manifest.description, 300);
     validate_manifest(&manifest)?;
     Ok(InstalledPlugin {
         manifest,
@@ -329,6 +328,27 @@ mod tests {
         }"#;
         let plugin = import_manifest(raw.as_bytes()).unwrap();
         assert_eq!(plugin.manifest.kind, PluginKind::Feature);
+    }
+
+    #[test]
+    fn description_is_sanitized_before_import() {
+        // clean_text folds whitespace and strips control chars; verify the
+        // sanitized value is written back instead of discarded.
+        let raw = site_json("example.invalid").replace(
+            "\"name\":\"Example\"",
+            "\"name\":\"Example\",\"description\":\"line1\\n\\u0001line2   tail\"",
+        );
+        let plugin = import_manifest(raw.as_bytes()).unwrap();
+        assert_eq!(plugin.manifest.description, "line1 line2 tail");
+    }
+
+    #[test]
+    fn unknown_fields_are_rejected() {
+        let raw = site_json("example.invalid").replace(
+            "\"schema\":\"1\"",
+            "\"schema\":\"1\",\"surprise\":true",
+        );
+        assert!(import_manifest(raw.as_bytes()).is_err());
     }
 
     #[test]

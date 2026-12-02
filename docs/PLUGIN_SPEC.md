@@ -83,7 +83,7 @@ real endpoint. Replace it with a provider you control before importing.
 
 ## Validation and import
 
-1. JSON parses with no unknown top-level object types.
+1. JSON parses; unknown fields at any object level are rejected.
 2. Every field passes the type and length limits above.
 3. Selector subset validator passes for every rule.
 4. A SHA-256 checksum is computed over the canonical manifest bytes and stored
@@ -96,9 +96,9 @@ real endpoint. Replace it with a provider you control before importing.
 
 ## Runtime guarantees
 
-- Network layer resolves the destination host and checks it against the
-  confirmed allowlist before connecting; redirects to non-allowlisted hosts
-  are rejected.
+- Network layer validates the URL host against the confirmed allowlist
+  before connecting; redirects to non-allowlisted hosts are rejected.
+  IP literals are rejected so a confirmed domain cannot become an SSRF target.
 - Extracted strings are sanitized to plain text before reaching the UI. No
   plugin field is ever rendered as HTML or passed to a script engine.
 - Domain confirmation, enabled state, checksum, and plugin metadata are stored

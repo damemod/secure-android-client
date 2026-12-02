@@ -61,6 +61,7 @@ pub enum PluginKind {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct SelectorRule {
     pub selector: String,
     /// Either "text" or "attr:<name>" where name is a lowercase HTML attribute.
@@ -70,6 +71,7 @@ pub struct SelectorRule {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct SiteSpec {
     pub domains: Vec<String>,
     pub endpoints: BTreeMap<String, String>,
@@ -80,6 +82,7 @@ pub struct SiteSpec {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct FeatureSpec {
     pub extension_point: String,
     pub label: String,
@@ -88,6 +91,7 @@ pub struct FeatureSpec {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct PluginManifest {
     pub schema: String,
     pub id: String,

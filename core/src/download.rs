@@ -19,7 +19,10 @@ pub fn safe_folder(raw: &str) -> String {
         .filter(|c| !c.is_control() && !"/\\:*?\"<>|".contains(*c))
         .map(|c| if c == ' ' { '_' } else { c })
         .collect();
-    out.truncate(60);
+    // truncate() counts bytes and panics mid-character on multibyte titles.
+    if out.chars().count() > 60 {
+        out = out.chars().take(60).collect();
+    }
     if out.is_empty() {
         out.push_str("untitled");
     }
@@ -46,14 +49,15 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
         // 206 = Partial Content. Any other status means the server restarted
         // from zero; discard the stale partial file and start over once.
         if status != 206 {
-            if cursor > 0 {
-                drop(file);
-                std::fs::remove_file(&path)?;
-                file = OpenOptions::new().create(true).append(true).open(&path)?;
-                cursor = 0;
-                continue;
-            }
-            return Err(CoreError::Network(format!("unexpected status {status}")));
+            // The origin ignored Range: bytes is the body from offset zero.
+            // Discard stale partial data and write from the beginning.
+            drop(file);
+            std::fs::remove_file(&path)?;
+            file = OpenOptions::new().create(true).append(true).open(&path)?;
+            cursor = 0;
+            file.write_all(&bytes)?;
+            cursor += bytes.len() as u64;
+            break;
         }
         if bytes.is_empty() {
             break;
@@ -100,6 +104,15 @@ mod tests {
         assert_eq!(safe_folder("a/b:c*d?e\"f<g>h|i"), "abcdefghi");
         assert!(!safe_folder("..").contains('/'));
         assert_eq!(safe_folder(""), "untitled");
+    }
+
+    #[test]
+    fn safe_folder_keeps_multibyte_titles_without_panic() {
+        let multibyte = "🎬🎬🎬🎬🎬🎬🎬🎬🎬🎬🎬🎬🎬🎬中文";
+        let name = safe_folder(multibyte);
+        assert!(name.chars().count() <= 60);
+        assert_eq!(name, "🎬🎬🎬🎬🎬🎬🎬🎬🎬🎬🎬🎬🎬🎬中文");
+        assert!(!name.contains('/') && !name.contains('\\'));
     }
 
     #[test]
