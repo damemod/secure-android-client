@@ -9,14 +9,14 @@ use std::sync::OnceLock;
 fn control_char_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(
-            r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f"
+        Regex::new(concat!(
+            r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f",
             // Bidi overrides and isolates: the UI renders RTL (supportsRtl),
             // so these could reorder a title into a fake URL or system message.
-            r"\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}"
+            r"\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}",
             // Zero-width / invisible joiners: hide characters for visual spoofing.
             r"\x{200B}-\x{200D}\x{FEFF}]",
-        )
+        ))
         .unwrap()
     })
 }
