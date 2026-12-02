@@ -40,7 +40,7 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
         .map_err(CoreError::Json)
 }
 
-fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<()> {
+fn write_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -293,7 +293,9 @@ mod tests {
             )
             .unwrap();
         }
-        assert_eq!(load_downloads(&root).unwrap().len(), 200);
+        // upsert bounds the raw store; load filters out records with no media
+        // file, so verify the cap against the raw records, not the UI view.
+        assert_eq!(read_downloads(&root).unwrap().len(), 200);
 
         // remove deletes both the record and its app-private file.
         let remaining = remove_download(&root, "video one").unwrap();
