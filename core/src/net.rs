@@ -4,14 +4,19 @@
 //! no credential store, no environment proxy: the path is explicit and auditable.
 
 use crate::error::{CoreError, Result};
-use crate::sanitize::allowlisted_host;
+use crate::sanitize::{allowlisted_host, is_ip_literal};
 use std::io::Read;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::sync::OnceLock;
 
 const AGENT: &str = concat!(
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ",
     "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 );
+
+/// Maximum bytes read from one range response. Exposed so callers can detect
+/// a clipped response and refuse to persist a truncated file.
+pub const RANGE_READ_CAP: u64 = 16 * 1024 * 1024;
 
 fn assert_allowed(url: &str, allowed: &[String]) -> Result<String> {
     let parsed =
@@ -30,14 +35,77 @@ fn assert_allowed(url: &str, allowed: &[String]) -> Result<String> {
     Ok(host)
 }
 
-fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout_connect(std::time::Duration::from_secs(10))
-        .timeout_read(std::time::Duration::from_secs(20))
-        // Never follow a redirect: the target host was not in the allowlist
-        // check performed by assert_allowed().
-        .redirects(0)
-        .build()
+/// Reject any resolved address outside the public Internet. A confirmed host
+/// must never connect to loopback, private, link-local, CGNAT or reserved
+/// ranges, even if its DNS answer changes between validation and connect.
+fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || o[0] == 0
+                || o[0] >= 224 // multicast + reserved
+                || (o[0] == 100 && (64..=127).contains(&o[1]))) // CGNAT 100.64/10
+        }
+        IpAddr::V6(v) => {
+            let o = v.octets();
+            // IPv4-mapped addresses (::ffff:a.b.c.d) inherit the v4 policy.
+            if o[..10].iter().all(|b| *b == 0) && o[10] == 0xff && o[11] == 0xff {
+                return is_public_ip(IpAddr::V4(Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+            }
+            !(v.is_loopback()
+                || v.is_unspecified()
+                || v.is_link_local()
+                || v.is_multicast()
+                || (o[0] & 0xfe) == 0xfc) // unique local fc00::/7
+        }
+    }
+}
+
+/// Resolve a netloc to public addresses only, and return that exact set to
+/// ureq so it connects to the pinned IPs rather than resolving a second time.
+/// This closes the DNS-rebinding gap between string validation and connect.
+fn public_resolver(netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
+    let (host, port) = match netloc.rsplit_once(':') {
+        Some((h, p)) if p.bytes().all(|b| b.is_ascii_digit()) => {
+            (h, p.parse::<u16>().unwrap_or(443))
+        }
+        _ => (netloc, 443),
+    };
+    let resolved: Vec<SocketAddr> = (host, port)
+        .to_socket_addrs()?
+        .filter(|a| is_public_ip(a.ip()))
+        .collect();
+    if resolved.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "resolved address is not public",
+        ));
+    }
+    Ok(resolved)
+}
+
+fn agent() -> &'static ureq::Agent {
+    // One connection pool per process. Rebuilding the Agent for every request
+    // discarded keep-alive connections and forced a fresh TLS handshake per
+    // chunk/image; a shared Agent reuses sockets across all allowlisted calls.
+    // The resolver pins every connection to a public IP validated at resolve
+    // time, so a rebinding DNS answer cannot redirect it to internal services.
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(std::time::Duration::from_secs(10))
+            .timeout_read(std::time::Duration::from_secs(20))
+            .resolver(public_resolver)
+            // Never follow a redirect: the target host was not in the allowlist
+            // check performed by assert_allowed().
+            .redirects(0)
+            .build()
+    })
 }
 
 /// Fetch an allowlisted https document. The body is capped at 8 MiB so a
@@ -95,7 +163,7 @@ pub fn fetch_range(
     let mut body = Vec::new();
     response
         .into_reader()
-        .take(16 * 1024 * 1024)
+        .take(RANGE_READ_CAP)
         .read_to_end(&mut body)
         .map_err(|e| CoreError::Network(format!("range read failed: {e}")))?;
     Ok((status, body))
@@ -137,7 +205,7 @@ pub fn is_allowed_url(url: &str, allowed: &[String]) -> bool {
 /// Host list sanity check used when a plugin is confirmed by the user.
 pub fn validate_allowlist(hosts: &[String]) -> Result<()> {
     for h in hosts {
-        if h.parse::<IpAddr>().is_ok() {
+        if is_ip_literal(h) {
             return Err(CoreError::HostNotAllowed(h.clone()));
         }
         crate::sanitize::valid_host(h)
@@ -172,7 +240,28 @@ mod tests {
     fn allowlist_rejects_ip_and_malformed_hosts() {
         assert!(validate_allowlist(&["example.invalid".into()]).is_ok());
         assert!(validate_allowlist(&["127.0.0.1".into()]).is_err());
+        // Numeric/octal/hex forms resolve to loopback via getaddrinfo.
+        assert!(validate_allowlist(&["2130706433".into()]).is_err());
+        assert!(validate_allowlist(&["0x7f000001".into()]).is_err());
+        assert!(validate_allowlist(&["0177.0.0.1".into()]).is_err());
         assert!(validate_allowlist(&["*.example.invalid".into()]).is_err());
         assert!(validate_allowlist(&["EXAMPLE.INVALID".into()]).is_err());
+    }
+
+    #[test]
+    fn only_public_addresses_pass_resolver_filter() {
+        // The resolver pins connections to these IPs; a private answer must be
+        // rejected so a rebinding DNS name cannot reach internal services.
+        assert!(is_public_ip("93.184.216.34".parse().unwrap()));
+        assert!(!is_public_ip("127.0.0.1".parse().unwrap()));
+        assert!(!is_public_ip("10.0.0.1".parse().unwrap()));
+        assert!(!is_public_ip("172.16.0.1".parse().unwrap()));
+        assert!(!is_public_ip("192.168.1.1".parse().unwrap()));
+        assert!(!is_public_ip("169.254.169.254".parse().unwrap())); // cloud metadata
+        assert!(!is_public_ip("100.64.0.1".parse().unwrap())); // CGNAT
+        assert!(!is_public_ip("::1".parse().unwrap()));
+        assert!(!is_public_ip("fd00::1".parse().unwrap()));
+        // IPv4-mapped IPv6 loopback must inherit the v4 rejection.
+        assert!(!is_public_ip("::ffff:127.0.0.1".parse().unwrap()));
     }
 }
