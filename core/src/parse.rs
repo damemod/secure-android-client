@@ -143,7 +143,7 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
             // A source is accepted only when its host was declared by the
             // plugin and confirmed by the user. An https prefix alone would
             // let an origin inject an arbitrary player URL.
-            if crate::sanitize::allowlisted_host(&url, &media_hosts).is_err() {
+            if crate::net::assert_allowlisted(&url, &media_hosts).is_err() {
                 continue;
             }
             let label = node

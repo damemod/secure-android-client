@@ -138,7 +138,10 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_mediaMe
         let allowed: Vec<String> = json_arg(&mut env, allowed)?;
         crate::net::assert_allowlisted(&url, &allowed)?;
         let (length, content_type) = crate::net::media_meta(&url, &allowed)?;
-        Ok(Meta { length, content_type })
+        Ok(Meta {
+            length,
+            content_type,
+        })
     })();
     reply(&mut env, encode(&result))
 }
@@ -174,8 +177,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_streamR
         if start < 0 || end < start {
             return Err(crate::CoreError::Network("invalid range".into()));
         }
-        let (status, bytes) =
-            crate::net::fetch_range(&url, &allowed, start as u64, end as u64)?;
+        let (status, bytes) = crate::net::fetch_range(&url, &allowed, start as u64, end as u64)?;
         Ok(RangeReply {
             status,
             body: b64(&bytes),

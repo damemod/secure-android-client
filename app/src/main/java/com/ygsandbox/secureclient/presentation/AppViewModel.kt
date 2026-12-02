@@ -305,16 +305,20 @@ class AppViewModel(
         // Confirm every declared domain that the user was shown, not just the
         // first: the request allowlist is derived from this confirmed set.
         val domains = plugin.manifest.site?.domains.orEmpty()
-        if (domains.isEmpty()) return
+        // Media hosts are network targets too: show and confirm them alongside
+        // the site domains so playback cannot reach an unconfirmed host.
+        val mediaHosts = plugin.manifest.site?.mediaHosts.orEmpty()
+        val allDomains = (domains + mediaHosts).distinct()
+        if (allDomains.isEmpty()) return
         val updated = plugin.copy(domainConfirmed = true, enabled = true)
         val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
         runCatching { repo.savePlugins(plugins) }
         val settings = _state.value.settings.copy(
-            confirmedDomains = (_state.value.settings.confirmedDomains + domains).distinct(),
+            confirmedDomains = (_state.value.settings.confirmedDomains + allDomains).distinct(),
         )
         persistSettings(settings)
         _state.update {
-            it.copy(plugins = plugins, activePluginId = pluginId, message = "Domains confirmed: ${domains.joinToString(", ")}")
+            it.copy(plugins = plugins, activePluginId = pluginId, message = "Domains confirmed: ${allDomains.joinToString(", ")}")
         }
         refreshHome()
     }
@@ -331,7 +335,17 @@ class AppViewModel(
     }
 
     fun playSource(url: String, title: String) {
-        _effects.tryEmit(Effect.OpenPlayer(url, title))
+        // Playback is restricted to the media hosts the user confirmed. The
+        // core re-checks this allowlist on every range request; ExoPlayer never
+        // opens a socket or follows a redirect on its own.
+        val confirmed = _state.value.settings.confirmedDomains.toSet()
+        val declared = _state.value.activePlugin?.manifest?.site?.mediaHosts.orEmpty()
+        val allowed = declared.filter { it in confirmed }
+        if (allowed.isEmpty()) {
+            toast("No confirmed media host for this source")
+            return
+        }
+        _effects.tryEmit(Effect.OpenPlayer(url, title, allowed))
     }
 
     fun consumeMessage() = _state.update { it.copy(message = null) }

@@ -13,21 +13,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.ygsandbox.secureclient.core.SecureDataSourceFactory
 
 /** Local player: the URL is one already checked against the media host
  * allowlist by the native core, and no WebView or site JavaScript runs. */
 @Composable
 fun PlayerScreen(
     url: String,
+    allowed: List<String>,
     autoplay: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val player = remember(url, context) { buildPlayer(context, url, autoplay) }
+    val player = remember(url, allowed, context) { buildPlayer(context, url, allowed, autoplay) }
 
     DisposableEffect(player) {
         onDispose { player.release() }
@@ -52,9 +53,13 @@ fun PlayerScreen(
     }
 }
 
-private fun buildPlayer(context: Context, url: String, autoplay: Boolean): ExoPlayer =
-    ExoPlayer.Builder(context).build().apply {
-        setMediaItem(MediaItem.fromUri(url))
-        playWhenReady = autoplay
-        prepare()
-    }
+private fun buildPlayer(
+    context: Context,
+    url: String,
+    allowed: List<String>,
+    autoplay: Boolean,
+): ExoPlayer = ExoPlayer.Builder(context).build().apply {
+    setMediaSource(SecureDataSourceFactory(url, allowed).asMediaSource())
+    playWhenReady = autoplay
+    prepare()
+}

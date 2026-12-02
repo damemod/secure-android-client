@@ -33,5 +33,5 @@ data class AppState(
 
 sealed interface Effect {
     data class Toast(val text: String) : Effect
-    data class OpenPlayer(val url: String, val title: String) : Effect
+    data class OpenPlayer(val url: String, val title: String, val allowed: List<String>) : Effect
 }

@@ -28,10 +28,12 @@ import kotlinx.coroutines.flow.collectLatest
 
 private data class NavItem(val tab: Tab, val label: String, val icon: ImageVector)
 
+private data class PlayTarget(val url: String, val title: String, val allowed: List<String>)
+
 @Composable
 fun AppScreen(state: AppState, vm: AppViewModel, modifier: Modifier = Modifier) {
     val snackbar = remember { SnackbarHostState() }
-    var playerTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var playerTarget by remember { mutableStateOf<PlayTarget?>(null) }
     var favoriteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var watchedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -39,7 +41,7 @@ fun AppScreen(state: AppState, vm: AppViewModel, modifier: Modifier = Modifier) 
         vm.effects.collectLatest { effect ->
             when (effect) {
                 is Effect.Toast -> snackbar.showSnackbar(effect.text)
-                is Effect.OpenPlayer -> playerTarget = effect.url to effect.title
+                is Effect.OpenPlayer -> playerTarget = PlayTarget(effect.url, effect.title, effect.allowed)
             }
         }
     }
@@ -67,7 +69,8 @@ fun AppScreen(state: AppState, vm: AppViewModel, modifier: Modifier = Modifier) 
 
     if (playerTarget != null) {
         PlayerScreen(
-            url = playerTarget!!.first,
+            url = playerTarget!!.url,
+            allowed = playerTarget!!.allowed,
             autoplay = state.settings.autoplay,
             onBack = { playerTarget = null },
             modifier = modifier,

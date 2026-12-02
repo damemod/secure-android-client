@@ -212,10 +212,14 @@ pub fn assert_allowlisted(url: &str, allowed: &[String]) -> Result<String> {
 /// request is used because some origins reject HEAD; the total comes from
 /// Content-Range (`bytes 0-0/TOTAL`) or, failing that, Content-Length.
 pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
+    assert_allowed(url, allowed)?;
     let response = agent()
         .get(url)
         .set("User-Agent", AGENT)
-        .set("Accept", "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8")
+        .set(
+            "Accept",
+            "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8",
+        )
         .set("Sec-Fetch-Dest", "video")
         .set("Sec-Fetch-Mode", "no-cors")
         .set("Sec-Fetch-Site", "cross-site")
