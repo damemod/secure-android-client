@@ -114,8 +114,9 @@ class AppViewModel(
 
     fun refreshHome() {
         val plugin = _state.value.activePlugin ?: return toast("No enabled plugin")
+        val confirmed = _state.value.settings.confirmedDomains.toSet()
         runIo(
-            block = { loadHome(plugin, _state.value.page) },
+            block = { loadHome(plugin, _state.value.page, confirmed) },
             errorMessage = "Load failed",
             onSuccess = ::applyCards,
         )
@@ -124,8 +125,9 @@ class AppViewModel(
     fun submitSearch(query: String) {
         val plugin = _state.value.activePlugin ?: return toast("No enabled plugin")
         _state.update { it.copy(query = query, page = 1, tab = Tab.Search) }
+        val confirmed = _state.value.settings.confirmedDomains.toSet()
         runIo(
-            block = { search(plugin, query, 1) },
+            block = { search(plugin, query, 1, confirmed) },
             errorMessage = "Search failed",
             onSuccess = ::applyCards,
         )
@@ -148,15 +150,16 @@ class AppViewModel(
     }
 
     private fun loadPage(plugin: InstalledPlugin, page: Int) {
+        val confirmed = _state.value.settings.confirmedDomains.toSet()
         if (_state.value.tab == Tab.Search) {
             runIo(
-                block = { search(plugin, _state.value.query, page) },
+                block = { search(plugin, _state.value.query, page, confirmed) },
                 errorMessage = "Search failed",
                 onSuccess = ::applyCards,
             )
         } else {
             runIo(
-                block = { loadHome(plugin, page) },
+                block = { loadHome(plugin, page, confirmed) },
                 errorMessage = "Load failed",
                 onSuccess = ::applyCards,
             )
@@ -165,8 +168,9 @@ class AppViewModel(
 
     fun openDetail(id: String) {
         val plugin = _state.value.activePlugin ?: return toast("No enabled plugin")
+        val confirmed = _state.value.settings.confirmedDomains.toSet()
         runIo(
-            block = { loadDetail(plugin, id) },
+            block = { loadDetail(plugin, id, confirmed) },
             errorMessage = "Detail failed",
             onSuccess = { detail ->
                 cardCache[id]?.let { card ->
@@ -254,16 +258,19 @@ class AppViewModel(
 
     fun confirmPluginDomain(pluginId: String) {
         val plugin = _state.value.plugins.firstOrNull { it.manifest.id == pluginId } ?: return
-        val domain = plugin.manifest.site?.domains?.firstOrNull() ?: return
+        // Confirm every declared domain that the user was shown, not just the
+        // first: the request allowlist is derived from this confirmed set.
+        val domains = plugin.manifest.site?.domains.orEmpty()
+        if (domains.isEmpty()) return
         val updated = plugin.copy(domainConfirmed = true, enabled = true)
         val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
         runCatching { repo.savePlugins(plugins) }
         val settings = _state.value.settings.copy(
-            confirmedDomains = (_state.value.settings.confirmedDomains + domain).distinct(),
+            confirmedDomains = (_state.value.settings.confirmedDomains + domains).distinct(),
         )
         persistSettings(settings)
         _state.update {
-            it.copy(plugins = plugins, activePluginId = pluginId, message = "Domain confirmed: $domain")
+            it.copy(plugins = plugins, activePluginId = pluginId, message = "Domains confirmed: ${domains.joinToString(", ")}")
         }
         refreshHome()
     }
