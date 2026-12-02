@@ -42,6 +42,24 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
     if url.is_empty() {
         return Err(CoreError::Parse("empty image url".into()));
     }
+    // Cache hit: a previous fetch already stored this URL under one of the
+    // allowed extensions. Return the local path without another network call,
+    // TLS handshake or JNI round trip. Re-check the allowlist first so a cached
+    // hit never bypasses a domain the user has since unconfirmed.
+    let _ = net::is_allowed_url(&url, allowed)
+        .then_some(())
+        .ok_or_else(|| CoreError::HostNotAllowed(url.clone()))?;
+    for ext in ["png", "jpg", "webp", "gif"] {
+        let cached_rel = format!("thumbs/{}", image_name(&url, ext));
+        if let Ok(cached_path) = image_path(root, &cached_rel) {
+            if std::fs::metadata(&cached_path)
+                .map(|m| m.is_file() && m.len() > 0)
+                .unwrap_or(false)
+            {
+                return Ok(cached_rel);
+            }
+        }
+    }
     let (content_type, bytes) = net::fetch_image(&url, allowed, MAX_IMAGE)?;
     let ext = allowed_image_type(&content_type)
         .ok_or_else(|| CoreError::Parse("image content type rejected".into()))?;
@@ -54,7 +72,10 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, &bytes)?;
+    // Atomic write: a reader never observes a half-written image file.
+    let tmp = path.with_extension(format!("{ext}.tmp"));
+    std::fs::write(&tmp, &bytes)?;
+    std::fs::rename(&tmp, &path)?;
     Ok(rel)
 }
 
@@ -86,6 +107,21 @@ mod tests {
         assert_eq!(allowed_image_type("image/webp"), Some("webp"));
         assert_eq!(allowed_image_type("text/html"), None);
         assert_eq!(allowed_image_type("image/svg+xml"), None);
+    }
+
+    #[test]
+    fn cached_thumbnail_is_reused_without_refetch() {
+        let root = std::env::temp_dir().join(format!("thumb-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(root.join("thumbs"));
+        let url = "https://example.invalid/a.png";
+        let allowed = vec!["example.invalid".to_string()];
+        let rel = format!("thumbs/{}", image_name(url, "png"));
+        let path = root.join(&rel);
+        std::fs::write(&path, b"cached-image-bytes").unwrap();
+        // is_allowed_url passes for the allowed host; existing file short-circuits
+        // before any network call, so this returns the cached path.
+        assert_eq!(fetch_thumbnail(&root, url, &allowed).unwrap(), rel);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
