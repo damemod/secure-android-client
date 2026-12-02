@@ -98,12 +98,18 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
     let _ = clean_text(&m.description, 300);
 
     let mut declared_network: Vec<&str> = Vec::new();
+    let mut declared_media: Vec<&str> = Vec::new();
     for p in &m.permissions {
         if let Some(host) = p.strip_prefix("network:") {
             if !valid_host(host) {
                 return Err(CoreError::PluginInvalid("invalid network permission".into()));
             }
             declared_network.push(host);
+        } else if let Some(host) = p.strip_prefix("media:") {
+            if !valid_host(host) {
+                return Err(CoreError::PluginInvalid("invalid media permission".into()));
+            }
+            declared_media.push(host);
         } else if p != "storage:local" {
             return Err(CoreError::PluginInvalid(format!(
                 "unknown permission: {p}"
@@ -130,6 +136,21 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
                 if !declared_network.contains(&d.as_str()) {
                     return Err(CoreError::PluginInvalid(format!(
                         "domain not declared in permissions: {d}"
+                    )));
+                }
+            }
+            // A plugin declaring a player source must declare where media may
+            // come from; otherwise any https URL could be injected as a source.
+            if site.selectors.contains_key("playerSource") && site.media_hosts.is_empty() {
+                return Err(CoreError::PluginInvalid("media hosts missing".into()));
+            }
+            for h in &site.media_hosts {
+                if !valid_host(h) {
+                    return Err(CoreError::PluginInvalid(format!("invalid media host: {h}")));
+                }
+                if !declared_media.contains(&h.as_str()) {
+                    return Err(CoreError::PluginInvalid(format!(
+                        "media host not declared in permissions: {h}"
                     )));
                 }
             }
@@ -234,9 +255,10 @@ mod tests {
             r#"{{
               "schema":"1","id":"com.example.provider.v1","name":"Example",
               "version":"1.0.0","kind":"site",
-              "permissions":["network:{domain}"],
+              "permissions":["network:{domain}","media:media.{domain}"],
               "site":{{
                 "domains":["{domain}"],
+                "media_hosts":["media.{domain}"],
                 "endpoints":{{"home":"https://{{domain}}/"}},
                 "selectors":{{
                   "card":{{"selector":".video-item","extract":"text","multiple":true}},
