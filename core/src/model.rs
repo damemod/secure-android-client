@@ -74,6 +74,9 @@ pub struct SiteSpec {
     pub domains: Vec<String>,
     pub endpoints: BTreeMap<String, String>,
     pub selectors: BTreeMap<String, SelectorRule>,
+    /// Hosts allowed to serve media in detail pages. Empty means no media.
+    #[serde(default)]
+    pub media_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
