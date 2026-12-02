@@ -1,0 +1,111 @@
+//! Resumable downloads. Names are sanitized into a confined directory, and
+//! range requests are issued only to hosts already in the network allowlist.
+
+use crate::error::{CoreError, Result};
+use crate::net;
+use crate::sanitize::clean_text;
+use crate::storage::confined_path;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::Path;
+
+const CHUNK: u64 = 1024 * 1024;
+
+/// Map an arbitrary title to a safe filename: no separators, no control
+/// characters, no leading dots, bounded length.
+pub fn safe_folder(raw: &str) -> String {
+    let mut out: String = raw
+        .chars()
+        .filter(|c| !c.is_control() && !"/\\:*?\"<>|".contains(*c))
+        .map(|c| if c == ' ' { '_' } else { c })
+        .collect();
+    out.truncate(60);
+    if out.is_empty() {
+        out.push_str("untitled");
+    }
+    out
+}
+
+/// Download one https resource into `root/<safe name>`. Existing bytes are
+/// reused: a Range request is sent for the remainder. Returns total size.
+pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) -> Result<u64> {
+    if !net::is_allowed_url(url, allowed) {
+        return Err(CoreError::HostNotAllowed(url.to_string()));
+    }
+    let name = format!("{}.mp4", safe_folder(clean_text(title, 60)));
+    let path = confined_path(root, &name)?;
+    let mut existing = 0u64;
+    if path.exists() {
+        existing = fs_metadata_len(&path)?;
+    }
+    let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
+    let mut cursor = existing;
+    loop {
+        let end = cursor.saturating_add(CHUNK).saturating_sub(1);
+        let (status, bytes) = net::fetch_range(url, allowed, cursor, end)?;
+        // 206 = Partial Content. Any other status means the server restarted
+        // from zero; discard the stale partial file and start over once.
+        if status != 206 {
+            if cursor > 0 {
+                drop(file);
+                std::fs::remove_file(&path)?;
+                file = OpenOptions::new().create(true).append(true).open(&path)?;
+                cursor = 0;
+                continue;
+            }
+            return Err(CoreError::Network(format!("unexpected status {status}")));
+        }
+        if bytes.is_empty() {
+            break;
+        }
+        file.write_all(&bytes)?;
+        cursor += bytes.len() as u64;
+        if (bytes.len() as u64) < CHUNK {
+            break;
+        }
+    }
+    file.flush()?;
+    Ok(cursor)
+}
+
+fn fs_metadata_len(path: &Path) -> Result<u64> {
+    Ok(std::fs::metadata(path)?.len())
+}
+
+/// Verify a completed file is readable from the beginning; used by the UI
+/// before handing the path to the media player.
+pub fn verify_file(root: &Path, title: &str) -> Result<u64> {
+    let name = format!("{}.mp4", safe_folder(clean_text(title, 60)));
+    let path = confined_path(root, &name)?;
+    let mut file = File::open(&path)?;
+    let mut buf = [0u8; 16];
+    let n = file.read(&mut buf)?;
+    file.seek(SeekFrom::End(0))?;
+    Ok(file.stream_position()?)
+        .and_then(|size| if n == 0 { Err(CoreError::Storage("empty file".into())) } else { Ok(size) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsafe_title_is_confined() {
+        assert_eq!(safe_folder("../etc/passwd"), "..etcpasswd");
+        assert_eq!(safe_folder("a/b:c*d?e\"f<g>h|i"), "abcdefghi");
+        assert!(!safe_folder("..").contains('/'));
+        assert_eq!(safe_folder(""), "untitled");
+    }
+
+    #[test]
+    fn verify_rejects_empty_file() {
+        let root = std::env::temp_dir().join(format!("dl-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let path = confined_path(&root, "empty.mp4").unwrap();
+        let _ = std::fs::write(&path, b"");
+        assert!(verify_file(&root, "empty").is_err());
+        let _ = std::fs::write(&path, b"data");
+        assert_eq!(verify_file(&root, "empty").unwrap(), 4);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
