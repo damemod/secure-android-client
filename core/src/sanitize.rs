@@ -8,7 +8,17 @@ use std::sync::OnceLock;
 
 fn control_char_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]").unwrap())
+    RE.get_or_init(|| {
+        Regex::new(
+            r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f"
+            // Bidi overrides and isolates: the UI renders RTL (supportsRtl),
+            // so these could reorder a title into a fake URL or system message.
+            r"\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}"
+            // Zero-width / invisible joiners: hide characters for visual spoofing.
+            r"\x{200B}-\x{200D}\x{FEFF}]",
+        )
+        .unwrap()
+    })
 }
 
 fn whitespace_re() -> &'static Regex {
@@ -26,25 +36,57 @@ pub fn clean_text(input: &str, max_chars: usize) -> String {
     collapsed.trim().chars().take(max_chars).collect()
 }
 
+/// Detect every inet_aton-style numeric address form. Rust's IpAddr parser
+/// only accepts canonical dotted decimal and IPv6, but Android's getaddrinfo
+/// also resolves decimal, octal and hexadecimal forms, so a name such as
+/// `2130706433` would otherwise slip past the IP-literal rejection and reach
+/// a private service.
+fn looks_like_ip_literal(host: &str) -> bool {
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return true;
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.is_empty() || labels.len() > 4 {
+        return false;
+    }
+    labels.iter().all(|label| {
+        !label.is_empty()
+            && (label.bytes().all(|b| b.is_ascii_digit())
+                || (label.len() > 2
+                    && label.starts_with("0x")
+                    && label[2..].bytes().all(|b| b.is_ascii_hexdigit())))
+    })
+}
+
 /// Validate that a string is a bare lowercase hostname: no scheme, path, port,
 /// userinfo, wildcard, or whitespace. Matching is exact, never suffix-based,
 /// so `evil.example.invalid` cannot masquerade as `example.invalid`.
+pub fn is_ip_literal(host: &str) -> bool {
+    looks_like_ip_literal(host)
+}
+
 pub fn valid_host(host: &str) -> bool {
     if host.is_empty() || host.len() > 253 {
         return false;
     }
     // IP literals are never valid hostnames here: accepting one would let a
     // confirmed plugin domain turn into a private-network SSRF target.
-    if host.parse::<std::net::IpAddr>().is_ok() {
+    if looks_like_ip_literal(host) {
         return false;
     }
     // The `regex` crate has no lookaround, so the length cap is enforced by
     // the explicit check above rather than a `(?=...)` assertion.
-    let host_re = Regex::new(
-        r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
-    )
-    .unwrap();
-    host_re.is_match(host)
+    host_re().is_match(host)
+}
+
+fn host_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
+        )
+        .unwrap()
+    })
 }
 
 /// Extract and validate the host of an https URL. Only `https` is accepted;
@@ -85,6 +127,21 @@ mod tests {
     }
 
     #[test]
+    fn bidi_and_zero_width_characters_are_removed() {
+        // A right-to-left override could render "evil.txt" as a trusted-looking
+        // string; zero-width joiners can hide characters. Both must be stripped.
+        let raw = "safe\u{202E}txt.evil\u{202C} a\u{200B}b\u{200D}c\u{FEFF}d\u{2066}x";
+        let out = clean_text(raw, 200);
+        assert!(!out.contains('\u{202E}'));
+        assert!(!out.contains('\u{202C}'));
+        assert!(!out.contains('\u{200B}'));
+        assert!(!out.contains('\u{200D}'));
+        assert!(!out.contains('\u{FEFF}'));
+        assert!(!out.contains('\u{2066}'));
+        assert_eq!(out, "safetxt.evil abcdx");
+    }
+
+    #[test]
     fn text_is_bounded() {
         let out = clean_text(&"x".repeat(1000), 64);
         assert_eq!(out.chars().count(), 64);
@@ -98,6 +155,17 @@ mod tests {
         assert!(!valid_host("*.example.invalid"));
         assert!(!valid_host("EXAMPLE.INVALID"));
         assert!(!valid_host("127.0.0.1"));
+    }
+
+    #[test]
+    fn numeric_ip_forms_are_rejected() {
+        // getaddrinfo on Android resolves these to loopback/private addresses.
+        assert!(!valid_host("2130706433"));
+        assert!(!valid_host("0177.0.0.1"));
+        assert!(!valid_host("0x7f000001"));
+        assert!(!valid_host("3232235777"));
+        // An all-numeric label inside a real multi-label name stays valid.
+        assert!(valid_host("cdn123.example.invalid"));
     }
 
     #[test]
