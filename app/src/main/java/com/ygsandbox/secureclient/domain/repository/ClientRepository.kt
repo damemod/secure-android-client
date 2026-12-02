@@ -41,7 +41,12 @@ interface ClientRepository {
     fun saveCards(name: String, cards: List<Card>)
 
     fun validateBridgeUrl(raw: String): String
-    fun download(root: String, title: String, url: String): Long
+
+    /** Download only from media hosts in [confirmedDomains] that the active
+     * plugin declares. The native core re-checks the allowlist on every range
+     * request, so this filter is the first gate, not the only one. The repo's
+     * app-private root is used; callers cannot redirect writes elsewhere. */
+    fun download(title: String, url: String, confirmedDomains: Set<String>): Long
     fun verifyFile(title: String): Long
 
     /** Fetch an allowlisted thumbnail into app-private storage; returns a relative path. */

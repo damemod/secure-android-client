@@ -104,10 +104,14 @@ class ClientRepositoryImpl(
 
     override fun validateBridgeUrl(raw: String): String = native.validateBridgeUrlDecoded(raw)
 
-    override fun download(root: String, title: String, url: String): Long {
+    override fun download(title: String, url: String, confirmedDomains: Set<String>): Long {
         val site = loadPlugins().firstNotNullOfOrNull { it.manifest.site }
             ?: throw IllegalStateException("no plugin with media hosts")
-        return native.resumeDownloadDecoded(root, title, url, site.mediaHosts)
+        // A declaration is not a grant: only hosts the user confirmed may be
+        // contacted. This mirrors playSource and avoids a downloaded bypass.
+        val allowed = site.mediaHosts.filter { it in confirmedDomains }
+        if (allowed.isEmpty()) throw IllegalStateException("no confirmed media host")
+        return native.resumeDownloadDecoded(root, title, url, allowed)
     }
 
     override fun verifyFile(title: String): Long = native.storageVerifyFile(root, title)

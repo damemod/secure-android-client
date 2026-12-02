@@ -246,8 +246,9 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
     Ok(())
 }
 
-/// Compute a checksum over the canonical bytes of a manifest (the exact bytes
-/// supplied by the importer). Used to detect edits on re-import.
+/// Compute a checksum over manifest bytes. Callers must pass the canonical
+/// serialization of the sanitized, validated manifest so import and reload
+/// hash identical bytes; hashing raw import text would differ on whitespace.
 pub fn checksum(raw: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(raw);
@@ -269,9 +270,12 @@ pub fn import_manifest(raw: &[u8]) -> Result<InstalledPlugin> {
         }
     }
     validate_manifest(&manifest)?;
+    // Hash the sanitized, canonical manifest, not the raw import text: reload
+    // re-serializes the stored manifest, so both paths must hash the same bytes.
+    let canonical = serde_json::to_vec(&manifest)?;
     Ok(InstalledPlugin {
         manifest,
-        checksum: checksum(raw),
+        checksum: checksum(&canonical),
         domain_confirmed: false,
         enabled: false,
     })
@@ -357,6 +361,37 @@ mod tests {
         );
         let plugin = import_manifest(raw.as_bytes()).unwrap();
         assert_eq!(plugin.manifest.description, "line1 line2 tail");
+    }
+
+    #[test]
+    fn checksum_is_stable_across_whitespace_but_changes_with_content() {
+        // Checksum must describe the manifest content, not its import bytes:
+        // load_plugins re-serializes the stored manifest, so two imports that
+        // differ only in formatting must yield the same checksum.
+        let compact: String = site_json("example.invalid")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let spaced = site_json("example.invalid");
+        let a = import_manifest(compact.as_bytes()).unwrap();
+        let b = import_manifest(spaced.as_bytes()).unwrap();
+        assert_eq!(a.manifest, b.manifest, "same semantics after sanitize");
+        assert_eq!(a.checksum, b.checksum, "checksum ignores import whitespace");
+        assert_eq!(
+            a.checksum,
+            checksum(&serde_json::to_vec(&a.manifest).unwrap()),
+            "checksum matches canonical reload bytes"
+        );
+
+        // A content change must change the checksum, otherwise reload would
+        // accept a tampered manifest whose checksum field was left intact.
+        let changed = import_manifest(
+            site_json("example.invalid")
+                .replace("\"name\":\"Example\"", "\"name\":\"Changed\"")
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_ne!(a.checksum, changed.checksum, "content change alters checksum");
     }
 
     #[test]
