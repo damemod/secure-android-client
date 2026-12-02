@@ -14,8 +14,8 @@ const AGENT: &str = concat!(
 );
 
 fn assert_allowed<'a>(url: &str, allowed: &'a [String]) -> Result<String> {
-    let parsed = url::Url::parse(url)
-        .map_err(|e| CoreError::Network(format!("invalid url: {e}")))?;
+    let parsed =
+        url::Url::parse(url).map_err(|e| CoreError::Network(format!("invalid url: {e}")))?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err(CoreError::CapabilityDenied("credentials in url".into()));
     }
@@ -81,7 +81,10 @@ pub fn fetch_range(
     let response = agent()
         .get(url)
         .set("User-Agent", AGENT)
-        .set("Accept", "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8")
+        .set(
+            "Accept",
+            "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8",
+        )
         .set("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.6")
         .set("Sec-Fetch-Dest", "video")
         .set("Sec-Fetch-Mode", "no-cors")
