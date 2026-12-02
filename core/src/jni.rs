@@ -14,7 +14,7 @@ fn encode<T: serde::Serialize>(value: &crate::Result<T>) -> String {
 }
 
 fn arg(env: &JNIEnv, value: JString) -> crate::Result<String> {
-    env.get_string(value)
+    env.get_string(&value)
         .map(|s| s.into())
         .map_err(|e| crate::CoreError::Parse(format!("jni string: {e}")))
 }
