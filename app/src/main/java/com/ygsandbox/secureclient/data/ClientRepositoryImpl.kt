@@ -9,6 +9,7 @@ import com.ygsandbox.secureclient.domain.repository.ClientRepository
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
+import java.net.URLEncoder
 
 /**
  * Repository backed by the native core. Network hosts come only from plugin
@@ -36,36 +37,58 @@ class ClientRepositoryImpl(
     override fun savePlugins(plugins: List<InstalledPlugin>) =
         native.storageSavePlugins(root, plugins)
 
+    /** The set of hosts this request is allowed to reach. Only declarations the
+     * user actually confirmed count; a plugin that declares extra domains gains
+     * no network access to them. This is the single gate for every fetch. */
+    private fun confirmedAllowlist(
+        plugin: InstalledPlugin,
+        confirmedDomains: Set<String>,
+    ): List<String> {
+        val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
+        val allowed = site.domains.filter { it in confirmedDomains }
+        require(allowed.isNotEmpty()) { "no confirmed domain for this plugin" }
+        return allowed
+    }
+
     override fun fetchListing(
         plugin: InstalledPlugin,
         endpoint: String,
         query: String,
         page: Int,
+        confirmedDomains: Set<String>,
     ): List<Card> {
         val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
         val template = requireNotNull(site.endpoints[endpoint]) { "unknown endpoint: $endpoint" }
-        val domain = site.domains.firstOrNull()
-            ?: throw IllegalArgumentException("plugin has no domain")
+        val allowed = confirmedAllowlist(plugin, confirmedDomains)
+        val domain = allowed.first()
+        // Encode user input so #/?/& in a query cannot change the URL structure
+        // or turn the remainder into a fragment that the core rejects.
+        val encodedQuery = URLEncoder.encode(query, "UTF-8")
         val url = template
             .replace("{domain}", domain)
-            .replace("{query}", query)
+            .replace("{query}", encodedQuery)
             .replace("{page}", page.toString())
             .replace("{id}", "")
-        val html = native.fetchDocumentDecoded(url, site.domains)
+        val html = native.fetchDocumentDecoded(url, allowed)
         return native.parseListingDecoded(html, json.encodeToString(plugin.manifest))
     }
 
-    override fun fetchDetail(plugin: InstalledPlugin, id: String): Detail {
+    override fun fetchDetail(
+        plugin: InstalledPlugin,
+        id: String,
+        confirmedDomains: Set<String>,
+    ): Detail {
         val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
         val template = requireNotNull(site.endpoints["detail"]) { "plugin has no detail endpoint" }
-        val domain = site.domains.firstOrNull()
-            ?: throw IllegalArgumentException("plugin has no domain")
+        val allowed = confirmedAllowlist(plugin, confirmedDomains)
+        val domain = allowed.first()
+        val encodedId = URLEncoder.encode(id, "UTF-8")
         val url = template
             .replace("{domain}", domain)
-            .replace("{id}", id)
+            .replace("{id}", encodedId)
             .replace("{query}", "")
             .replace("{page}", "1")
-        val html = native.fetchDocumentDecoded(url, site.domains)
+        val html = native.fetchDocumentDecoded(url, allowed)
         return native.parseDetailDecoded(html, json.encodeToString(plugin.manifest))
     }
 
