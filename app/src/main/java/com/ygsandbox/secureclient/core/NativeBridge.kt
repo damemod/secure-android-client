@@ -1,5 +1,6 @@
 package com.ygsandbox.secureclient.core
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.JsonNamingStrategy
  * The native side always returns an envelope with either "data" or "error".
  */
 object NativeBridge {
+    @OptIn(ExperimentalSerializationApi::class)
     private val json = Json {
         namingStrategy = JsonNamingStrategy.SnakeCase
         ignoreUnknownKeys = true

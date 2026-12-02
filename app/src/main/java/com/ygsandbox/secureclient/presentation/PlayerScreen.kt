@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.ygsandbox.secureclient.core.SecureDataSourceFactory
@@ -53,6 +54,7 @@ fun PlayerScreen(
     }
 }
 
+@OptIn(UnstableApi::class)
 private fun buildPlayer(
     context: Context,
     url: String,

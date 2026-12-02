@@ -226,6 +226,7 @@ pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
         .set("Range", "bytes=0-0")
         .call()
         .map_err(|e| CoreError::Network(format!("meta GET failed: {e}")))?;
+    let status = response.status();
     let content_type = response
         .header("Content-Type")
         .unwrap_or("video/mp4")
@@ -234,16 +235,24 @@ pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
         .unwrap_or("video/mp4")
         .trim()
         .to_ascii_lowercase();
-    let length = response
+    // Content-Range may end in "/*" (total unknown); treat that as unknown
+    // rather than parsing "1" from Content-Length of the 1-byte probe. Any
+    // non-2xx response is also unusable for length.
+    let from_range = response
         .header("Content-Range")
         .and_then(|cr| cr.rsplit('/').next())
-        .and_then(|total| total.parse::<u64>().ok())
-        .or_else(|| {
-            response
-                .header("Content-Length")
-                .and_then(|v| v.parse::<u64>().ok())
-        })
-        .unwrap_or(0);
+        .and_then(|total| total.parse::<u64>().ok());
+    let length = if (200..300).contains(&status) {
+        from_range
+            .or_else(|| {
+                response
+                    .header("Content-Length")
+                    .and_then(|v| v.parse::<u64>().ok())
+            })
+            .unwrap_or(0)
+    } else {
+        0
+    };
     // Drain the one-byte body so the socket can be reused by the shared agent.
     let mut sink = Vec::new();
     let _ = response.into_reader().take(2).read_to_end(&mut sink);
@@ -264,7 +273,10 @@ pub fn fetch_range(
         return Err(CoreError::Network("invalid range".into()));
     }
     let header = format!("bytes={start}-{end_inclusive}");
-    let response = agent()
+    // ureq reports >=400 as Err(Status(code, response)). A 416 means the
+    // requested range starts at/after EOF and is a normal playback ending, so
+    // surface it as a status instead of an error the player treats as fatal.
+    let response = match agent()
         .get(url)
         .set("User-Agent", AGENT)
         .set(
@@ -277,7 +289,11 @@ pub fn fetch_range(
         .set("Sec-Fetch-Site", "cross-site")
         .set("Range", header.as_str())
         .call()
-        .map_err(|e| CoreError::Network(format!("range GET failed: {e}")))?;
+    {
+        Ok(r) => r,
+        Err(ureq::Error::Status(416, response)) => return Ok((416, Vec::new())),
+        Err(e) => return Err(CoreError::Network(format!("range GET failed: {e}"))),
+    };
     let status = response.status();
     let mut body = Vec::new();
     response

@@ -226,13 +226,15 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
             items(state.plugins, key = { it.manifest.id }) { plugin ->
                 Column(Modifier.fillMaxWidth().padding(8.dp)) {
                     Text("${plugin.manifest.name} (${plugin.manifest.id})")
-                    Text(
-                        plugin.manifest.site?.domains?.joinToString(", ") ?: "no site",
-                        style = MaterialTheme.typography.labelSmall,
-                    )
+                    val siteDomains = plugin.manifest.site?.domains.orEmpty()
+                    val mediaHosts = plugin.manifest.site?.mediaHosts.orEmpty()
+                    // Show every host the plugin can reach. Confirming grants
+                    // access to both lists, so the user must see both up front.
+                    Text("Sites: ${siteDomains.joinToString(", ").ifBlank { "none" }}", style = MaterialTheme.typography.labelSmall)
+                    Text("Media: ${mediaHosts.joinToString(", ").ifBlank { "none" }}", style = MaterialTheme.typography.labelSmall)
                     if (!plugin.domainConfirmed) {
                         Button(onClick = { vm.confirmPluginDomain(plugin.manifest.id) }) {
-                            Text("Confirm domain")
+                            Text("Confirm ${siteDomains.size + mediaHosts.size} domains")
                         }
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {

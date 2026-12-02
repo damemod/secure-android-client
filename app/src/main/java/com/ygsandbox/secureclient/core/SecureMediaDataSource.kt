@@ -65,6 +65,7 @@ class SecureMediaDataSource(
         }
         val reply = NativeBridge.streamRangeDecoded(url, allowed, cursor, requestedEnd)
         when (reply.status) {
+            416 -> return C.RESULT_END_OF_INPUT
             206 -> {
                 val bytes = Base64.decode(reply.body, Base64.DEFAULT)
                 if (bytes.isEmpty()) return C.RESULT_END_OF_INPUT
@@ -81,10 +82,11 @@ class SecureMediaDataSource(
                 // Origin ignored Range: body starts at zero. Skip to the
                 // requested cursor so seeking still lands on the right byte.
                 val all = Base64.decode(reply.body, Base64.DEFAULT)
-                if (cursor >= all.size) return C.RESULT_END_OF_INPUT
+                val skip = cursor.coerceAtMost(all.size.toLong()).toInt()
+                if (skip >= all.size) return C.RESULT_END_OF_INPUT
                 pending = all
-                pendingOffset = cursor.toInt().coerceAtMost(all.size)
-                cursor = pendingOffset.toLong()
+                pendingOffset = skip
+                cursor = skip.toLong()
                 val n = minOf(readLength, pending.size - pendingOffset)
                 System.arraycopy(pending, pendingOffset, buffer, offset, n)
                 pendingOffset += n

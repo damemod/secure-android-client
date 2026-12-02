@@ -13,21 +13,45 @@ fn encode<T: serde::Serialize>(value: &crate::Result<T>) -> String {
     }
 }
 
+/// Upper bound for every string crossing the JNI boundary. A single page of
+/// HTML or a plugin manifest is well below this; anything larger is rejected
+/// before it can drive unbounded native allocation or parsing work.
+const MAX_ARG_BYTES: usize = 16 * 1024 * 1024;
+
 fn arg(env: &mut JNIEnv, value: JString) -> crate::Result<String> {
-    env.get_string(&value)
+    let s: String = env
+        .get_string(&value)
         .map(|s| s.into())
-        .map_err(|e| crate::CoreError::Parse(format!("jni string: {e}")))
+        .map_err(|e| crate::CoreError::Parse(format!("jni string: {e}")))?;
+    if s.len() > MAX_ARG_BYTES {
+        return Err(crate::CoreError::CapabilityDenied("input too large".into()));
+    }
+    Ok(s)
+}
+
+/// Runs native work so a panic never unwinds across the FFI boundary (which
+/// would abort the whole process). The panic payload is discarded and replaced
+/// by a stable error string; no native detail reaches the caller.
+fn guarded<F>(work: F) -> String
+where
+    F: FnOnce() -> String,
+{
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+        Ok(text) => text,
+        Err(_) => serde_json::json!({ "ok": false, "error": "native error" }).to_string(),
+    }
+}
+
+fn reply<T: serde::Serialize>(env: &mut JNIEnv, value: crate::Result<T>) -> jstring {
+    let text = guarded(|| encode(&value));
+    env.new_string(text)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
 }
 
 fn json_arg<T: serde::de::DeserializeOwned>(env: &mut JNIEnv, value: JString) -> crate::Result<T> {
     let s = arg(env, value)?;
     serde_json::from_str(&s).map_err(crate::CoreError::Json)
-}
-
-fn reply(env: &mut JNIEnv, value: String) -> jstring {
-    env.new_string(value)
-        .map(|s| s.into_raw())
-        .unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]
@@ -37,7 +61,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_importP
     raw: JString,
 ) -> jstring {
     let result = arg(&mut env, raw).and_then(|s| crate::plugin::import_manifest(s.as_bytes()));
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 #[no_mangle]
@@ -52,7 +76,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseLi
         let manifest: crate::model::PluginManifest = json_arg(&mut env, plugin)?;
         crate::parse::parse_listing(&html, &manifest)
     })();
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 #[no_mangle]
@@ -67,7 +91,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseDe
         let manifest: crate::model::PluginManifest = json_arg(&mut env, plugin)?;
         crate::parse::parse_detail(&html, &manifest)
     })();
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 #[no_mangle]
@@ -77,7 +101,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_validat
     raw: JString,
 ) -> jstring {
     let result = arg(&mut env, raw).and_then(|s| crate::bridge::validate_bridge_url(&s));
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 #[no_mangle]
@@ -96,7 +120,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchDo
         let relay = arg(&mut env, relay)?;
         crate::net::fetch_text_mode(&url, &allowed, &mode, &relay)
     })();
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 #[no_mangle]
@@ -115,7 +139,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeD
         let allowed: Vec<String> = json_arg(&mut env, allowed)?;
         crate::download::resume_download(std::path::Path::new(&root), &title, &url, &allowed)
     })();
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 /// Probe a media URL for its total length and content type without reading
@@ -143,7 +167,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_mediaMe
             content_type,
         })
     })();
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 /// Fetch one byte range of an allowlisted media URL for the local streaming
@@ -185,7 +209,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_streamR
             content_length: bytes.len() as u64,
         })
     })();
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 #[no_mangle]
@@ -202,7 +226,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchTh
         let allowed: Vec<String> = json_arg(&mut env, allowed)?;
         crate::image::fetch_thumbnail(std::path::Path::new(&root), &url, &allowed)
     })();
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 #[no_mangle]
@@ -220,7 +244,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_mediaPa
             .map(|s| s.to_string())
             .ok_or_else(|| crate::CoreError::Storage("path not utf8".into()))
     })();
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 #[no_mangle]
@@ -233,7 +257,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_clearTh
         let root = arg(&mut env, root)?;
         crate::image::clear_thumbnails(std::path::Path::new(&root))
     })();
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }
 
 #[derive(serde::Deserialize)]
@@ -317,5 +341,5 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
             ))),
         }
     })();
-    reply(&mut env, encode(&result))
+    reply(&mut env, result)
 }

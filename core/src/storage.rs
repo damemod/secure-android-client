@@ -58,10 +58,25 @@ pub fn save_settings(root: &Path, settings: &Settings) -> Result<()> {
 }
 
 pub fn load_plugins(root: &Path) -> Result<Vec<InstalledPlugin>> {
-    Ok(
-        read_json::<Vec<InstalledPlugin>>(&confined_path(root, "plugins.json")?)?
-            .unwrap_or_default(),
-    )
+    let plugins = read_json::<Vec<InstalledPlugin>>(&confined_path(root, "plugins.json")?)?
+        .unwrap_or_default();
+    // plugins.json lives in app-private storage, but a tampered or partially
+    // written file must never reach the runtime allowlist. Re-validate every
+    // manifest and drop entries whose stored checksum no longer matches the
+    // canonical manifest bytes.
+    let mut verified = Vec::with_capacity(plugins.len());
+    for plugin in plugins {
+        if crate::plugin::validate_manifest(&plugin.manifest).is_err() {
+            continue;
+        }
+        let canonical = serde_json::to_vec(&plugin.manifest)?;
+        let expected = crate::plugin::checksum(&canonical);
+        if expected != plugin.checksum {
+            continue;
+        }
+        verified.push(plugin);
+    }
+    Ok(verified)
 }
 
 pub fn save_plugins(root: &Path, plugins: &[InstalledPlugin]) -> Result<()> {
@@ -155,6 +170,37 @@ mod tests {
         assert_eq!(loaded.first().unwrap().id, "id50");
         assert!(load_cards(&root, "favorites").unwrap().is_empty());
         assert!(save_cards(&root, "unknown", &cards).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn tampered_plugin_checksum_is_dropped_on_load() {
+        let root = std::env::temp_dir().join(format!("sc-plugin-{}", std::process::id()));
+        let _ = fs::create_dir_all(&root);
+        let raw = r#"{
+          "schema":"1","id":"com.example.plugin.v1","name":"Example","version":"1.0.0",
+          "kind":"site","permissions":["network:example.invalid","media:media.example.invalid"],
+          "site":{
+            "domains":["example.invalid"],"media_hosts":["media.example.invalid"],
+            "endpoints":{"home":"https://{domain}/"},
+            "selectors":{
+              "card":{"selector":".item","extract":"text","multiple":true},
+              "cardTitle":{"selector":".title","extract":"text","multiple":false},
+              "cardLink":{"selector":"a","extract":"attr:href","multiple":false},
+              "detailTitle":{"selector":"h1","extract":"text","multiple":false},
+              "playerSource":{"selector":"source","extract":"attr:src","multiple":true}
+            }
+          }
+        }"#;
+        let mut plugin = crate::plugin::import_manifest(raw.as_bytes()).unwrap();
+        save_plugins(&root, &[plugin.clone()]).unwrap();
+        assert_eq!(load_plugins(&root).unwrap().len(), 1, "valid plugin loads");
+
+        // A stored plugin whose checksum no longer matches its manifest must
+        // never reach the runtime allowlist.
+        plugin.checksum = "deadbeef".into();
+        save_plugins(&root, &[plugin]).unwrap();
+        assert!(load_plugins(&root).unwrap().is_empty(), "tampered plugin dropped");
         let _ = fs::remove_dir_all(&root);
     }
 
