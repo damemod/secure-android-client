@@ -53,8 +53,13 @@ fn is_public_ip(ip: IpAddr) -> bool {
         }
         IpAddr::V6(v) => {
             let o = v.octets();
-            // IPv4-mapped addresses (::ffff:a.b.c.d) inherit the v4 policy.
+            // IPv4-mapped (::ffff:a.b.c.d) and legacy IPv4-compatible
+            // (::a.b.c.d) forms both embed a v4 address; neither may slip
+            // past the v4 policy (e.g. ::7f00:1 is loopback).
             if o[..10].iter().all(|b| *b == 0) && o[10] == 0xff && o[11] == 0xff {
+                return is_public_ip(IpAddr::V4(Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+            }
+            if o[..12].iter().all(|b| *b == 0) && o[12..16].iter().any(|b| *b != 0) {
                 return is_public_ip(IpAddr::V4(Ipv4Addr::new(o[12], o[13], o[14], o[15])));
             }
             !(v.is_loopback()
@@ -415,5 +420,10 @@ mod tests {
         assert!(!is_public_ip("fd00::1".parse().unwrap()));
         // IPv4-mapped IPv6 loopback must inherit the v4 rejection.
         assert!(!is_public_ip("::ffff:127.0.0.1".parse().unwrap()));
+        // IPv4-compatible IPv6 loopback (::7f00:1) embeds 127.0.0.1 too.
+        assert!(!is_public_ip("::7f00:1".parse().unwrap()));
+        assert!(!is_public_ip("::a00:1".parse().unwrap())); // ::10.0.0.1
+        // A genuinely public IPv6 address stays allowed.
+        assert!(is_public_ip("2606:4700:4700::1111".parse().unwrap()));
     }
 }

@@ -393,9 +393,12 @@ class AppViewModel(
                 .take(200)
                 .associate { it.first to it.second!! }
             _state.update { current ->
-                val currentIds = cards.map { it.id }.toSet()
-                val kept = current.thumbnails.filterKeys { it in currentIds }
-                it.copy(thumbnails = (kept + additions).take(300))
+                val currentIds = cards.map { card -> card.id }.toSet()
+                val kept = current.thumbnails.filterKeys { id -> id in currentIds }
+                val bounded = (kept + additions).entries.take(300).associate { entry ->
+                    entry.key to entry.value
+                }
+                current.copy(thumbnails = bounded)
             }
         }
     }

@@ -200,7 +200,10 @@ mod tests {
         // never reach the runtime allowlist.
         plugin.checksum = "deadbeef".into();
         save_plugins(&root, &[plugin]).unwrap();
-        assert!(load_plugins(&root).unwrap().is_empty(), "tampered plugin dropped");
+        assert!(
+            load_plugins(&root).unwrap().is_empty(),
+            "tampered plugin dropped"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
