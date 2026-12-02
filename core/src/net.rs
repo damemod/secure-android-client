@@ -81,6 +81,11 @@ pub fn fetch_range(
     let response = agent()
         .get(url)
         .set("User-Agent", AGENT)
+        .set("Accept", "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8")
+        .set("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.6")
+        .set("Sec-Fetch-Dest", "video")
+        .set("Sec-Fetch-Mode", "no-cors")
+        .set("Sec-Fetch-Site", "cross-site")
         .set("Range", header.as_str())
         .call()
         .map_err(|e| CoreError::Network(format!("range GET failed: {e}")))?;
