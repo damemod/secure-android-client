@@ -32,7 +32,7 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
     if !net::is_allowed_url(url, allowed) {
         return Err(CoreError::HostNotAllowed(url.to_string()));
     }
-    let name = format!("{}.mp4", safe_folder(clean_text(title, 60)));
+    let name = format!("{}.mp4", safe_folder(&clean_text(title, 60)));
     let path = confined_path(root, &name)?;
     let mut existing = 0u64;
     if path.exists() {
@@ -75,7 +75,7 @@ fn fs_metadata_len(path: &Path) -> Result<u64> {
 /// Verify a completed file is readable from the beginning; used by the UI
 /// before handing the path to the media player.
 pub fn verify_file(root: &Path, title: &str) -> Result<u64> {
-    let name = format!("{}.mp4", safe_folder(clean_text(title, 60)));
+    let name = format!("{}.mp4", safe_folder(&clean_text(title, 60)));
     let path = confined_path(root, &name)?;
     let mut file = File::open(&path)?;
     let mut buf = [0u8; 16];
