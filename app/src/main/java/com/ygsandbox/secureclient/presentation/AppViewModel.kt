@@ -250,8 +250,10 @@ class AppViewModel(
     fun onShowImagesChanged(value: Boolean) {
         persistSettings(_state.value.settings.copy(showImages = value))
         if (!value) {
-            runCatching { repo.clearThumbnails() }
             _state.update { it.copy(thumbnails = emptyMap()) }
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) { runCatching { repo.clearThumbnails() } }
+            }
         } else {
             loadThumbnails(_state.value.cards)
         }
@@ -390,7 +392,11 @@ class AppViewModel(
             val additions = pairs.filter { it.second != null }
                 .take(200)
                 .associate { it.first to it.second!! }
-            _state.update { it.copy(thumbnails = it.thumbnails + additions) }
+            _state.update { current ->
+                val currentIds = cards.map { it.id }.toSet()
+                val kept = current.thumbnails.filterKeys { it in currentIds }
+                it.copy(thumbnails = (kept + additions).take(300))
+            }
         }
     }
 
