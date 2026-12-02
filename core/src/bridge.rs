@@ -16,7 +16,9 @@ use url::Url;
 pub fn validate_bridge_url(raw: &str) -> Result<String> {
     let url = Url::parse(raw).map_err(|e| CoreError::PluginInvalid(format!("bridge url: {e}")))?;
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(CoreError::CapabilityDenied("credentials in bridge url".into()));
+        return Err(CoreError::CapabilityDenied(
+            "credentials in bridge url".into(),
+        ));
     }
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     if host.is_empty() {
@@ -27,7 +29,9 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
         "http" if is_loopback => {}
         "https" => {
             if host.parse::<IpAddr>().is_ok() {
-                return Err(CoreError::PluginInvalid("bridge https host is an IP".into()));
+                return Err(CoreError::PluginInvalid(
+                    "bridge https host is an IP".into(),
+                ));
             }
             if !valid_host(&host) {
                 return Err(CoreError::PluginInvalid("invalid bridge host".into()));
@@ -35,11 +39,17 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
             let lower = raw.to_ascii_lowercase();
             for known in ["allorigins", "corsproxy", "cors.eu.org", "cors-anywhere"] {
                 if lower.contains(known) {
-                    return Err(CoreError::PluginInvalid("public relay is not a bridge".into()));
+                    return Err(CoreError::PluginInvalid(
+                        "public relay is not a bridge".into(),
+                    ));
                 }
             }
         }
-        _ => return Err(CoreError::PluginInvalid("bridge must be https or local http".into())),
+        _ => {
+            return Err(CoreError::PluginInvalid(
+                "bridge must be https or local http".into(),
+            ))
+        }
     }
     Ok(url.to_string())
 }
