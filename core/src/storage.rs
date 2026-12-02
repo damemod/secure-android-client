@@ -115,9 +115,11 @@ mod tests {
     fn settings_round_trip_in_private_dir() {
         let root = std::env::temp_dir().join(format!("sc-test-{}", std::process::id()));
         let _ = fs::create_dir_all(&root);
-        let mut s = Settings::default();
-        s.quality = 1080;
-        s.hide_watched = false;
+        let s = Settings {
+            quality: 1080,
+            hide_watched: false,
+            ..Default::default()
+        };
         save_settings(&root, &s).unwrap();
         let loaded = load_settings(&root).unwrap();
         assert_eq!(loaded.quality, 1080);
