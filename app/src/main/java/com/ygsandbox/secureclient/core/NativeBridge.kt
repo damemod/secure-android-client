@@ -3,6 +3,7 @@ package com.ygsandbox.secureclient.core
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNamingStrategy
@@ -40,7 +41,10 @@ object NativeBridge {
 
     private inline fun <reified T> unwrap(raw: String): T {
         val data = envelope(raw).data ?: throw CoreException("empty core response")
-        return json.decodeFromJsonElement<T>(data)
+        // Pass the deserializer explicitly: the extension overload is ambiguous
+        // across kotlinx-serialization versions and resolved to the wrong
+        // signature on CI.
+        return json.decodeFromJsonElement(serializer<T>(), data)
     }
 
     /** Operations whose native return type is unit produce a null data field. */
