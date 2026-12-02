@@ -33,6 +33,11 @@ pub fn valid_host(host: &str) -> bool {
     if host.is_empty() || host.len() > 253 {
         return false;
     }
+    // IP literals are never valid hostnames here: accepting one would let a
+    // confirmed plugin domain turn into a private-network SSRF target.
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return false;
+    }
     // The `regex` crate has no lookaround, so the length cap is enforced by
     // the explicit check above rather than a `(?=...)` assertion.
     let host_re = Regex::new(
