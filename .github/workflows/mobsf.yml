@@ -55,23 +55,23 @@ jobs:
           set -euo pipefail
           APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
           if [ -z "$APK" ]; then echo "::error::No APK found"; exit 1; fi
-          KEY="mobsf-ci-key"
-          echo "Checking MobSF API..."
-          curl -sf http://127.0.0.1:8000/api_docs > /dev/null && echo "API reachable"
+          KEY=$(docker exec mobsf sh -c 'cat /root/.MobSF/secret 2>/dev/null || cat /home/mobsf/.MobSF/secret 2>/dev/null' \
+            | tr -d '\r\n' | grep -E '^[A-Za-z0-9]+$' | tail -1 || true)
+          if [ -z "$KEY" ]; then KEY="mobsf-ci-key"; fi
+          echo "Using MobSF API key length ${#KEY}"
           echo "Uploading $(basename "$APK") to MobSF"
-          curl -sS -X POST http://127.0.0.1:8000/api/v1/scan \
-            -H "Authorization: $KEY" -F "file=@$APK" -o mobsf-scan.json
-          cat mobsf-scan.json
-          HASH=$(python3 -c 'import json; print(json.load(open("mobsf-scan.json"))["hash"])')
+          UPLOAD=$(curl -sS -F "file=@$APK" \
+            http://127.0.0.1:8000/api/v1/upload -H "Authorization: $KEY")
+          echo "$UPLOAD"
+          HASH=$(python3 -c 'import sys,json; print(json.load(sys.stdin)["hash"])' <<< "$UPLOAD")
           echo "scan_hash=$HASH"
-          for i in $(seq 1 120); do
-            STATUS=$(curl -sf -X POST http://127.0.0.1:8000/api/v1/scan_status \
-              -H "Authorization: $KEY" -F "hash=$HASH" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("status",""))')
-            if [ "$STATUS" = "Scan completed" ]; then break; fi
-            sleep 5
-          done
-          curl -sf -X POST http://127.0.0.1:8000/api/v1/report_json \
-            -H "Authorization: $KEY" -F "hash=$HASH" -o mobsf-report.json
+          curl -sS -X POST http://127.0.0.1:8000/api/v1/scan \
+            -H "Authorization: $KEY" \
+            -d "scan_type=apk&file_name=$(basename "$APK")&hash=$HASH" \
+            -o mobsf-scan-result.json
+          cat mobsf-scan-result.json
+          curl -sS -X POST http://127.0.0.1:8000/api/v1/report_json \
+            -H "Authorization: $KEY" -d "hash=$HASH" -o mobsf-report.json
           python3 -c 'import json; d=json.load(open("mobsf-report.json")); print("score:", d.get("security_score","n/a"))'
 
       - name: Upload MobSF report
