@@ -741,7 +741,10 @@ class AppViewModel(
             e.message?.contains("os error 113", true) == true -> "Network unreachable"
         e.message?.contains("Connection", true) == true ||
             e.message?.contains("timed out", true) == true -> "Connection failed"
-        else -> fallback
+        // Surface the native error detail so real-device failures can be
+        // diagnosed instead of collapsing into an opaque fallback. The core
+        // never returns secrets or credentials in these messages.
+        else -> "$fallback: ${e.message?.take(160) ?: "unknown"}"
     }
 
     private fun toast(text: String) {

@@ -364,6 +364,30 @@ mod tests {
     /// first write is rejected as "path escaped root". This reproduces
     /// settings/plugins failing to persist for the lifetime of the install.
     #[test]
+    fn save_settings_through_nested_user_symlink() {
+        // Android filesDir.absolutePath is /data/user/0/<pkg>/files, where
+        // /data/user/0/<pkg> is a symlink to /data/data/<pkg>. Reproduce that
+        // exact shape: the root's PARENT is the symlink, root itself is real.
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("sc-nested-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let real_files = base.join("data/data/com.ygsandbox.secureclient/files");
+        fs::create_dir_all(&real_files).unwrap();
+        let real_pkg = base.join("data/data/com.ygsandbox.secureclient");
+        let user_pkg = base.join("user/0/com.ygsandbox.secureclient");
+        fs::create_dir_all(user_pkg.parent().unwrap()).unwrap();
+        symlink(&real_pkg, &user_pkg).unwrap();
+        let root = user_pkg.join("files"); // == filesDir.absolutePath
+
+        let s = crate::model::Settings::default();
+        save_settings(&root, &s).expect("save_settings must succeed through nested symlink");
+        let loaded = load_settings(&root).expect("load_settings must read it back");
+        assert_eq!(loaded.quality, s.quality);
+        assert!(real_files.join("settings.json").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn confined_path_allows_new_file_under_symlinked_root() {
         use std::os::unix::fs::symlink;
         let base = std::env::temp_dir().join(format!("sc-confine-{}", std::process::id()));

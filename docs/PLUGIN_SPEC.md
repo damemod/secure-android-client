@@ -19,9 +19,10 @@ extends the client in two ways:
   "version": "1.0.0",
   "kind": "site",
   "description": "Optional human readable summary",
-  "permissions": ["network:example.invalid"],
+  "permissions": ["network:example.invalid", "media:media.example.invalid"],
   "site": {
     "domains": ["example.invalid"],
+    "media_hosts": ["media.example.invalid"],
     "endpoints": {
       "home": "https://{domain}/",
       "search": "https://{domain}/search?q={query}&page={page}",
@@ -31,6 +32,7 @@ extends the client in two ways:
       "card": { "selector": ".video-item", "extract": "text", "multiple": true },
       "cardTitle": { "selector": ".title", "extract": "text", "multiple": false },
       "cardLink": { "selector": "a", "extract": "attr:href", "multiple": false },
+      "detailTitle": { "selector": "h1", "extract": "text", "multiple": false },
       "playerSource": { "selector": "source", "extract": "attr:src", "multiple": true }
     }
   }
