@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
                 AppScreen(
                     state = state,
                     vm = viewModel,
-                    onPickPluginFile = { pickPluginFile.launch("text/plain") },
+                    onPickPluginFile = { pickPluginFile.launch("*/*") },
                 )
             }
         }
