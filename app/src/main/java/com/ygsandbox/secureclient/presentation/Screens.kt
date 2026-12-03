@@ -32,7 +32,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -84,34 +84,43 @@ private fun CardList(
     vm: AppViewModel,
     showPager: Boolean = true,
 ) {
-    when {
-        state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        cards.isEmpty() -> EmptyState(onAddSource = { vm.onTab(Tab.Plugins) })
-        else -> LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 160.dp),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                horizontal = 12.dp, vertical = 8.dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(cards, key = { it.id }) { card ->
-                VideoCard(
-                    card = card,
-                    isFavorite = card.id in favoriteIds,
-                    thumbFile = thumbnailFile(state.thumbnails[card.id]),
-                    onOpen = { vm.openDetail(card.id) },
-                    onFavorite = { vm.onFavorite(card.id) },
-                )
-            }
-            if (showPager) {
-                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                    Pager(page = state.page, onPrev = vm::previousPage, onNext = vm::nextPage)
+    Box(Modifier.fillMaxSize()) {
+        if (cards.isEmpty() && !state.isLoading) {
+            EmptyState(onAddSource = { vm.onTab(Tab.Plugins) })
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 160.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 12.dp, vertical = 8.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(cards, key = { it.id }) { card ->
+                    VideoCard(
+                        card = card,
+                        isFavorite = card.id in favoriteIds,
+                        thumbFile = thumbnailFile(state.thumbnails[card.id]),
+                        onOpen = { vm.openDetail(card.id) },
+                        onFavorite = { vm.onFavorite(card.id) },
+                    )
+                }
+                if (showPager) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Pager(page = state.page, onPrev = vm::previousPage, onNext = vm::nextPage)
+                    }
                 }
             }
+        }
+        // A refresh keeps the previous cards visible and shows progress inline,
+        // so switching tabs/pages no longer blanks the screen into a spinner.
+        if (state.isLoading) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter),
+            )
         }
     }
 }

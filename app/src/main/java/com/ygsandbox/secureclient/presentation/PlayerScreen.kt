@@ -1,16 +1,23 @@
 package com.ygsandbox.secureclient.presentation
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +62,34 @@ fun PlayerScreen(
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
         }
+        Box(modifier = Modifier.align(Alignment.TopEnd)) {
+            FullscreenToggle()
+        }
+    }
+}
+
+/** Switches between portrait and landscape without recreating the Activity.
+ * configChanges in the manifest keeps the ExoPlayer instance alive across the
+ * rotation; the previous orientation is restored when the player closes. */
+@Composable
+private fun FullscreenToggle() {
+    val activity = LocalContext.current as? Activity
+    var landscape by remember { mutableStateOf(false) }
+    DisposableEffect(activity) {
+        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER }
+    }
+    IconButton(onClick = {
+        landscape = !landscape
+        activity?.requestedOrientation = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_USER
+        }
+    }) {
+        Icon(
+            imageVector = if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+            contentDescription = if (landscape) "Exit fullscreen" else "Fullscreen",
+        )
     }
 }
 
@@ -89,6 +124,9 @@ fun LocalPlayerScreen(
             modifier = Modifier.align(Alignment.TopStart),
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
+        Box(modifier = Modifier.align(Alignment.TopEnd)) {
+            FullscreenToggle()
         }
     }
 }

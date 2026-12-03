@@ -20,6 +20,10 @@ class SecureMediaDataSource(
     private val url: String,
     private val allowed: List<String>,
 ) : DataSource {
+    companion object {
+        private const val PREFETCH_BYTES = 2 * 1024 * 1024L
+    }
+
 
     private var cursor = 0L
     private var contentLength = C.LENGTH_UNSET.toLong()
@@ -59,10 +63,14 @@ class SecureMediaDataSource(
             return C.RESULT_END_OF_INPUT
         }
 
+        // ExoPlayer asks for small buffers (tens of KB). Issuing one native
+        // range request per read means dozens of cross-border round trips per
+        // second of playback. Prefetch a larger window once and serve the rest
+        // from `pending`, cutting network round trips by an order of magnitude.
         val requestedEnd = if (contentLength != C.LENGTH_UNSET.toLong()) {
-            minOf(cursor + readLength - 1, contentLength - 1)
+            minOf(cursor + PREFETCH_BYTES - 1, contentLength - 1)
         } else {
-            cursor + readLength - 1
+            cursor + PREFETCH_BYTES - 1
         }
         val reply = NativeBridge.streamRangeDecoded(url, allowed, cursor, requestedEnd)
         when (reply.status) {

@@ -9,7 +9,12 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-const CHUNK: u64 = 1024 * 1024;
+// Each range request carries fresh TLS/HTTP headers and a remote round trip.
+// A 1 MiB chunk meant ~33 sequential requests for a typical 30 MiB file on a
+// high-latency link. 8 MiB stays well under net::RANGE_READ_CAP (16 MiB) while
+// cutting request count roughly fourfold; partial chunks still terminate the
+// loop, so short files are unaffected.
+const CHUNK: u64 = 8 * 1024 * 1024;
 
 /// Map an arbitrary title to a safe filename: no separators, no control
 /// characters, no leading dots, bounded length.
