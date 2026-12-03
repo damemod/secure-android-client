@@ -91,23 +91,12 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
-      # Code scanning dashboard needs GitHub Advanced Security on private
-      # repos. Generate SARIF locally and publish it as an artifact so the
-      # gate is auditable regardless of the repository's visibility.
+      # Public repositories get code scanning for free. Upload results to the
+      # Security dashboard so alerts and branch-protection checks are enforced.
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v3
         with:
           category: '/language:java-kotlin'
-          upload: never
-          output: codeql-results
-
-      - name: Upload CodeQL SARIF
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: codeql-sarif
-          path: codeql-results/*.sarif
-          if-no-files-found: warn
 
   cargo-audit:
     name: Rust dependency audit
