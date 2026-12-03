@@ -20,6 +20,9 @@ object NativeBridge {
         namingStrategy = JsonNamingStrategy.SnakeCase
         ignoreUnknownKeys = true
         explicitNulls = false
+        // The native core uses serde structs whose fields are all required.
+        // Emitting defaults keeps Kotlin -> Rust payloads structurally complete.
+        encodeDefaults = true
     }
 
     init {

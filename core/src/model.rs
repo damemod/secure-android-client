@@ -29,6 +29,10 @@ pub struct Detail {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+// Kotlin's serializer may omit fields whose value equals its default. Missing
+// fields fall back to Settings::default(), keeping the JNI contract symmetric
+// and reading on-disk settings that predate a newly added field.
+#[serde(default)]
 pub struct Settings {
     pub bridge_url: String,
     pub autoplay: bool,
@@ -38,20 +42,15 @@ pub struct Settings {
     pub enabled_plugins: Vec<String>,
     pub confirmed_domains: Vec<String>,
     /// Theme selection: "system", "light", or "dark".
-    #[serde(default)]
     pub theme_mode: String,
     /// Color palette id: "dynamic", "indigo", "ocean", "forest", "rose",
     /// "amber", or "slate". Defaults to dynamic color.
-    #[serde(default = "default_palette")]
     pub palette: String,
     /// Reduce blue light with a warm overlay.
-    #[serde(default)]
     pub eye_comfort: bool,
     /// Load card thumbnails through the allowlisted native channel.
-    #[serde(default)]
     pub show_images: bool,
     /// Transport selection: "direct", "relay", or "auto" (direct then relay).
-    #[serde(default)]
     pub connection_mode: String,
 }
 
@@ -91,8 +90,16 @@ pub struct SelectorRule {
     pub selector: String,
     /// Either "text" or "attr:<name>" where name is a lowercase HTML attribute.
     /// Kept as a string so the validator can enforce the grammar explicitly.
+    /// Defaults to "text" when omitted; unknown fields are still rejected.
+    #[serde(default = "default_extract")]
     pub extract: String,
+    /// Defaults to a single match when omitted.
+    #[serde(default)]
     pub multiple: bool,
+}
+
+fn default_extract() -> String {
+    "text".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

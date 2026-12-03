@@ -38,6 +38,7 @@ jobs:
       - name: Start MobSF
         run: |
           docker run -d --name mobsf -p 8000:8000 \
+            -e MOBSF_API_KEY=mobsf-ci-key \
             opensecurity/mobile-security-framework-mobsf:latest
           for i in $(seq 1 120); do
             if curl -sf http://127.0.0.1:8000/api_docs >/dev/null 2>&1; then
@@ -54,15 +55,14 @@ jobs:
           set -euo pipefail
           APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
           if [ -z "$APK" ]; then echo "::error::No APK found"; exit 1; fi
-          KEY=$(docker exec mobsf python manage.py shell -c \
-            "from MobSF.settings import MOBSF_API_KEY; print(MOBSF_API_KEY)" 2>/dev/null | tail -1 | tr -d '\r')
-          if [ -z "$KEY" ]; then
-            echo "::error::Could not read MOBSF_API_KEY from container"
-            exit 1
-          fi
+          KEY="mobsf-ci-key"
+          echo "Checking MobSF API..."
+          curl -sf http://127.0.0.1:8000/api_docs > /dev/null && echo "API reachable"
           echo "Uploading $(basename "$APK") to MobSF"
-          HASH=$(curl -sf -X POST http://127.0.0.1:8000/api/v1/scan \
-            -H "Authorization: $KEY" -F "file=@$APK" | python3 -c 'import sys,json; print(json.load(sys.stdin)["hash"])')
+          curl -sS -X POST http://127.0.0.1:8000/api/v1/scan \
+            -H "Authorization: $KEY" -F "file=@$APK" -o mobsf-scan.json
+          cat mobsf-scan.json
+          HASH=$(python3 -c 'import json; print(json.load(open("mobsf-scan.json"))["hash"])')
           echo "scan_hash=$HASH"
           for i in $(seq 1 120); do
             STATUS=$(curl -sf -X POST http://127.0.0.1:8000/api/v1/scan_status \

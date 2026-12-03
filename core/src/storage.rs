@@ -230,6 +230,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn settings_deserialize_with_missing_fields_uses_defaults() {
+        // Kotlin's serializer omits fields equal to their default value.
+        // A payload containing only a subset must still deserialize.
+        let partial = r#"{"bridge_url":"","autoplay":false,"quality":720,"hide_watched":true,"download_dir":"","enabled_plugins":[],"confirmed_domains":[]}"#;
+        let s: Settings = serde_json::from_str(partial).expect("partial settings must parse");
+        assert_eq!(s.bridge_url, "");
+        assert_eq!(s.quality, 720);
+        assert!(s.hide_watched);
+        assert_eq!(s.theme_mode, "system");
+        assert_eq!(s.palette, "dynamic");
+        assert_eq!(s.connection_mode, "direct");
+
+        // Even an empty object falls back entirely to defaults.
+        let empty: Settings = serde_json::from_str("{}").expect("empty settings must parse");
+        assert_eq!(empty, Settings::default());
+    }
+
+    #[test]
     fn traversal_is_blocked_before_filesystem_access() {
         let root = Path::new("/tmp/secure-client-root");
         assert!(confined_path(root, "../secret").is_err());

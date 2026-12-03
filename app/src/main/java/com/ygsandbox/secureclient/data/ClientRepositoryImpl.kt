@@ -26,6 +26,8 @@ class ClientRepositoryImpl(
         namingStrategy = JsonNamingStrategy.SnakeCase
         ignoreUnknownKeys = true
         explicitNulls = false
+        // Keep plugin manifests structurally complete when crossing into serde.
+        encodeDefaults = true
     }
 
     override fun loadSettings(): Settings = native.storageLoadSettings(root)
