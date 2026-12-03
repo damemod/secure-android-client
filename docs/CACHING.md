@@ -1,0 +1,87 @@
+# Caching and eviction
+
+This client keeps every byte of user data on the device. Caches exist only to
+make browsing responsive and to survive process restarts; none of them is a
+network or capability source. This document records the current caches, their
+bounds, and the eviction rules, so behavior is predictable instead of implicit.
+
+## Layers
+
+### 1. Parsed card cache (memory)
+
+`AppViewModel.cardCache` is an `access-ordered LinkedHashMap<String, Card>`
+(`app/src/main/java/com/ygsandbox/secureclient/presentation/AppViewModel.kt:49`).
+
+- Capacity: **500 cards**, evicting the least-recently-used entry when `size > 500`.
+- Lifetime: process lifetime. Cleared when the process dies.
+- Purpose: supply `Card` payloads for favorites, history, and detail navigation
+  without re-parsing a page. It is keyed by card id and never used to authorize
+  a request.
+
+### 2. Thumbnail cache (memory + app-private files)
+
+`AppState.thumbnails` maps card id to an app-private relative path
+(`AppViewModel.kt:683-706`).
+
+- Per refresh: at most **200** thumbnails fetched (`additions.take(200)`).
+- Stored map capacity: **300** entries (`entries.take(300)`).
+- Scope: entries whose card ids are not in the current list are dropped on the
+  next update (`filterKeys { it.id in currentIds }`).
+- Files live under `filesDir/thumbs`, loaded by Coil from disk only — no network
+  image request is issued by the UI.
+- Concurrency: a `Semaphore(4)` caps simultaneous native thumbnail fetches so a
+  long list cannot saturate the IO pool.
+- **Disk eviction**: after each new thumbnail write, `core/src/image.rs`
+  `evict_old_thumbnails` counts files in `thumbs/` and, when it exceeds
+  **300**, deletes the oldest by modification time until back at the cap. This
+  bounds the on-disk cache independently of the UI, so browsing many different
+  listings cannot grow the directory without limit. Turning "Show thumbnails"
+  off clears the whole directory explicitly.
+
+### 3. Favorites and history snapshots (disk)
+
+`core/src/storage.rs:152-180` persists display payloads in
+`favorite_cards.json` / `history_cards.json`.
+
+- Capacity: **200 cards each**, keeping the most recent tail
+  (`cards[len-200..]`).
+- Lifetime: until removed by the user or overwritten by a newer save.
+- Authority: the id sets (`favorites.json`, `watched.json`) remain the source of
+  truth; these snapshot files are display data only.
+
+### 4. Downloads (disk)
+
+Completed media files are stored as `<safe-title>.mp4` under `filesDir` via
+`core/src/download.rs`. Names are sanitized and path-checked by
+`storage::confined_path`. A partial download is resumed with a Range request;
+since no server-side expiry applies, files persist until the user removes them.
+
+### 5. Request generation guards (staleness, not storage)
+
+`loadGeneration` and `thumbGeneration` (`AppViewModel.kt:58-59`) are integer
+counters incremented on every new request. A response whose generation no
+longer matches the current one is discarded. This prevents a slow earlier
+response from overwriting newer list or thumbnail state after the user switched
+tab, source, or page. This is a staleness rule rather than a size-bounded cache.
+
+## Eviction summary
+
+| Cache | Bound | Trigger | Lifetime |
+| --- | --- | --- | --- |
+| cardCache (memory) | 500 | LRU on insert | process |
+| thumbnails (memory map) | 300 | drop ids not in current list, then cap | until next list update |
+| thumbnails (disk files) | 300 | evict oldest by mtime on write; clear on toggle-off | persistent until evicted |
+| thumbnail fetch batch | 200 | per refresh | process |
+| favorites/history (disk) | 200 each | keep most recent tail | until user removes |
+| downloads (disk) | user-controlled | user removes | persistent |
+
+## Design rules
+
+1. Caches never grant capability. Every network request re-checks the confirmed
+   host allowlist in the native core, regardless of cached state.
+2. Bounds are fixed, not user-configurable, so a long-lived install cannot grow
+   without limit.
+3. A refresh keeps the previous list visible and shows a thin progress bar; the
+   view is not blanked while new data loads.
+4. Stale asynchronous results are dropped by generation counters, so a slow
+   response cannot resurrect an old tab or page.

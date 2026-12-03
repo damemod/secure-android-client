@@ -25,19 +25,6 @@ Scope:
    with the repository's commit/docs policy.
 5. Verify both locales render without truncation on narrow screens.
 
-### First-batch design contract items (deferred from design docs)
-1. Remove `io.coil-kt.coil3:coil-network-okhttp` dependency from
-   `app/build.gradle.kts`: image loading only uses local `File`, so the network
-   component is unnecessary attack surface.
-2. Consume `settings.quality` in the detail screen: currently the quality
-   buttons only set selection state; `playSource` never filters sources by it.
-   Wire quality -> source selection.
-3. Add `PullToRefreshBox` to the home screen; `AppViewModel.refreshHome()` exists.
-
-### Player controls
-ExoPlayer default `useController=true` currently. Add speed/volume/brightness/
-lock/quality controls using pure ExoPlayer APIs (no new dependencies).
-
 ### First-run onboarding (4 steps)
 Welcome -> import source -> confirm domains -> done. Reuse the existing file
 import and domain-confirmation flows.
@@ -47,6 +34,14 @@ import and domain-confirmation flows.
 - Plugin lifecycle: file import, serialised writes, checksum re-import confirm,
   feature-plugin enable, re-import dialog.
 - Visual redesign: palettes (dynamic preserved), tactile buttons, card grid.
-- Security gates: CodeQL (java-kotlin) + cargo-audit + MobSF workflows.
+- Security gates: CodeQL (java-kotlin, manual build) + cargo-audit + MobSF workflows.
 - CI build fixes: unsized write_json, download cap test, Theme.kt syntax,
-  missing Compose imports.
+  missing Compose imports, build-mode:none for compiled Kotlin.
+- First-batch design items: removed coil-network-okhttp; detail screen orders
+  sources by preferred quality; home has PullToRefreshBox.
+- Player controls: speed, volume, brightness, lock, fullscreen/rotation; rotation
+  no longer recreates the Activity.
+- Usability: refresh keeps the previous list visible with a thin progress bar;
+  prefetch 2 MiB per read and 8 MiB download chunks for high-latency links.
+- Caching: bounded memory/disk caches with eviction and staleness guards; see
+  [docs/CACHING.md](CACHING.md).

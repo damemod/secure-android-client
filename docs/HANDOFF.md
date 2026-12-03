@@ -1,0 +1,78 @@
+# Handoff
+
+State of the project and how to continue it. Written to survive a session
+restart; read this together with [README.md](../README.md),
+[docs/ROADMAP.md](ROADMAP.md), [docs/CACHING.md](CACHING.md), and
+[docs/PLUGIN_SPEC.md](PLUGIN_SPEC.md).
+
+## Repository and delivery
+
+- Remote: `damemod/secure-android-client` (public). Work branch:
+  `fix/network-hardening-and-kotlin-build`. PR #1 targets `main`.
+- Commit identity: `damemod` / `damemod@users.noreply.github.com`, set with
+  `git -c` per command (never written to global config).
+- The credential for git push is read at push time by `/tmp/.dsh_askpass.sh`
+  from a local notes file. It is never echoed or committed. On a fresh session
+  this helper must be recreated; do not persist the token in the repo.
+- Debug APK is a CI artifact (`debug-apk`) from the `core` workflow. It is
+  downloaded with the GitHub API `/zip` endpoint; a raw
+  `archive_download_url` request must drop the `Authorization` header on the
+  Azure blob redirect or it returns 401. Delivered copies live under
+  `/sdcard/Download/DSH-Go/`.
+- Source plugins are delivered as plain-text manifests under the same folder;
+  the user imports them from the app's plugin screen.
+
+## Build notes
+
+- One-shot push helper: `bash /root/workspace/.git-dsh-push.sh "<message>"` at
+  the workspace level. It checks Rust fmt/clippy when Rust files changed,
+  checks Kotlin brace balance, commits with the fixed identity, and retries
+  push on TLS errors. Given flaky TLS, foreground retry is more reliable than
+  a backgrounded job.
+- Local machine has no Android NDK and cannot assemble an APK; CI is the source
+  of truth for Kotlin/native compilation. `cargo fmt/clippy/test` can run
+  locally with rustup stable.
+- Never stage build outputs: `core/target/`, `.gradle/`, `app/build/` are
+  ignored; stage changed files explicitly.
+
+## What is done
+
+- Rust core: domain allowlist with public-IP resolver, redirect disabled,
+  TLS-only transport; zero-injection selector-based parser; confined local
+  storage; resumable range downloader; bounded thumbnail cache with disk
+  eviction; JNI surface. 45 unit tests + integration tests pass.
+- Kotlin UI: Compose Clean Architecture (presentation/domain/data/core),
+  home/search/saved/history/offline tabs, pull-to-refresh, detail with
+  preferred-quality ordering, plugin import with domain confirmation and
+  checksum re-import prompt, feature-plugin sort/filter, streaming and offline
+  playback with rotation + fullscreen + speed/volume/brightness/lock controls,
+  seven palettes plus dynamic color and eye-comfort mode.
+- Persistence: all writes serialized on a single dispatcher; generation
+  counters discard stale async results; first-write path normalization fixed.
+- CI gates: `core` (fmt, clippy, test, cargo-ndk, assembleDebug), `security`
+  (CodeQL java-kotlin with manual build + cargo-audit), and a MobSF workflow.
+  All green on the current branch head; the repository is public so CodeQL
+  uploads to code scanning.
+
+## Open work / candidates
+
+1. Localization: UI strings are still hard-coded English. `docs/ROADMAP.md`
+   has the extraction plan. Note the app currently has no appcompat/locale
+   dependency; choose `AppCompatDelegate.setApplicationLocales` (adds
+   appcompat) or a platform `LocaleManager` approach and handle older APIs.
+2. First-run onboarding (welcome → import → confirm domains → done) is not
+   implemented; reuse the existing file-import and domain-confirm flows.
+3. "Should-have" settings and UI polish informed by reference apps remain
+   subjective; security and privacy constraints must not be relaxed for them.
+4. Merge PR #1 to `main` only after CI is green on the branch head.
+
+## Invariants to preserve
+
+- Caches never grant capability: every network request re-checks the confirmed
+  host allowlist in the native core.
+- No WebView, no site JavaScript, no telemetry, no advertising/analytics SDK.
+- Minimal permissions (`INTERNET`, `ACCESS_NETWORK_STATE`) and TLS-only
+  transport except the loopback relay.
+- All user data stays in app-private storage; no path may escape `filesDir`.
+- Code, docs, and commit messages stay technology-neutral: no site names,
+  URLs, or adult terms.

@@ -11,6 +11,9 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 const MAX_IMAGE: u64 = 5 * 1024 * 1024;
+/// Upper bound on cached thumbnail files on disk. Matches the UI map cap so a
+/// long browsing session cannot grow the thumbs directory without limit.
+const MAX_CACHED_THUMBS: usize = 300;
 
 fn allowed_image_type(value: &str) -> Option<&'static str> {
     let mime = value
@@ -76,7 +79,36 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
     let tmp = path.with_extension(format!("{ext}.tmp"));
     std::fs::write(&tmp, &bytes)?;
     std::fs::rename(&tmp, &path)?;
+    evict_old_thumbnails(root)?;
     Ok(rel)
+}
+
+/// Keep the on-disk thumbnail cache bounded. When the directory holds more
+/// than MAX_CACHED_THUMBS files, delete the oldest by modification time until
+/// it is back at the cap. A failed stat is treated as oldest so a broken entry
+/// is removed first rather than blocking eviction.
+fn evict_old_thumbnails(root: &Path) -> Result<()> {
+    let dir = confined_path(root, "thumbs")?;
+    if !dir.exists() {
+        return Ok(());
+    }
+    let mut entries: Vec<_> = std::fs::read_dir(&dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .map(|e| {
+            let modified = e.metadata().and_then(|m| m.modified()).ok();
+            (modified, e.path())
+        })
+        .collect();
+    if entries.len() <= MAX_CACHED_THUMBS {
+        return Ok(());
+    }
+    entries.sort_by_key(|entry| entry.0);
+    let excess = entries.len() - MAX_CACHED_THUMBS;
+    for (_, path) in entries.into_iter().take(excess) {
+        let _ = std::fs::remove_file(path);
+    }
+    Ok(())
 }
 
 fn image_path(root: &Path, relative: &str) -> Result<PathBuf> {
@@ -121,6 +153,39 @@ mod tests {
         // is_allowed_url passes for the allowed host; existing file short-circuits
         // before any network call, so this returns the cached path.
         assert_eq!(fetch_thumbnail(&root, url, &allowed).unwrap(), rel);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn eviction_keeps_newest_and_drops_oldest() {
+        let root = std::env::temp_dir().join(format!("thumb-evict-{}", std::process::id()));
+        let dir = root.join("thumbs");
+        let _ = std::fs::create_dir_all(&dir);
+        // Write a small batch of "old" files, then let their mtime settle
+        // before writing the rest, so ordering is deterministic without a
+        // clock-setting dependency.
+        for i in 0..5 {
+            std::fs::write(dir.join(format!("old_{i:03}.png")), b"x").unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        for i in 0..MAX_CACHED_THUMBS {
+            std::fs::write(dir.join(format!("new_{i:03}.png")), b"x").unwrap();
+        }
+        evict_old_thumbnails(&root).unwrap();
+        let remaining: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(remaining.len(), MAX_CACHED_THUMBS);
+        // Exactly the five oldest are gone; none of the newer files were
+        // removed, so the cache stays at the cap with recent content.
+        for i in 0..5 {
+            assert!(!remaining
+                .iter()
+                .any(|n| n.starts_with(&format!("old_{i:03}"))));
+        }
+        assert!(remaining.iter().any(|n| n.starts_with("new_")));
         let _ = std::fs::remove_dir_all(&root);
     }
 
