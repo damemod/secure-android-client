@@ -22,6 +22,11 @@ class SecureMediaDataSource(
 ) : DataSource {
     companion object {
         private const val PREFETCH_BYTES = 2 * 1024 * 1024L
+        // The native range call buffers the whole requested window before it
+        // returns. A 2 MiB first request stalls startup on slow links, so the
+        // first read (and every seek, which reopens the source) asks for just
+        // enough to fill ExoPlayer's initial buffers, then prefetches the rest.
+        private const val INITIAL_RANGE_BYTES = 64 * 1024L
     }
 
 
@@ -30,12 +35,14 @@ class SecureMediaDataSource(
     private var sourceUri: Uri? = null
     private var pending: ByteArray = ByteArray(0)
     private var pendingOffset = 0
+    private var primed = false
 
     override fun open(dataSpec: DataSpec): Long {
         cursor = dataSpec.position
         sourceUri = dataSpec.uri
         pending = ByteArray(0)
         pendingOffset = 0
+        primed = false
         val meta = NativeBridge.mediaMetaDecoded(url, allowed)
         contentLength = if (meta.length > 0) meta.length else C.LENGTH_UNSET.toLong()
         if (contentLength != C.LENGTH_UNSET.toLong() && cursor >= contentLength) {
@@ -67,12 +74,14 @@ class SecureMediaDataSource(
         // range request per read means dozens of cross-border round trips per
         // second of playback. Prefetch a larger window once and serve the rest
         // from `pending`, cutting network round trips by an order of magnitude.
+        val window = if (primed) PREFETCH_BYTES else INITIAL_RANGE_BYTES
         val requestedEnd = if (contentLength != C.LENGTH_UNSET.toLong()) {
-            minOf(cursor + PREFETCH_BYTES - 1, contentLength - 1)
+            minOf(cursor + window - 1, contentLength - 1)
         } else {
-            cursor + PREFETCH_BYTES - 1
+            cursor + window - 1
         }
         val reply = NativeBridge.streamRangeDecoded(url, allowed, cursor, requestedEnd)
+        primed = true
         when (reply.status) {
             416 -> return C.RESULT_END_OF_INPUT
             206 -> {
