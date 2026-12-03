@@ -9,6 +9,15 @@ use crate::sanitize::clean_text;
 use crate::storage::confined_path;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// Refresh a file's modification time to `now` (or to an explicit instant in
+/// tests). Touching on a cache hit keeps LRU eviction honest: an often-read
+/// file must not look old just because it was fetched long ago.
+fn touch(path: &Path, when: SystemTime) -> std::io::Result<()> {
+    let times = std::fs::FileTimes::new().set_modified(when);
+    std::fs::set_times(path, times)
+}
 
 const MAX_IMAGE: u64 = 5 * 1024 * 1024;
 /// Upper bound on cached thumbnail files on disk. Matches the UI map cap so a
@@ -59,6 +68,12 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
                 .map(|m| m.is_file() && m.len() > 0)
                 .unwrap_or(false)
             {
+                // Refresh mtime so a cache hit participates in LRU eviction.
+                // Without this, a file fetched once and only ever hit stays
+                // the oldest by mtime, so eviction deletes it while it is
+                // still shown in the current list and the card has no local
+                // image to load.
+                let _ = touch(&cached_path, SystemTime::now());
                 return Ok(cached_rel);
             }
         }
@@ -79,7 +94,7 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
     let tmp = path.with_extension(format!("{ext}.tmp"));
     std::fs::write(&tmp, &bytes)?;
     std::fs::rename(&tmp, &path)?;
-    evict_old_thumbnails(root)?;
+    evict_old_thumbnails(root, Some(&path))?;
     Ok(rel)
 }
 
@@ -87,12 +102,17 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
 /// than MAX_CACHED_THUMBS files, delete the oldest by modification time until
 /// it is back at the cap. A failed stat is treated as oldest so a broken entry
 /// is removed first rather than blocking eviction.
-fn evict_old_thumbnails(root: &Path) -> Result<()> {
+///
+/// `keep` is the file written by the fetch that triggered this pass. It is
+/// excluded from deletion: if the device clock stepped back, the just-written
+/// file can carry an mtime older than cached entries, and blindly taking the
+/// oldest N would delete the image the caller is about to display.
+fn evict_old_thumbnails(root: &Path, keep: Option<&Path>) -> Result<()> {
     let dir = confined_path(root, "thumbs")?;
     if !dir.exists() {
         return Ok(());
     }
-    let mut entries: Vec<_> = std::fs::read_dir(&dir)?
+    let all: Vec<_> = std::fs::read_dir(&dir)?
         .filter_map(|e| e.ok())
         .filter(|e| e.path().is_file())
         .map(|e| {
@@ -100,12 +120,19 @@ fn evict_old_thumbnails(root: &Path) -> Result<()> {
             (modified, e.path())
         })
         .collect();
-    if entries.len() <= MAX_CACHED_THUMBS {
+    let mut evictable: Vec<_> = all
+        .into_iter()
+        .filter(|(_, p)| keep.map(|k| p != k).unwrap_or(true))
+        .collect();
+    // Count the kept file toward the cap: the directory may hold at most
+    // MAX_CACHED_THUMBS including it.
+    let protected = usize::from(keep.is_some());
+    if evictable.len() + protected <= MAX_CACHED_THUMBS {
         return Ok(());
     }
-    entries.sort_by_key(|entry| entry.0);
-    let excess = entries.len() - MAX_CACHED_THUMBS;
-    for (_, path) in entries.into_iter().take(excess) {
+    let excess = evictable.len() + protected - MAX_CACHED_THUMBS;
+    evictable.sort_by_key(|entry| entry.0);
+    for (_, path) in evictable.into_iter().take(excess) {
         let _ = std::fs::remove_file(path);
     }
     Ok(())
@@ -128,6 +155,7 @@ pub fn clear_thumbnails(root: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, UNIX_EPOCH};
 
     #[test]
     fn only_known_image_types_map_to_extension() {
@@ -171,7 +199,7 @@ mod tests {
         for i in 0..MAX_CACHED_THUMBS {
             std::fs::write(dir.join(format!("new_{i:03}.png")), b"x").unwrap();
         }
-        evict_old_thumbnails(&root).unwrap();
+        evict_old_thumbnails(&root, None).unwrap();
         let remaining: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())
@@ -186,6 +214,40 @@ mod tests {
                 .any(|n| n.starts_with(&format!("old_{i:03}"))));
         }
         assert!(remaining.iter().any(|n| n.starts_with("new_")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn eviction_keeps_the_just_written_file_even_with_old_mtime() {
+        // Simulate a device clock step-back: the freshly written file has the
+        // oldest mtime. It must survive eviction because the caller is about
+        // to display it.
+        let root = std::env::temp_dir().join(format!("thumb-keep-{}", std::process::id()));
+        let dir = root.join("thumbs");
+        let _ = std::fs::create_dir_all(&dir);
+        let kept = dir.join("just_written.png");
+        std::fs::write(&kept, b"fresh").unwrap();
+        touch(&kept, UNIX_EPOCH + Duration::from_secs(1)).unwrap();
+        let mut newer: Vec<_> = (0..MAX_CACHED_THUMBS)
+            .map(|i| dir.join(format!("cached_{i:03}.png")))
+            .collect();
+        for path in &newer {
+            std::fs::write(path, b"x").unwrap();
+            touch(path, UNIX_EPOCH + Duration::from_secs(2_000_000_000)).unwrap();
+        }
+        evict_old_thumbnails(&root, Some(&kept)).unwrap();
+        assert!(kept.exists(), "just-written file was evicted");
+        let remaining: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(remaining.len(), MAX_CACHED_THUMBS);
+        newer.retain(|p| p.exists());
+        assert!(
+            newer.len() < MAX_CACHED_THUMBS,
+            "no cached file was evicted"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

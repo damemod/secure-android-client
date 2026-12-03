@@ -12,8 +12,9 @@ use std::path::Path;
 // Each range request carries fresh TLS/HTTP headers and a remote round trip.
 // A 1 MiB chunk meant ~33 sequential requests for a typical 30 MiB file on a
 // high-latency link. 8 MiB stays well under net::RANGE_READ_CAP (16 MiB) while
-// cutting request count roughly fourfold; partial chunks still terminate the
-// loop, so short files are unaffected.
+// cutting request count roughly fourfold. A short 206 does NOT end the loop
+// when Content-Range reports a larger total — the server may cap each response
+// below the requested window while bytes remain.
 const CHUNK: u64 = 8 * 1024 * 1024;
 
 /// Map an arbitrary title to a safe filename: no separators, no control
@@ -56,9 +57,14 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
     let mut cursor = existing;
     loop {
         let end = cursor.saturating_add(CHUNK).saturating_sub(1);
-        let (status, bytes) = net::fetch_range(url, allowed, cursor, end)?;
-        // 206 = Partial Content. Any other status means the server restarted
-        // from zero; discard the stale partial file and start over once.
+        let (status, bytes, total) = net::fetch_range(url, allowed, cursor, end)?;
+        // 416 means the requested offset is at/after EOF: the file is complete.
+        // It must be handled before the generic non-206 branch, which discards
+        // the file for origins that ignored Range.
+        if status == 416 {
+            break;
+        }
+        // Any other non-206 status means the server restarted from zero.
         if status != 206 {
             // The origin ignored Range: bytes is the full body from offset zero.
             // If it reached the reader cap we cannot tell a complete response
@@ -81,7 +87,15 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
         }
         file.write_all(&bytes)?;
         cursor += bytes.len() as u64;
-        if (bytes.len() as u64) < CHUNK {
+        // Completion comes from the authoritative Content-Range total, not a
+        // short body: an origin may cap each 206 below the requested 8 MiB
+        // while bytes remain. Only when the total is unknown is a short body
+        // the best available EOF signal.
+        if total > 0 {
+            if cursor >= total {
+                break;
+            }
+        } else if (bytes.len() as u64) < CHUNK {
             break;
         }
     }

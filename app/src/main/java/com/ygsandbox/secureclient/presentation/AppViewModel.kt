@@ -128,16 +128,36 @@ class AppViewModel(
     }
 
     fun onTab(tab: Tab) {
+        val previous = _state.value.tab
         // Filters are scoped to the current list; leaving a tab must clear them
         // or a category chosen on Saved would silently narrow Home with no chip
         // visible to explain the truncated list.
         _state.update {
             it.copy(
-                tab = tab, message = null, page = 1,
+                tab = tab, message = null,
                 selectedCategory = "", selectedStatus = "",
             )
         }
-        if (tab == Tab.Home) refreshHome()
+        when (tab) {
+            Tab.Home -> refreshHome()
+            // Returning to Search after visiting another tab must restore the
+            // current query at its page, not keep a stale page-1 label over
+            // page-3 cards. Re-run the search so state and results agree.
+            Tab.Search -> if (previous != Tab.Search && _state.value.query.isNotBlank()) {
+                submitSearch(_state.value.query, _state.value.page)
+            }
+            else -> Unit
+        }
+    }
+
+    /** Pull-to-refresh acts on the visible list: Home reloads page one, Search
+     * re-runs the current query. Using refreshHome() unconditionally made a
+     * pull on Search load the home listing and overwrite the results. */
+    fun refreshCurrent() {
+        when (_state.value.tab) {
+            Tab.Search -> submitSearch(_state.value.query, 1)
+            else -> refreshHome()
+        }
     }
 
     fun onPluginSelected(id: String) {
@@ -189,12 +209,12 @@ class AppViewModel(
         )
     }
 
-    fun submitSearch(query: String) {
+    fun submitSearch(query: String, page: Int = 1) {
         val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
-        _state.update { it.copy(query = query, page = 1, tab = Tab.Search) }
+        _state.update { it.copy(query = query, page = page, tab = Tab.Search) }
         val options = buildFetchOptions(_state.value.settings)
         runIo(
-            block = { search(plugin, query, 1, options) },
+            block = { search(plugin, query, page, options) },
             errorMessage = R.string.msg_search_failed,
             onSuccess = ::applyCards,
         )
@@ -661,10 +681,19 @@ class AppViewModel(
         // "hide watched" preference is applied. They are declarative-only.
         val featured = applyFeaturePlugins(cards, _state.value.plugins)
         val shown = filterWatched(featured, holder.watched(), _state.value.settings.hideWatched)
-        _state.update {
-            it.copy(
+        val categories = CardCategories.collect(cards)
+        _state.update { current ->
+            // A category chosen on the previous list may not exist in the new
+            // one. Keep it only when the new list still offers it; otherwise a
+            // hidden chip would leave the list filtered with no way to reset.
+            val category = if (current.selectedCategory in categories) {
+                current.selectedCategory
+            } else {
+                ""
+            }
+            current.copy(
                 cards = shown,
-                availableCategories = CardCategories.collect(cards),
+                selectedCategory = category,
                 isLoading = false,
             )
         }
@@ -729,8 +758,10 @@ class AppViewModel(
             }
             val result = withContext(Dispatchers.IO) { runCatching(block) }
             if (!holder.isCurrentLoad(generation)) {
-                // A superseded refresh must not leave the indicator spinning.
-                if (refreshing) _state.update { it.copy(isRefreshing = false) }
+                // A superseded request owns no UI state: the newer request that
+                // replaced it is responsible for clearing the refresh flag.
+                // Clearing it here would hide the indicator while the newer
+                // request is still running.
                 return@launch
             }
             result.fold(

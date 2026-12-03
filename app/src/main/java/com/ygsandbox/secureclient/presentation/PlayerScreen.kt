@@ -87,7 +87,7 @@ fun PlayerScreen(
         )
         Box(modifier = Modifier.align(Alignment.TopStart)) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
         }
         Box(modifier = Modifier.align(Alignment.TopEnd)) {
@@ -161,20 +161,20 @@ private fun PlayerControls(
         }) {
             Icon(
                 if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                contentDescription = if (muted) "Unmute" else "Mute",
+                contentDescription = stringResource(if (muted) R.string.unmute else R.string.mute),
             )
         }
         IconButton(onClick = {
             dimmed = !dimmed
             applyBrightness(dimmed)
         }) {
-            Icon(Icons.Filled.BrightnessMedium, contentDescription = "Brightness")
+            Icon(Icons.Filled.BrightnessMedium, contentDescription = stringResource(R.string.brightness))
         }
         IconButton(onClick = {
             locked = true
             playerView.useController = false
         }) {
-            Icon(Icons.Filled.Lock, contentDescription = "Lock controls")
+            Icon(Icons.Filled.Lock, contentDescription = stringResource(R.string.lock_controls))
         }
     }
 }
@@ -199,7 +199,7 @@ private fun FullscreenToggle() {
     }) {
         Icon(
             imageVector = if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-            contentDescription = if (landscape) "Exit fullscreen" else "Fullscreen",
+            contentDescription = stringResource(if (landscape) R.string.exit_fullscreen else R.string.fullscreen),
         )
     }
 }
@@ -240,7 +240,7 @@ fun LocalPlayerScreen(
         )
         Box(modifier = Modifier.align(Alignment.TopStart)) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
         }
         Box(modifier = Modifier.align(Alignment.TopEnd)) {

@@ -93,12 +93,16 @@ private fun CardList(
 ) {
     var statusCardId by remember { mutableStateOf<String?>(null) }
     val loading = state.isLoading && showLoading
+    // Derive categories from the list this composable actually shows. A global
+    // category list populated by a network fetch is empty on a cold Saved tab
+    // and would show another screen's categories after navigation.
+    val categories = remember(cards) { CardCategories.collect(cards) }
     // Category chips filter over already-loaded cards only. No refetch and no
     // host check is involved — an empty selection shows the full list.
     val shown = if (state.selectedCategory.isBlank()) cards
     else cards.filter { CardCategories.matches(it, state.selectedCategory) }
     Column(Modifier.fillMaxSize()) {
-    if (showCategories && state.availableCategories.isNotEmpty()) {
+    if (showCategories && categories.isNotEmpty()) {
         androidx.compose.foundation.lazy.LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
@@ -111,7 +115,7 @@ private fun CardList(
                     label = { Text(stringResource(R.string.all_categories)) },
                 )
             }
-            items(state.availableCategories, key = { it }) { category ->
+            items(categories, key = { it }) { category ->
                 FilterChip(
                     selected = state.selectedCategory == category,
                     onClick = { vm.onCategorySelected(category) },
@@ -269,7 +273,7 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
     val favoriteIds = state.favorites.map { it.id }.toSet()
     PullToRefreshBox(
         isRefreshing = state.isRefreshing,
-        onRefresh = { vm.refreshHome() },
+        onRefresh = { vm.refreshCurrent() },
         modifier = Modifier.fillMaxSize(),
     ) {
     Column(Modifier.fillMaxSize()) {

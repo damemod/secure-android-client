@@ -265,14 +265,18 @@ pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
 }
 
 /// Fetch one byte range of an allowlisted https resource. Returns
-/// (http_status, bytes); a 200 means the origin ignored the Range header and
-/// the caller must restart the file from zero.
+/// (http_status, bytes, total). A 200 means the origin ignored the Range
+/// header and the caller must restart the file from zero. `total` is the
+/// Content-Range total when the origin reports one, otherwise 0 (unknown).
+/// Callers must use `total` — not a short body length — to decide completion:
+/// a server may legally answer a large requested range with fewer bytes while
+/// more data remains.
 pub fn fetch_range(
     url: &str,
     allowed: &[String],
     start: u64,
     end_inclusive: u64,
-) -> Result<(u16, Vec<u8>)> {
+) -> Result<(u16, Vec<u8>, u64)> {
     assert_allowed(url, allowed)?;
     if end_inclusive < start {
         return Err(CoreError::Network("invalid range".into()));
@@ -296,17 +300,31 @@ pub fn fetch_range(
         .call()
     {
         Ok(r) => r,
-        Err(ureq::Error::Status(416, _response)) => return Ok((416, Vec::new())),
+        Err(ureq::Error::Status(416, response)) => {
+            let total = response
+                .header("Content-Range")
+                .and_then(|cr| cr.rsplit('/').next())
+                .and_then(|t| t.parse::<u64>().ok())
+                .unwrap_or(0);
+            return Ok((416, Vec::new(), total));
+        }
         Err(e) => return Err(CoreError::Network(format!("range GET failed: {e}"))),
     };
     let status = response.status();
+    // Content-Range "bytes start-end/total"; "/*" means unknown. Only a
+    // numeric total is trustworthy for a completion decision.
+    let total = response
+        .header("Content-Range")
+        .and_then(|cr| cr.rsplit('/').next())
+        .and_then(|t| t.parse::<u64>().ok())
+        .unwrap_or(0);
     let mut body = Vec::new();
     response
         .into_reader()
         .take(RANGE_READ_CAP)
         .read_to_end(&mut body)
         .map_err(|e| CoreError::Network(format!("range read failed: {e}")))?;
-    Ok((status, body))
+    Ok((status, body, total))
 }
 
 /// Fetch one allowlisted image with strict size and content-type handling.

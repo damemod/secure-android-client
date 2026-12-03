@@ -42,8 +42,6 @@ data class AppState(
     val thumbnails: Map<String, String> = emptyMap(),
     val watchedIds: Set<String> = emptySet(),
     val favoriteIds: Set<String> = emptySet(),
-    /** Local badge categories aggregated from loaded display data only. */
-    val availableCategories: List<String> = emptyList(),
     /** Empty means no category filter; selecting one narrows the visible list. */
     val selectedCategory: String = "",
     /** Per-item collection status (watching / planned / ...), local-only. */

@@ -5,7 +5,8 @@ Deferred work tracked here so it survives session restarts. Order reflects prior
 
 ## Pending
 
-- Merge PR #1 and address review feedback (CodeRabbit is enabled on the PR).
+- Merge PR #2 and address review feedback (CodeRabbit is enabled on the PR);
+  PR #1 is already merged to `main`.
 
 ## Done
 - Localization (i18n): all user-facing literals in `presentation/` are resource

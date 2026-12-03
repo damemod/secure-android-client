@@ -47,7 +47,7 @@
     <string name="save_relay">保存中继</string>
     <string name="open_relay">开放中继</string>
     <string name="relay_hint">第三方中继可以看到你的请求。请选择自己的端点，并在其条款与适用法律范围内使用。域名确认对每个请求仍然生效。</string>
-    <string name="auto_hint">自动：先直连，再尝试中继。确认域名仍会拦截每一个请求。</string>
+    <string name="auto_hint">自动：先直连，再尝试中继。每个请求仍须通过已确认域名检查。</string>
     <string name="language">语言</string>
     <string name="language_system">跟随系统</string>
     <string name="language_en">English</string>

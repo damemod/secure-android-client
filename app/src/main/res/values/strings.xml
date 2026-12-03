@@ -47,7 +47,7 @@
     <string name="save_relay">Save relay</string>
     <string name="open_relay">Open relay</string>
     <string name="relay_hint">Third-party relays can see your requests. Pick your own endpoint and use it under its terms and applicable law. Domain confirmation still applies to every request.</string>
-    <string name="auto_hint">auto: try direct, then relay. Confirming domains still blocks every request.</string>
+    <string name="auto_hint">Auto: try direct, then relay. Every request is still checked against confirmed domains.</string>
     <string name="language">Language</string>
     <string name="language_system">System</string>
     <string name="language_en">English</string>

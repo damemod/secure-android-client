@@ -8,7 +8,8 @@ restart; read this together with [README.md](../README.md),
 ## Repository and delivery
 
 - Remote: `damemod/secure-android-client` (public). Work branch:
-  `fix/network-hardening-and-kotlin-build`. PR #1 targets `main`.
+  `fix/network-hardening-and-kotlin-build`. PR #2 targets `main` (PR #1 was
+  already merged to `main`).
 - Commit identity: `damemod` / `damemod@users.noreply.github.com`, set with
   `git -c` per command (never written to global config).
 - The credential for git push is read at push time by `/tmp/.dsh_askpass.sh`
@@ -81,7 +82,7 @@ restart; read this together with [README.md](../README.md),
 
 ## Open work / candidates
 
-1. Merge PR #1 to `main` only after CI is green on the branch head. CodeRabbit
+1. Merge PR #2 to `main` only after CI is green on the branch head. CodeRabbit
    is enabled on the PR; address its review findings before merging.
 2. Further UI polish informed by reference apps remains subjective; security
    and privacy constraints must not be relaxed for it.

@@ -60,17 +60,17 @@ jobs:
           if [ -z "$KEY" ]; then KEY="mobsf-ci-key"; fi
           echo "Using MobSF API key length ${#KEY}"
           echo "Uploading $(basename "$APK") to MobSF"
-          UPLOAD=$(curl -sS -F "file=@$APK" \
+          UPLOAD=$(curl -sS --fail-with-body -F "file=@$APK" \
             http://127.0.0.1:8000/api/v1/upload -H "Authorization: $KEY")
           echo "$UPLOAD"
           HASH=$(python3 -c 'import sys,json; print(json.load(sys.stdin)["hash"])' <<< "$UPLOAD")
           echo "scan_hash=$HASH"
-          curl -sS -X POST http://127.0.0.1:8000/api/v1/scan \
+          curl -sS --fail-with-body -X POST http://127.0.0.1:8000/api/v1/scan \
             -H "Authorization: $KEY" \
             -d "scan_type=apk&file_name=$(basename "$APK")&hash=$HASH" \
             -o mobsf-scan-result.json
           cat mobsf-scan-result.json
-          curl -sS -X POST http://127.0.0.1:8000/api/v1/report_json \
+          curl -sS --fail-with-body -X POST http://127.0.0.1:8000/api/v1/report_json \
             -H "Authorization: $KEY" -d "hash=$HASH" -o mobsf-report.json
           python3 -c 'import json; d=json.load(open("mobsf-report.json")); print("score:", d.get("security_score","n/a"))'
 

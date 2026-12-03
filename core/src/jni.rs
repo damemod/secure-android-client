@@ -201,7 +201,8 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_streamR
         if start < 0 || end < start {
             return Err(crate::CoreError::Network("invalid range".into()));
         }
-        let (status, bytes) = crate::net::fetch_range(&url, &allowed, start as u64, end as u64)?;
+        let (status, bytes, _total) =
+            crate::net::fetch_range(&url, &allowed, start as u64, end as u64)?;
         Ok(RangeReply {
             status,
             body: b64(&bytes),

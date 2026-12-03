@@ -54,35 +54,39 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
 /// Attach a target URL as a percent-encoded `url` query parameter to a
 /// validated relay base. The relay is a transport only: callers must validate
 /// the target against the host allowlist independently before using this.
+///
+/// Query edits go through the parsed `Url` so a fragment (`#...`) is never
+/// mistaken for query text: with a base such as `.../fetch?url=#tab`,
+/// `#tab` is a fragment and a later `format=json` after it is not a query
+/// parameter to preserve. String-level splitting would fold that fragment
+/// into the outgoing query and change its meaning.
 pub fn build_relay_url(base: &str, target: &str) -> Result<String> {
-    let base = validate_bridge_url(base)?;
-    let encoded: String = url::form_urlencoded::byte_serialize(target.as_bytes()).collect();
-    let (path, query) = match base.split_once('?') {
-        Some((p, q)) => (p, Some(q)),
-        None => (base.as_str(), None),
-    };
-    match query {
-        None => Ok(format!("{path}?url={encoded}")),
-        Some(q) => {
-            // A preset often ends in `?url=` with an empty value. Replace that
-            // parameter in place; appending a second `url=` makes upstream
-            // proxies read the first (empty) value and fetch nothing.
-            let mut pairs: Vec<String> = Vec::new();
-            let mut replaced = false;
-            for pair in q.split('&') {
-                if pair == "url" || pair.starts_with("url=") {
-                    pairs.push(format!("url={encoded}"));
+    let validated = validate_bridge_url(base)?;
+    let mut url =
+        Url::parse(&validated).map_err(|e| CoreError::PluginInvalid(format!("bridge url: {e}")))?;
+    let existing: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+    let mut replaced = false;
+    {
+        let mut query = url.query_pairs_mut();
+        query.clear();
+        for (key, value) in existing {
+            if key == "url" {
+                // A preset often ends in `?url=` with an empty value. Replace
+                // that parameter in place and drop duplicates. Appending a
+                // second `url=` makes upstream proxies fetch nothing.
+                if !replaced {
+                    query.append_pair("url", target);
                     replaced = true;
-                } else {
-                    pairs.push(pair.to_owned());
                 }
+            } else {
+                query.append_pair(&key, &value);
             }
-            if !replaced {
-                pairs.push(format!("url={encoded}"));
-            }
-            Ok(format!("{path}?{}", pairs.join("&")))
+        }
+        if !replaced {
+            query.append_pair("url", target);
         }
     }
+    Ok(url.to_string())
 }
 
 #[cfg(test)]
@@ -148,5 +152,24 @@ mod tests {
         )
         .unwrap();
         assert!(with_query.contains("?k=1&url="));
+    }
+
+    #[test]
+    fn relay_url_keeps_fragment_out_of_query() {
+        // A `#` starts a fragment, so everything after it is not query text.
+        // String-level splitting would fold `#tab&format=json` into the query
+        // and lose the fragment; parsing via Url preserves the boundary.
+        let built = build_relay_url(
+            "https://relay.example.invalid/fetch?url=#tab&format=json",
+            "https://example.invalid/watch",
+        )
+        .unwrap();
+        assert_eq!(built.matches("url=").count(), 1, "{built}");
+        assert!(
+            built.contains("url=https%3A%2F%2Fexample.invalid%2Fwatch"),
+            "{built}"
+        );
+        assert!(built.contains("#tab&format=json"), "{built}");
+        assert!(!built.contains("&format=json#"), "{built}");
     }
 }
