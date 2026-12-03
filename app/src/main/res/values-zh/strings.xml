@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 导航 -->
+    <string name="nav_home">首页</string>
+    <string name="nav_search">搜索</string>
+    <string name="nav_saved">收藏</string>
+    <string name="nav_history">历史</string>
+    <string name="nav_offline">离线</string>
+    <string name="nav_settings">设置</string>
+    <string name="nav_details">详情</string>
+    <string name="nav_sources">来源</string>
+    <string name="nav_more">更多</string>
+    <string name="back">返回</string>
+
+    <!-- 列表 -->
+    <string name="empty_title">这里还什么都没有</string>
+    <string name="empty_body">添加一个来源，开始建立你的媒体库。</string>
+    <string name="add_source">添加来源</string>
+    <string name="no_source_selected">未选择来源</string>
+    <string name="source_label">来源：%1$s</string>
+    <string name="previous">上一页</string>
+    <string name="next">下一页</string>
+    <string name="page">第 %1$d 页</string>
+    <string name="search_titles">搜索标题</string>
+    <string name="search">搜索</string>
+
+    <!-- 设置 -->
+    <string name="settings">设置</string>
+    <string name="appearance">外观</string>
+    <string name="theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="color_palette">配色</string>
+    <string name="eye_comfort">护眼（暖色）</string>
+    <string name="show_thumbnails">显示缩略图（本地）</string>
+    <string name="playback_privacy">播放与隐私</string>
+    <string name="autoplay">自动播放</string>
+    <string name="hide_watched">隐藏已看</string>
+    <string name="preferred_quality">偏好画质</string>
+    <string name="connection">连接</string>
+    <string name="mode">模式</string>
+    <string name="mode_direct">直连</string>
+    <string name="mode_relay">中继</string>
+    <string name="mode_auto">自动</string>
+    <string name="relay_url">中继地址（可选）</string>
+    <string name="save_relay">保存中继</string>
+    <string name="open_relay">开放中继</string>
+    <string name="relay_hint">第三方中继可以看到你的请求。请选择自己的端点，并在其条款与适用法律范围内使用。域名确认对每个请求仍然生效。</string>
+    <string name="auto_hint">自动：先直连，再尝试中继。确认域名仍会拦截每一个请求。</string>
+    <string name="language">语言</string>
+    <string name="language_system">跟随系统</string>
+    <string name="language_en">English</string>
+    <string name="language_zh">简体中文</string>
+
+    <!-- 详情 -->
+    <string name="save">收藏</string>
+    <string name="saved">已收藏</string>
+    <string name="watched">已看</string>
+    <string name="related">相关推荐</string>
+    <string name="source_quality">%1$s · %2$dp</string>
+    <string name="download">下载</string>
+
+    <!-- 离线 -->
+    <string name="offline_library">离线库</string>
+    <string name="play_offline">离线播放</string>
+    <string name="remove_offline">移除离线项</string>
+    <string name="quality_size">%1$dp · %2$s</string>
+    <string name="unknown_size">大小未知</string>
+    <string name="size_b">%1$d B</string>
+    <string name="size_kb">%1$d KB</string>
+    <string name="size_mb">%1$d MB</string>
+
+    <!-- 播放器 -->
+    <string name="fullscreen">全屏</string>
+    <string name="exit_fullscreen">退出全屏</string>
+    <string name="mute">静音</string>
+    <string name="unmute">取消静音</string>
+    <string name="brightness">亮度</string>
+    <string name="lock_controls">锁定控制</string>
+    <string name="speed">%1$sx</string>
+
+    <!-- 插件 -->
+    <string name="import_source">导入来源</string>
+    <string name="paste_manifest">粘贴插件清单</string>
+    <string name="choose_file">从设备选择文件</string>
+    <string name="pick_hint">或者从设备存储中选择 JSON 文件。</string>
+    <string name="declarative_hint">仅支持声明式 JSON，不执行任何代码。</string>
+    <string name="enabled">已启用</string>
+    <string name="use_source">使用此来源</string>
+    <string name="remove_source">移除来源</string>
+    <string name="remove_feature">移除功能</string>
+    <string name="confirm_domains">确认 %1$d 个域名</string>
+    <string name="feature_label">功能 · %1$s</string>
+    <string name="sites">站点：%1$s</string>
+    <string name="media">媒体：%1$s</string>
+
+    <!-- 重新导入对话框 -->
+    <string name="replace_title">替换来源？</string>
+    <string name="replace_body">已安装标识为“%1$s”的来源，但内容不同。替换会清除其已确认域名。确认前请检查新的清单。</string>
+    <string name="replace">替换</string>
+    <string name="cancel">取消</string>
+
+    <!-- 配色名称 -->
+    <string name="palette_dynamic">动态</string>
+    <string name="palette_indigo">靛蓝</string>
+    <string name="palette_ocean">海洋</string>
+    <string name="palette_forest">森林</string>
+    <string name="palette_rose">玫瑰</string>
+    <string name="palette_amber">琥珀</string>
+    <string name="palette_slate">石板</string>
+</resources>

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_saved">Saved</string>
+    <string name="nav_history">History</string>
+    <string name="nav_offline">Offline</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_details">Details</string>
+    <string name="nav_sources">Sources</string>
+    <string name="nav_more">More</string>
+    <string name="back">Back</string>
+
+    <!-- Listing -->
+    <string name="empty_title">Nothing here yet</string>
+    <string name="empty_body">Add a source to start building your library.</string>
+    <string name="add_source">Add source</string>
+    <string name="no_source_selected">No source selected</string>
+    <string name="source_label">Source: %1$s</string>
+    <string name="previous">Previous</string>
+    <string name="next">Next</string>
+    <string name="page">Page %1$d</string>
+    <string name="search_titles">Search titles</string>
+    <string name="search">Search</string>
+
+    <!-- Settings -->
+    <string name="settings">Settings</string>
+    <string name="appearance">Appearance</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">system</string>
+    <string name="theme_light">light</string>
+    <string name="theme_dark">dark</string>
+    <string name="color_palette">Color palette</string>
+    <string name="eye_comfort">Eye comfort (warm palette)</string>
+    <string name="show_thumbnails">Show thumbnails (local)</string>
+    <string name="playback_privacy">Playback &amp; privacy</string>
+    <string name="autoplay">Autoplay</string>
+    <string name="hide_watched">Hide watched</string>
+    <string name="preferred_quality">Preferred quality</string>
+    <string name="connection">Connection</string>
+    <string name="mode">Mode</string>
+    <string name="mode_direct">direct</string>
+    <string name="mode_relay">relay</string>
+    <string name="mode_auto">auto</string>
+    <string name="relay_url">Relay URL (optional)</string>
+    <string name="save_relay">Save relay</string>
+    <string name="open_relay">Open relay</string>
+    <string name="relay_hint">Third-party relays can see your requests. Pick your own endpoint and use it under its terms and applicable law. Domain confirmation still applies to every request.</string>
+    <string name="auto_hint">auto: try direct, then relay. Confirming domains still blocks every request.</string>
+    <string name="language">Language</string>
+    <string name="language_system">System</string>
+    <string name="language_en">English</string>
+    <string name="language_zh">简体中文</string>
+
+    <!-- Detail -->
+    <string name="save">Save</string>
+    <string name="saved">Saved</string>
+    <string name="watched">Watched</string>
+    <string name="related">Related</string>
+    <string name="source_quality">%1$s · %2$dp</string>
+    <string name="download">Download</string>
+
+    <!-- Offline -->
+    <string name="offline_library">Offline library</string>
+    <string name="play_offline">Play offline</string>
+    <string name="remove_offline">Remove offline item</string>
+    <string name="quality_size">%1$dp · %2$s</string>
+    <string name="unknown_size">unknown size</string>
+    <string name="size_b">%1$d B</string>
+    <string name="size_kb">%1$d KB</string>
+    <string name="size_mb">%1$d MB</string>
+
+    <!-- Player -->
+    <string name="fullscreen">Fullscreen</string>
+    <string name="exit_fullscreen">Exit fullscreen</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="brightness">Brightness</string>
+    <string name="lock_controls">Lock controls</string>
+    <string name="speed">%1$sx</string>
+
+    <!-- Plugins -->
+    <string name="import_source">Import source</string>
+    <string name="paste_manifest">Paste plugin manifest</string>
+    <string name="choose_file">Choose file from device</string>
+    <string name="pick_hint">Or pick a JSON file from your device storage.</string>
+    <string name="declarative_hint">Declarative JSON only. No code is executed.</string>
+    <string name="enabled">Enabled</string>
+    <string name="use_source">Use this source</string>
+    <string name="remove_source">Remove source</string>
+    <string name="remove_feature">Remove feature</string>
+    <string name="confirm_domains">Confirm %1$d domains</string>
+    <string name="feature_label">Feature · %1$s</string>
+    <string name="sites">Sites: %1$s</string>
+    <string name="media">Media: %1$s</string>
+
+    <!-- Re-import dialog -->
+    <string name="replace_title">Replace source?</string>
+    <string name="replace_body">A source with id \"%1$s\" is already installed but has different content. Replacing it will clear its confirmed domains. Review the new manifest before confirming.</string>
+    <string name="replace">Replace</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Palette names -->
+    <string name="palette_dynamic">Dynamic</string>
+    <string name="palette_indigo">Indigo</string>
+    <string name="palette_ocean">Ocean</string>
+    <string name="palette_forest">Forest</string>
+    <string name="palette_rose">Rose</string>
+    <string name="palette_amber">Amber</string>
+    <string name="palette_slate">Slate</string>
+</resources>

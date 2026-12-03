@@ -47,6 +47,8 @@ fun AppScreen(
     state: AppState,
     vm: AppViewModel,
     onPickPluginFile: () -> Unit = {},
+    currentLanguage: String = "system",
+    onLanguageChanged: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val snackbar = remember { SnackbarHostState() }
@@ -130,7 +132,12 @@ fun AppScreen(
                         Tab.History -> HistoryScreen(state = state, vm = vm)
                         Tab.Downloads -> DownloadScreen(state = state, vm = vm)
                         Tab.Plugins -> PluginScreen(state = state, vm = vm)
-                        Tab.Settings -> SettingsScreen(state = state, vm = vm)
+                        Tab.Settings -> SettingsScreen(
+                            state = state,
+                            vm = vm,
+                            currentLanguage = currentLanguage,
+                            onLanguageChanged = onLanguageChanged,
+                        )
                     }
                 }
             }

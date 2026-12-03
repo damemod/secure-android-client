@@ -56,7 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.presentation.components.TactileButton
@@ -85,9 +87,11 @@ private fun CardList(
     favoriteIds: Set<String>,
     vm: AppViewModel,
     showPager: Boolean = true,
+    showLoading: Boolean = true,
 ) {
+    val loading = state.isLoading && showLoading
     Box(Modifier.fillMaxSize()) {
-        if (cards.isEmpty() && !state.isLoading) {
+        if (cards.isEmpty() && !loading) {
             EmptyState(onAddSource = { vm.onTab(Tab.Plugins) })
         } else {
             LazyVerticalGrid(
@@ -117,7 +121,7 @@ private fun CardList(
         }
         // A refresh keeps the previous cards visible and shows progress inline,
         // so switching tabs/pages no longer blanks the screen into a spinner.
-        if (state.isLoading) {
+        if (loading) {
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -147,18 +151,18 @@ private fun EmptyState(onAddSource: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                "Nothing here yet",
+                stringResource(R.string.empty_title),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Add a source to start building your library.",
+                stringResource(R.string.empty_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(18.dp))
-            FilledTonalButton(onClick = onAddSource) { Text("Add source") }
+            FilledTonalButton(onClick = onAddSource) { Text(stringResource(R.string.add_source)) }
         }
     }
 }
@@ -170,7 +174,7 @@ private fun Pager(page: Int, onPrev: () -> Unit, onNext: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        FilledTonalButton(onClick = onPrev, enabled = page > 1) { Text("Previous") }
+        FilledTonalButton(onClick = onPrev, enabled = page > 1) { Text(stringResource(R.string.previous)) }
         Spacer(Modifier.width(16.dp))
         Surface(
             shape = RoundedCornerShape(8.dp),
@@ -178,13 +182,13 @@ private fun Pager(page: Int, onPrev: () -> Unit, onNext: () -> Unit) {
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         ) {
             Text(
-                "Page $page",
+                stringResource(R.string.page, page),
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             )
         }
         Spacer(Modifier.width(16.dp))
-        FilledTonalButton(onClick = onNext) { Text("Next") }
+        FilledTonalButton(onClick = onNext) { Text(stringResource(R.string.next)) }
     }
 }
 
@@ -193,7 +197,7 @@ private fun Pager(page: Int, onPrev: () -> Unit, onNext: () -> Unit) {
 fun ListingScreen(state: AppState, vm: AppViewModel) {
     val favoriteIds = state.favorites.map { it.id }.toSet()
     PullToRefreshBox(
-        isRefreshing = state.isLoading,
+        isRefreshing = state.isRefreshing,
         onRefresh = { vm.refreshHome() },
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -207,14 +211,14 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    placeholder = { Text("Search titles") },
+                    placeholder = { Text(stringResource(R.string.search_titles)) },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                FilledTonalButton(onClick = { vm.submitSearch(text) }) { Text("Search") }
+                FilledTonalButton(onClick = { vm.submitSearch(text) }) { Text(stringResource(R.string.search)) }
             }
         }
         if (state.plugins.isNotEmpty()) {
@@ -223,8 +227,8 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                     onClick = { vm.onTab(Tab.Plugins) },
                     label = {
                         Text(
-                            if (state.activePluginId.isBlank()) "No source selected"
-                            else "Source: ${state.activePluginId}",
+                            if (state.activePluginId.isBlank()) stringResource(R.string.no_source_selected)
+                            else stringResource(R.string.source_label, state.activePluginId),
                         )
                     },
                 )
@@ -239,11 +243,11 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
 fun FavoriteScreen(state: AppState, vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         Text(
-            "Saved",
+            stringResource(R.string.saved),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
         )
-        CardList(state, state.favorites, state.favorites.map { it.id }.toSet(), vm, showPager = false)
+        CardList(state, state.favorites, state.favorites.map { it.id }.toSet(), vm, showPager = false, showLoading = false)
     }
 }
 
@@ -255,7 +259,7 @@ fun HistoryScreen(state: AppState, vm: AppViewModel) {
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
         )
-        CardList(state, state.history, state.favorites.map { it.id }.toSet(), vm, showPager = false)
+        CardList(state, state.history, state.favorites.map { it.id }.toSet(), vm, showPager = false, showLoading = false)
     }
 }
 
@@ -294,20 +298,20 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
                             Column(Modifier.weight(1f)) {
                                 Text(record.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
                                 Text(
-                                    "${record.quality}p · ${formatBytes(record.total)}",
+                                    stringResource(R.string.quality_size, record.quality, formatBytes(record.total)),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             TactileIconButton(
                                 onClick = { vm.playDownloaded(record.title) },
-                                contentDescription = "Play offline",
+                                contentDescription = stringResource(R.string.play_offline),
                             ) {
                                 Icon(Icons.Filled.PlayArrow, contentDescription = null)
                             }
                             TactileIconButton(
                                 onClick = { vm.removeDownload(record.title) },
-                                contentDescription = "Remove offline item",
+                                contentDescription = stringResource(R.string.remove_offline),
                             ) {
                                 Icon(Icons.Filled.Delete, contentDescription = null)
                             }
@@ -319,11 +323,12 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
     }
 }
 
+@Composable
 private fun formatBytes(total: Long): String = when {
-    total <= 0 -> "unknown size"
-    total < 1024 -> "$total B"
-    total < 1024 * 1024 -> "${total / 1024} KB"
-    else -> "${total / (1024 * 1024)} MB"
+    total <= 0 -> stringResource(R.string.unknown_size)
+    total < 1024 -> stringResource(R.string.size_b, total)
+    total < 1024 * 1024 -> stringResource(R.string.size_kb, total / 1024)
+    else -> stringResource(R.string.size_mb, total / (1024 * 1024))
 }
 
 @Composable
@@ -397,7 +402,7 @@ fun DetailScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(if (isFavorite) "Saved" else "Save")
+                        Text(if (isFavorite) stringResource(R.string.saved) else stringResource(R.string.save))
                     }
                     Spacer(Modifier.width(12.dp))
                     Surface(
@@ -418,7 +423,7 @@ fun DetailScreen(
         }
         item {
             Text(
-                "Sources",
+                stringResource(R.string.nav_sources),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
             )
@@ -441,12 +446,12 @@ fun DetailScreen(
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("${source.label} · ${source.quality}p")
+                        Text(stringResource(R.string.source_quality, source.label, source.quality))
                     }
                     Spacer(Modifier.width(8.dp))
                     TactileIconButton(
                         onClick = { onDownload(source.url, detail.title, source.quality) },
-                        contentDescription = "Download",
+                        contentDescription = stringResource(R.string.download),
                     ) {
                         Icon(Icons.Filled.Download, contentDescription = null)
                     }
@@ -455,7 +460,7 @@ fun DetailScreen(
         }
         item {
             Text(
-                "Related",
+                stringResource(R.string.related),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
             )
@@ -488,9 +493,9 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Sources", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.nav_sources), style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Declarative JSON only. No code is executed.",
+                stringResource(R.string.declarative_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
@@ -519,17 +524,17 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                         enabled = text.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Import source")
+                        Text(stringResource(R.string.import_source))
                     }
                     Spacer(Modifier.height(8.dp))
                     TactileTonalButton(
                         onClick = vm::pickPluginFile,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Choose file from device")
+                        Text(stringResource(R.string.choose_file))
                     }
                     Text(
-                        "Or pick a JSON file from your device storage.",
+                        stringResource(R.string.pick_hint),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp),
@@ -576,7 +581,7 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                             Spacer(Modifier.weight(1f))
                             TactileIconButton(
                                 onClick = { vm.removePlugin(plugin.manifest.id) },
-                                contentDescription = "Remove feature",
+                                contentDescription = stringResource(R.string.remove_feature),
                             ) {
                                 Icon(Icons.Filled.Delete, contentDescription = null)
                             }
@@ -609,7 +614,7 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                                 Spacer(Modifier.weight(1f))
                                 TactileIconButton(
                                     onClick = { vm.removePlugin(plugin.manifest.id) },
-                                    contentDescription = "Remove source",
+                                    contentDescription = stringResource(R.string.remove_source),
                                 ) {
                                     Icon(Icons.Filled.Delete, contentDescription = null)
                                 }
@@ -623,7 +628,7 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
     state.pendingReimport?.let { pending ->
         AlertDialog(
             onDismissRequest = vm::dismissReimport,
-            title = { Text("Replace source?") },
+            title = { Text(stringResource(R.string.replace_title)) },
             text = {
                 Text(
                     "A source with id \"${pending.manifest.id}\" is already installed but has different content. " +
@@ -677,7 +682,7 @@ private fun <T> ChoiceRow(
     label: String,
     options: List<T>,
     selected: T,
-    render: (T) -> String,
+    render: @Composable (T) -> String,
     onSelect: (T) -> Unit,
 ) {
     Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
@@ -698,24 +703,46 @@ private fun <T> ChoiceRow(
 }
 
 @Composable
-fun SettingsScreen(state: AppState, vm: AppViewModel) {
+fun SettingsScreen(
+    state: AppState,
+    vm: AppViewModel,
+    currentLanguage: String = "system",
+    onLanguageChanged: (String) -> Unit = {},
+) {
     val s = state.settings
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Text(
-                "Settings",
+                stringResource(R.string.settings),
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
             )
         }
         item {
-            SettingsGroup("Appearance") {
-                ChoiceRow("Theme", listOf("system", "light", "dark"), s.themeMode, { it }) {
+            SettingsGroup(stringResource(R.string.language)) {
+                val languages = listOf("system" to R.string.language_system, "en" to R.string.language_en, "zh" to R.string.language_zh)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    languages.forEach { (code, labelRes) ->
+                        FilledTonalButton(
+                            onClick = { onLanguageChanged(code) },
+                            colors = if (currentLanguage == code) ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ) else ButtonDefaults.filledTonalButtonColors(),
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(labelRes)) }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsGroup(stringResource(R.string.appearance)) {
+                ChoiceRow(stringResource(R.string.theme), listOf("system", "light", "dark"), s.themeMode, { stringResource(when(it){"light"->R.string.theme_light;"dark"->R.string.theme_dark;else->R.string.theme_system}) }) {
                     vm.onThemeModeChanged(it)
                 }
                 // Palette chips in two rows; "dynamic" keeps wallpaper-based
                 // color on Android 12+. Presets are neutral, fixed accents.
-                Text("Color palette", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+                Text(stringResource(R.string.color_palette), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
                 val paletteRows = listOf(PALETTE_OPTIONS.take(4), PALETTE_OPTIONS.drop(4))
                 paletteRows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -730,26 +757,26 @@ fun SettingsScreen(state: AppState, vm: AppViewModel) {
                     }
                     Spacer(Modifier.height(6.dp))
                 }
-                SwitchRow(s.eyeComfort, "Eye comfort (warm palette)", vm::onEyeComfortChanged)
-                SwitchRow(s.showImages, "Show thumbnails (local)", vm::onShowImagesChanged)
+                SwitchRow(s.eyeComfort, stringResource(R.string.eye_comfort), vm::onEyeComfortChanged)
+                SwitchRow(s.showImages, stringResource(R.string.show_thumbnails), vm::onShowImagesChanged)
             }
         }
         item {
-            SettingsGroup("Playback & privacy") {
-                SwitchRow(s.autoplay, "Autoplay", vm::onAutoplayChanged)
-                SwitchRow(s.hideWatched, "Hide watched", vm::onHideWatchedChanged)
-                ChoiceRow("Preferred quality", listOf(480, 720, 1080), s.quality, { "${it}p" }) {
+            SettingsGroup(stringResource(R.string.playback_privacy)) {
+                SwitchRow(s.autoplay, stringResource(R.string.autoplay), vm::onAutoplayChanged)
+                SwitchRow(s.hideWatched, stringResource(R.string.hide_watched), vm::onHideWatchedChanged)
+                ChoiceRow(stringResource(R.string.preferred_quality), listOf(480, 720, 1080), s.quality, { "${it}p" }) {
                     vm.onQualityChanged(it)
                 }
             }
         }
         item {
-            SettingsGroup("Connection") {
-                ChoiceRow("Mode", listOf("direct", "relay", "auto"), s.connectionMode, { it }) {
+            SettingsGroup(stringResource(R.string.connection)) {
+                ChoiceRow(stringResource(R.string.mode), listOf("direct", "relay", "auto"), s.connectionMode, { stringResource(when(it){"direct"->R.string.mode_direct;"relay"->R.string.mode_relay;else->R.string.mode_auto}) }) {
                     vm.onConnectionModeChanged(it)
                 }
                 Text(
-                    "auto: try direct, then relay. Confirming domains still blocks every request.",
+                    stringResource(R.string.auto_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),
@@ -758,22 +785,21 @@ fun SettingsScreen(state: AppState, vm: AppViewModel) {
                 OutlinedTextField(
                     value = bridge,
                     onValueChange = { bridge = it },
-                    label = { Text("Relay URL (optional)") },
+                    label = { Text(stringResource(R.string.relay_url)) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Third-party relays can see your requests. Pick your own endpoint and use it " +
-                        "under its terms and applicable law. Domain confirmation still applies to every request.",
+                    stringResource(R.string.relay_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 // Presets are limited to relays whose published terms do not restrict
                 // the content this client fetches. Others remain available by manual entry.
                 val relayPresets = listOf(
-                    "Open relay" to "https://api.allorigins.win/raw?url=",
+                    stringResource(R.string.open_relay) to "https://api.allorigins.win/raw?url=",
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -791,7 +817,7 @@ fun SettingsScreen(state: AppState, vm: AppViewModel) {
                 TactileTonalButton(
                     onClick = { vm.onBridgeUrlChanged(bridge) },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Save relay") }
+                ) { Text(stringResource(R.string.save_relay)) }
             }
         }
     }

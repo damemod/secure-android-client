@@ -158,6 +158,7 @@ class AppViewModel(
             block = { loadHome(plugin, _state.value.page, options) },
             errorMessage = "Load failed",
             onSuccess = ::applyCards,
+            refreshing = true,
         )
     }
 
@@ -711,22 +712,33 @@ class AppViewModel(
         block: () -> T,
         errorMessage: String,
         onSuccess: (T) -> Unit,
+        refreshing: Boolean = false,
     ) {
         // Tag each request so a slow earlier response cannot overwrite a newer
         // one after the user switched tab, plugin or page.
         val generation = ++loadGeneration
         viewModelScope.launch {
-            _state.update { it.copy(isLoading = true, message = null) }
+            _state.update {
+                it.copy(isLoading = true, isRefreshing = refreshing, message = null)
+            }
             val result = withContext(Dispatchers.IO) { runCatching(block) }
-            if (generation != loadGeneration) return@launch
+            if (generation != loadGeneration) {
+                // A superseded refresh must not leave the indicator spinning.
+                if (refreshing) _state.update { it.copy(isRefreshing = false) }
+                return@launch
+            }
             result.fold(
                 onSuccess = { value ->
-                    _state.update { it.copy(isLoading = false) }
+                    _state.update { it.copy(isLoading = false, isRefreshing = false) }
                     onSuccess(value)
                 },
                 onFailure = { e ->
                     _state.update {
-                        it.copy(isLoading = false, message = friendlyError(e, errorMessage))
+                        it.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            message = friendlyError(e, errorMessage),
+                        )
                     }
                 },
             )

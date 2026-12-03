@@ -30,6 +30,9 @@ data class AppState(
     val query: String = "",
     val page: Int = 1,
     val isLoading: Boolean = false,
+    /** Only pull-to-refresh drives this, so detail/navigation loads do not
+     * trigger the refresh indicator or blank local-only tabs. */
+    val isRefreshing: Boolean = false,
     val message: String? = null,
     val pluginImportText: String = "",
     val pendingDomain: String = "",

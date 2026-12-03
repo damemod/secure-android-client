@@ -93,7 +93,9 @@ fun PlayerScreen(
             PlayerControls(
                 player = player,
                 playerView = view,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp),
             )
         }
     }
@@ -140,11 +142,10 @@ private fun PlayerControls(
 
     Row(
         modifier
-            .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         TextButton(onClick = {
             speed = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
@@ -245,7 +246,9 @@ fun LocalPlayerScreen(
             PlayerControls(
                 player = player,
                 playerView = view,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp),
             )
         }
     }

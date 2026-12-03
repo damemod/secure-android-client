@@ -6,6 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ygsandbox.secureclient.data.ClientRepositoryImpl
 import com.ygsandbox.secureclient.presentation.AppScreen
@@ -13,6 +16,10 @@ import com.ygsandbox.secureclient.presentation.AppViewModel
 import com.ygsandbox.secureclient.presentation.theme.AppTheme
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.ygsandbox.secureclient.core.LocaleHelper.apply(newBase))
+    }
+
     private val viewModel: AppViewModel by viewModels {
         object : androidx.lifecycle.ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -44,6 +51,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
+            var language by remember { mutableStateOf(com.ygsandbox.secureclient.core.LocaleHelper.saved(this)) }
             AppTheme(
                 themeMode = state.settings.themeMode,
                 palette = state.settings.palette,
@@ -53,6 +61,12 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     vm = viewModel,
                     onPickPluginFile = { pickPluginFile.launch("*/*") },
+                    currentLanguage = language,
+                    onLanguageChanged = { value ->
+                        com.ygsandbox.secureclient.core.LocaleHelper.save(this, value)
+                        language = value
+                        recreate()
+                    },
                 )
             }
         }

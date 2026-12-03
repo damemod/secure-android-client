@@ -47,6 +47,12 @@ restart; read this together with [README.md](../README.md),
   checksum re-import prompt, feature-plugin sort/filter, streaming and offline
   playback with rotation + fullscreen + speed/volume/brightness/lock controls,
   seven palettes plus dynamic color and eye-comfort mode.
+- Localization: manual `LocaleHelper` (SharedPreferences-backed, applied in
+  `attachBaseContext`, `Activity.recreate` on change), English + Simplified
+  Chinese string resources, language selector in settings. No appcompat added.
+  Pull-to-refresh uses a dedicated `isRefreshing` flag so detail/navigation
+  loads do not trigger it; local-only tabs suppress the shared loading bar;
+  player controls sit top-center to avoid overlapping the native controller.
 - Persistence: all writes serialized on a single dispatcher; generation
   counters discard stale async results; first-write path normalization fixed.
 - CI gates: `core` (fmt, clippy, test, cargo-ndk, assembleDebug), `security`
@@ -56,15 +62,25 @@ restart; read this together with [README.md](../README.md),
 
 ## Open work / candidates
 
-1. Localization: UI strings are still hard-coded English. `docs/ROADMAP.md`
-   has the extraction plan. Note the app currently has no appcompat/locale
-   dependency; choose `AppCompatDelegate.setApplicationLocales` (adds
-   appcompat) or a platform `LocaleManager` approach and handle older APIs.
-2. First-run onboarding (welcome → import → confirm domains → done) is not
+1. First-run onboarding (welcome → import → confirm domains → done) is not
    implemented; reuse the existing file-import and domain-confirm flows.
+2. Remaining hard-coded strings (a few in `AppScreen.kt` / `PlayerScreen.kt` /
+   plugin confirmation dialog) can still be extracted; locale switching itself
+   is functional for the strings already in `values/strings.xml`.
 3. "Should-have" settings and UI polish informed by reference apps remain
    subjective; security and privacy constraints must not be relaxed for them.
 4. Merge PR #1 to `main` only after CI is green on the branch head.
+
+## Latest unverified change (next session: verify in CI, then APK)
+
+The current working tree (to be committed as the localization + UI-fix batch)
+changes these files: `MainActivity.kt`, `AppScreen.kt`, `AppState.kt`,
+`AppViewModel.kt`, `PlayerScreen.kt`, `Screens.kt`, plus new
+`core/LocaleHelper.kt`, `res/values/strings.xml`, `res/values-zh/strings.xml`.
+Static checks pass (balanced braces, every `R.string.*` referenced is defined,
+locale chain wired end to end). Kotlin compilation has NOT been verified
+locally (no Android SDK/NDK); CI `core` workflow is authoritative. After CI is
+green, download the `debug-apk` artifact and deliver to `/sdcard/Download/DSH-Go/`.
 
 ## Invariants to preserve
 
