@@ -6,34 +6,60 @@ use crate::error::{CoreError, Result};
 use regex::Regex;
 use std::sync::OnceLock;
 
-fn control_char_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(
-            r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f"
-            // Bidi overrides and isolates: the UI renders RTL (supportsRtl),
-            // so these could reorder a title into a fake URL or system message.
-            r"\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}"
-            // Zero-width / invisible joiners: hide characters for visual spoofing.
-            r"\x{200B}-\x{200D}\x{FEFF}]",
-        )
-        .unwrap()
-    })
-}
-
-fn whitespace_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\s+").unwrap())
+/// Characters that can break layout or spoof text when rendered. Kept as a
+/// char-level predicate so clean_text can strip them in a single pass without
+/// running a regex per character (the UI renders RTL, so bidi controls are
+/// treated as dangerous alongside zero-width joiners and C0 controls).
+fn is_unsafe_char(ch: char) -> bool {
+    let c = ch as u32;
+    c <= 0x08
+        || c == 0x0b
+        || c == 0x0c
+        || (0x0e..=0x1f).contains(&c)
+        || c == 0x7f
+        || c == 0x061c
+        || c == 0x200e
+        || c == 0x200f
+        || (0x202a..=0x202e).contains(&c)
+        || (0x2066..=0x2069).contains(&c)
+        || (0x200b..=0x200d).contains(&c)
+        || c == 0xfeff
 }
 
 /// Collapse untrusted input to a single line of plain text. HTML entities are
 /// treated as literal characters: the caller passes already-decoded text, so a
 /// `<script>` tag becomes inert text, never markup. Control characters that
 /// could break log lines or UI layout are removed.
+///
+/// Single pass: strip unsafe controls, collapse whitespace runs and bound the
+/// length in one allocation. The previous two replace_all calls each allocated
+/// a full intermediate String, which added up across every parsed card.
 pub fn clean_text(input: &str, max_chars: usize) -> String {
-    let no_control = control_char_re().replace_all(input, "");
-    let collapsed = whitespace_re().replace_all(&no_control, " ");
-    collapsed.trim().chars().take(max_chars).collect()
+    let mut out = String::with_capacity(input.len().min(max_chars.saturating_mul(2)));
+    let mut pending_space = false;
+    let mut written = 0usize;
+    for ch in input.chars() {
+        if is_unsafe_char(ch) {
+            continue;
+        }
+        if ch.is_whitespace() {
+            if !out.is_empty() {
+                pending_space = true;
+            }
+            continue;
+        }
+        if written >= max_chars {
+            break;
+        }
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+            written += 1;
+        }
+        out.push(ch);
+        written += 1;
+    }
+    out
 }
 
 /// Detect every inet_aton-style numeric address form. Rust's IpAddr parser
@@ -82,10 +108,8 @@ pub fn valid_host(host: &str) -> bool {
 fn host_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(
-            r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
-        )
-        .unwrap()
+        Regex::new(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")
+            .unwrap()
     })
 }
 

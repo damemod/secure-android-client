@@ -1,0 +1,122 @@
+name: security
+
+on:
+  push:
+    branches: [main, fix/network-hardening-and-kotlin-build]
+    paths:
+      - 'core/**'
+      - 'app/**'
+      - '.github/workflows/**'
+      - '*.gradle.kts'
+  pull_request:
+    paths:
+      - 'core/**'
+      - 'app/**'
+      - '.github/workflows/**'
+      - '*.gradle.kts'
+  schedule:
+    - cron: '37 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  codeql-kotlin:
+    name: CodeQL (java-kotlin)
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Java/Kotlin is a compiled language: CodeQL requires the 'manual'
+      # build mode with the project actually compiled between init and analyze.
+      # Reuse the same native + Gradle build steps as the core workflow.
+      - name: Configure preinstalled Android SDK and NDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then
+            SDKMGR=$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -1)
+          fi
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK_HOME" ] || [ ! -d "$NDK_HOME" ]; then
+            NDK_HOME=$(find "$SDK_ROOT/ndk" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort -V | tail -1)
+          fi
+          if [ -z "$NDK_HOME" ]; then echo "::error::No Android NDK found"; exit 1; fi
+          echo "ANDROID_NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_HOME" >> "$GITHUB_ENV"
+          echo "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Ensure Rust stable toolchain
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          else
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup target add aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: |
+          . "$HOME/.cargo/env"
+          cargo install cargo-ndk --locked
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-extended
+
+      - name: Build native library for arm64-v8a
+        working-directory: core
+        run: |
+          . "$HOME/.cargo/env"
+          cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release --features jni-bridge
+
+      - name: Build Kotlin sources
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      # Public repositories get code scanning for free. Upload results to the
+      # Security dashboard so alerts and branch-protection checks are enforced.
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: '/language:java-kotlin'
+
+  cargo-audit:
+    name: Rust dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure Rust stable toolchain
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      # fxhash 0.2.1 is flagged unmaintained (RUSTSEC-2025-0057, no fix
+      # available); it is a transitive dependency of html5ever via selectors.
+      # Reviewed and accepted: unmaintained, not a vulnerability.
+      - name: Audit locked dependencies
+        working-directory: core
+        run: cargo audit --deny warnings --ignore RUSTSEC-2025-0057

@@ -61,6 +61,19 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
     Ok(url.to_string())
 }
 
+/// Attach a target URL as a percent-encoded `url` query parameter to a
+/// validated relay base. The relay is a transport only: callers must validate
+/// the target against the host allowlist independently before using this.
+pub fn build_relay_url(base: &str, target: &str) -> Result<String> {
+    let base = validate_bridge_url(base)?;
+    let encoded: String = url::form_urlencoded::byte_serialize(target.as_bytes()).collect();
+    if base.contains('?') {
+        Ok(format!("{base}&url={encoded}"))
+    } else {
+        Ok(format!("{base}?url={encoded}"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,5 +99,21 @@ mod tests {
         assert!(validate_bridge_url("http://relay.example.invalid/").is_err());
         assert!(validate_bridge_url("https://user:pw@relay.example.invalid/").is_err());
         assert!(validate_bridge_url("https://relay.example.invalid/").is_ok());
+    }
+
+    #[test]
+    fn relay_url_percent_encodes_target() {
+        let base = "https://relay.example.invalid/fetch";
+        let built = build_relay_url(base, "https://example.invalid/watch?v=a&x=1").unwrap();
+        assert!(built.starts_with("https://relay.example.invalid/fetch?url="));
+        assert!(built.contains("https%3A%2F%2Fexample.invalid%2Fwatch"));
+        assert!(built.contains("%3Fv%3Da%26x%3D1"));
+        // An existing query is preserved with a second parameter.
+        let with_query = build_relay_url(
+            "https://relay.example.invalid/fetch?k=1",
+            "https://x.invalid/",
+        )
+        .unwrap();
+        assert!(with_query.contains("?k=1&url="));
     }
 }

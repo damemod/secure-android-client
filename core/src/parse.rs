@@ -6,15 +6,62 @@ use crate::error::{CoreError, Result};
 use crate::model::{Card, Detail, PluginManifest, SelectorRule, Source};
 use crate::sanitize::clean_text;
 use scraper::{ElementRef, Html, Selector};
+use std::collections::HashMap;
 
 fn compile(sel: &str) -> Result<Selector> {
     Selector::parse(sel).map_err(|e| CoreError::Parse(format!("selector {sel}: {e:?}")))
 }
 
-fn apply_rule(element: &ElementRef, rule: &SelectorRule) -> Result<Vec<String>> {
-    let sel = compile(&rule.selector)?;
+/// Compiled selectors for one manifest. Selectors come from the plugin spec and
+/// never change during a single parse, so compile each once up front instead of
+/// recompiling it for every card (previously ~5N Selector::parse calls per page).
+struct RuleSet {
+    compiled: HashMap<String, Selector>,
+}
+
+impl RuleSet {
+    fn new(m: &PluginManifest) -> Result<Self> {
+        let mut compiled = HashMap::new();
+        if let Some(site) = m.site.as_ref() {
+            for (key, rule) in &site.selectors {
+                // A selector that fails to compile is treated as absent. The
+                // original lazy path swallowed such failures for optional
+                // fields via `.ok()`; keep that behavior. Required fields still
+                // fail later through selector(), matching rule()'s error.
+                if let Ok(sel) = compile(&rule.selector) {
+                    compiled.insert(key.clone(), sel);
+                }
+            }
+        }
+        Ok(Self { compiled })
+    }
+
+    fn rule<'a>(&self, m: &'a PluginManifest, key: &str) -> Result<&'a SelectorRule> {
+        m.site
+            .as_ref()
+            .and_then(|s| s.selectors.get(key))
+            .ok_or_else(|| CoreError::Parse(format!("missing selector: {key}")))
+    }
+
+    fn selector(&self, key: &str) -> Result<&Selector> {
+        self.compiled
+            .get(key)
+            .ok_or_else(|| CoreError::Parse(format!("missing selector: {key}")))
+    }
+
+    /// Owned rule plus the selector compiled from it, borrowed from this set.
+    fn rule_and_selector<'a>(
+        &'a self,
+        m: &PluginManifest,
+        key: &str,
+    ) -> Result<(SelectorRule, &'a Selector)> {
+        Ok((self.rule(m, key)?.clone(), self.selector(key)?))
+    }
+}
+
+fn apply_rule(element: &ElementRef, rule: &SelectorRule, sel: &Selector) -> Result<Vec<String>> {
     let mut out = Vec::new();
-    for node in element.select(&sel) {
+    for node in element.select(sel) {
         let value = if rule.extract == "text" {
             clean_text(&node.text().collect::<String>(), 300)
         } else if let Some(attr) = rule.extract.strip_prefix("attr:") {
@@ -35,39 +82,40 @@ fn apply_rule(element: &ElementRef, rule: &SelectorRule) -> Result<Vec<String>> 
     Ok(out)
 }
 
-fn rule<'a>(m: &'a PluginManifest, key: &str) -> Result<&'a SelectorRule> {
-    m.site
-        .as_ref()
-        .and_then(|s| s.selectors.get(key))
-        .ok_or_else(|| CoreError::Parse(format!("missing selector: {key}")))
-}
-
-fn card_from(element: &ElementRef, m: &PluginManifest) -> Result<Card> {
-    let title = apply_rule(element, rule(m, "cardTitle")?)?
-        .into_iter()
-        .next()
-        .unwrap_or_default();
+fn card_from(element: &ElementRef, m: &PluginManifest, rules: &RuleSet) -> Result<Card> {
+    let title = {
+        let (rule, sel) = rules.rule_and_selector(m, "cardTitle")?;
+        apply_rule(element, &rule, sel)?
+            .into_iter()
+            .next()
+            .unwrap_or_default()
+    };
     if title.is_empty() {
         return Err(CoreError::Parse("card has no title".into()));
     }
-    let link = apply_rule(element, rule(m, "cardLink")?)?
-        .into_iter()
-        .next()
-        .unwrap_or_default();
-    let thumb = rule(m, "cardThumb")
+    let link = {
+        let (rule, sel) = rules.rule_and_selector(m, "cardLink")?;
+        apply_rule(element, &rule, sel)?
+            .into_iter()
+            .next()
+            .unwrap_or_default()
+    };
+    let thumb = rules
+        .rule_and_selector(m, "cardThumb")
         .ok()
-        .and_then(|r| apply_rule(element, r).ok())
+        .and_then(|(rule, sel)| apply_rule(element, &rule, sel).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
-    let duration = rule(m, "cardDuration")
+    let duration = rules
+        .rule_and_selector(m, "cardDuration")
         .ok()
-        .and_then(|r| apply_rule(element, r).ok())
+        .and_then(|(rule, sel)| apply_rule(element, &rule, sel).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
     let id = extract_video_id(&link).unwrap_or_else(|| clean_text(&title, 64));
     let mut badges = Vec::new();
-    if let Ok(r) = rule(m, "cardBadge") {
-        if let Ok(values) = apply_rule(element, r) {
+    if let Ok((rule, sel)) = rules.rule_and_selector(m, "cardBadge") {
+        if let Ok(values) = apply_rule(element, &rule, sel) {
             badges = values.into_iter().take(4).collect();
         }
     }
@@ -99,11 +147,12 @@ pub fn extract_video_id(link: &str) -> Option<String> {
 
 pub fn parse_listing(html: &str, m: &PluginManifest) -> Result<Vec<Card>> {
     let doc = Html::parse_document(html);
-    let card_sel = compile(&rule(m, "card")?.selector)?;
+    let rules = RuleSet::new(m)?;
+    let card_sel = rules.selector("card")?;
     let mut cards = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for element in doc.select(&card_sel) {
-        match card_from(&element, m) {
+    for element in doc.select(card_sel) {
+        match card_from(&element, m, &rules) {
             Ok(card) => {
                 if seen.insert(card.id.clone()) {
                     cards.push(card);
@@ -118,10 +167,14 @@ pub fn parse_listing(html: &str, m: &PluginManifest) -> Result<Vec<Card>> {
 
 pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
     let doc = Html::parse_document(html);
-    let title = apply_rule(&doc.root_element(), rule(m, "detailTitle")?)?
-        .into_iter()
-        .next()
-        .unwrap_or_default();
+    let rules = RuleSet::new(m)?;
+    let title = {
+        let (rule, sel) = rules.rule_and_selector(m, "detailTitle")?;
+        apply_rule(&doc.root_element(), &rule, sel)?
+            .into_iter()
+            .next()
+            .unwrap_or_default()
+    };
     if title.is_empty() {
         return Err(CoreError::Parse("detail has no title".into()));
     }
@@ -132,9 +185,8 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
         .as_ref()
         .map(|s| s.media_hosts.clone())
         .unwrap_or_default();
-    if let Ok(r) = rule(m, "playerSource") {
-        let sel = compile(&r.selector)?;
-        for node in doc.select(&sel) {
+    if let Ok(sel) = rules.selector("playerSource") {
+        for node in doc.select(sel) {
             let url = node
                 .value()
                 .attr("src")
@@ -143,7 +195,7 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
             // A source is accepted only when its host was declared by the
             // plugin and confirmed by the user. An https prefix alone would
             // let an origin inject an arbitrary player URL.
-            if crate::sanitize::allowlisted_host(&url, &media_hosts).is_err() {
+            if crate::net::assert_allowlisted(&url, &media_hosts).is_err() {
                 continue;
             }
             let label = node
@@ -163,25 +215,27 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
     }
     sources.sort_by_key(|s| std::cmp::Reverse(s.quality));
 
-    let poster = rule(m, "detailPoster")
+    let poster = rules
+        .rule_and_selector(m, "detailPoster")
         .ok()
-        .and_then(|r| apply_rule(&doc.root_element(), r).ok())
+        .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
-    let description = rule(m, "detailDescription")
+    let description = rules
+        .rule_and_selector(m, "detailDescription")
         .ok()
-        .and_then(|r| apply_rule(&doc.root_element(), r).ok())
+        .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
     let mut tags = Vec::new();
-    if let Ok(r) = rule(m, "detailTag") {
-        if let Ok(values) = apply_rule(&doc.root_element(), r) {
+    if let Ok((r, sel)) = rules.rule_and_selector(m, "detailTag") {
+        if let Ok(values) = apply_rule(&doc.root_element(), &r, sel) {
             tags = values.into_iter().take(12).collect();
         }
     }
     let mut related = Vec::new();
-    if let Ok(r) = rule(m, "relatedCard") {
-        if let Ok(values) = apply_rule(&doc.root_element(), r) {
+    if let Ok((r, sel)) = rules.rule_and_selector(m, "relatedCard") {
+        if let Ok(values) = apply_rule(&doc.root_element(), &r, sel) {
             for v in values.into_iter().take(12) {
                 let related_title = clean_text(&v, 200);
                 if related_title.is_empty() {

@@ -6,7 +6,7 @@
 use crate::error::{CoreError, Result};
 use crate::sanitize::{allowlisted_host, is_ip_literal};
 use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::sync::OnceLock;
 
 const AGENT: &str = concat!(
@@ -53,13 +53,18 @@ fn is_public_ip(ip: IpAddr) -> bool {
         }
         IpAddr::V6(v) => {
             let o = v.octets();
-            // IPv4-mapped addresses (::ffff:a.b.c.d) inherit the v4 policy.
+            // IPv4-mapped (::ffff:a.b.c.d) and legacy IPv4-compatible
+            // (::a.b.c.d) forms both embed a v4 address; neither may slip
+            // past the v4 policy (e.g. ::7f00:1 is loopback).
             if o[..10].iter().all(|b| *b == 0) && o[10] == 0xff && o[11] == 0xff {
+                return is_public_ip(IpAddr::V4(Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+            }
+            if o[..12].iter().all(|b| *b == 0) && o[12..16].iter().any(|b| *b != 0) {
                 return is_public_ip(IpAddr::V4(Ipv4Addr::new(o[12], o[13], o[14], o[15])));
             }
             !(v.is_loopback()
                 || v.is_unspecified()
-                || v.is_link_local()
+                || v.is_unicast_link_local()
                 || v.is_multicast()
                 || (o[0] & 0xfe) == 0xfc) // unique local fc00::/7
         }
@@ -108,6 +113,77 @@ fn agent() -> &'static ureq::Agent {
     })
 }
 
+/// Resolve a relay address. A loopback relay is an app-owned local service and
+/// is resolved as-is; a remote relay must still pin to a public address so a
+/// rebinding answer cannot redirect it somewhere unapproved.
+fn relay_resolver(netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
+    let host_part = netloc.rsplit_once(':').map(|(h, _)| h).unwrap_or(netloc);
+    let bare = host_part.trim_start_matches('[').trim_end_matches(']');
+    if bare.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) {
+        return Ok(netloc.to_socket_addrs()?.collect());
+    }
+    public_resolver(netloc)
+}
+
+fn relay_agent() -> &'static ureq::Agent {
+    static RELAY_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    RELAY_AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(std::time::Duration::from_secs(10))
+            .timeout_read(std::time::Duration::from_secs(20))
+            .resolver(relay_resolver)
+            .redirects(0)
+            .build()
+    })
+}
+
+/// Fetch an allowlisted document through a user-controlled relay. The relay is
+/// a transport only: the caller validates the target against the allowlist
+/// separately, so routing through a relay never widens what can be reached.
+pub fn fetch_relay_text(relay_base: &str, target: &str) -> Result<String> {
+    let relay_url = crate::bridge::build_relay_url(relay_base, target)?;
+    let response = relay_agent()
+        .get(&relay_url)
+        .set("User-Agent", AGENT)
+        .set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+        .call()
+        .map_err(|e| CoreError::Network(format!("relay GET failed: {e}")))?;
+    let mut body = Vec::new();
+    response
+        .into_reader()
+        .take(8 * 1024 * 1024)
+        .read_to_end(&mut body)
+        .map_err(|e| CoreError::Network(format!("relay body read failed: {e}")))?;
+    String::from_utf8(body).map_err(|e| CoreError::Parse(format!("utf8: {e}")))
+}
+
+/// Fetch an allowlisted document using the configured connection mode:
+///   direct - only the direct allowlisted https path
+///   relay  - only the user-controlled relay
+///   auto   - direct first, relay as a fallback
+/// The target host allowlist is enforced in every mode before any transport is
+/// chosen. An unrecognized mode defaults to the auditable direct path.
+pub fn fetch_text_mode(url: &str, allowed: &[String], mode: &str, relay: &str) -> Result<String> {
+    assert_allowed(url, allowed)?;
+    match mode {
+        "relay" => {
+            if relay.trim().is_empty() {
+                return Err(CoreError::CapabilityDenied(
+                    "relay mode needs a relay url".into(),
+                ));
+            }
+            fetch_relay_text(relay, url)
+        }
+        "auto" => {
+            if relay.trim().is_empty() {
+                return fetch_text(url, allowed);
+            }
+            fetch_text(url, allowed).or_else(|_| fetch_relay_text(relay, url))
+        }
+        _ => fetch_text(url, allowed),
+    }
+}
+
 /// Fetch an allowlisted https document. The body is capped at 8 MiB so a
 /// hostile origin cannot exhaust app memory through an oversized response.
 pub fn fetch_text(url: &str, allowed: &[String]) -> Result<String> {
@@ -131,6 +207,63 @@ pub fn fetch_text(url: &str, allowed: &[String]) -> Result<String> {
     String::from_utf8(body).map_err(|e| CoreError::Parse(format!("utf8: {e}")))
 }
 
+/// Public form of the target gate, used by JNI entry points that need to
+/// validate a URL against the confirmed allowlist before a media operation.
+pub fn assert_allowlisted(url: &str, allowed: &[String]) -> Result<String> {
+    assert_allowed(url, allowed)
+}
+
+/// Read the total media length without downloading the body. A one-byte Range
+/// request is used because some origins reject HEAD; the total comes from
+/// Content-Range (`bytes 0-0/TOTAL`) or, failing that, Content-Length.
+pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
+    assert_allowed(url, allowed)?;
+    let response = agent()
+        .get(url)
+        .set("User-Agent", AGENT)
+        .set(
+            "Accept",
+            "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8",
+        )
+        .set("Sec-Fetch-Dest", "video")
+        .set("Sec-Fetch-Mode", "no-cors")
+        .set("Sec-Fetch-Site", "cross-site")
+        .set("Range", "bytes=0-0")
+        .call()
+        .map_err(|e| CoreError::Network(format!("meta GET failed: {e}")))?;
+    let status = response.status();
+    let content_type = response
+        .header("Content-Type")
+        .unwrap_or("video/mp4")
+        .split(';')
+        .next()
+        .unwrap_or("video/mp4")
+        .trim()
+        .to_ascii_lowercase();
+    // Content-Range may end in "/*" (total unknown); treat that as unknown
+    // rather than parsing "1" from Content-Length of the 1-byte probe. Any
+    // non-2xx response is also unusable for length.
+    let from_range = response
+        .header("Content-Range")
+        .and_then(|cr| cr.rsplit('/').next())
+        .and_then(|total| total.parse::<u64>().ok());
+    let length = if (200..300).contains(&status) {
+        from_range
+            .or_else(|| {
+                response
+                    .header("Content-Length")
+                    .and_then(|v| v.parse::<u64>().ok())
+            })
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    // Drain the one-byte body so the socket can be reused by the shared agent.
+    let mut sink = Vec::new();
+    let _ = response.into_reader().take(2).read_to_end(&mut sink);
+    Ok((length, content_type))
+}
+
 /// Fetch one byte range of an allowlisted https resource. Returns
 /// (http_status, bytes); a 200 means the origin ignored the Range header and
 /// the caller must restart the file from zero.
@@ -145,7 +278,10 @@ pub fn fetch_range(
         return Err(CoreError::Network("invalid range".into()));
     }
     let header = format!("bytes={start}-{end_inclusive}");
-    let response = agent()
+    // ureq reports >=400 as Err(Status(code, response)). A 416 means the
+    // requested range starts at/after EOF and is a normal playback ending, so
+    // surface it as a status instead of an error the player treats as fatal.
+    let response = match agent()
         .get(url)
         .set("User-Agent", AGENT)
         .set(
@@ -158,7 +294,11 @@ pub fn fetch_range(
         .set("Sec-Fetch-Site", "cross-site")
         .set("Range", header.as_str())
         .call()
-        .map_err(|e| CoreError::Network(format!("range GET failed: {e}")))?;
+    {
+        Ok(r) => r,
+        Err(ureq::Error::Status(416, _response)) => return Ok((416, Vec::new())),
+        Err(e) => return Err(CoreError::Network(format!("range GET failed: {e}"))),
+    };
     let status = response.status();
     let mut body = Vec::new();
     response
@@ -249,6 +389,23 @@ mod tests {
     }
 
     #[test]
+    fn every_connection_mode_enforces_the_target_allowlist() {
+        // The target allowlist is checked before any transport is selected, so
+        // a relay can never be used to reach a host the user did not confirm.
+        for mode in ["direct", "relay", "auto", "unknown"] {
+            assert!(fetch_text_mode(
+                "https://evil.invalid/page",
+                &allow(),
+                mode,
+                "https://relay.example.invalid/fetch",
+            )
+            .is_err());
+        }
+        // Relay mode without a configured relay fails closed.
+        assert!(fetch_text_mode("https://example.invalid/page", &allow(), "relay", "",).is_err());
+    }
+
+    #[test]
     fn only_public_addresses_pass_resolver_filter() {
         // The resolver pins connections to these IPs; a private answer must be
         // rejected so a rebinding DNS name cannot reach internal services.
@@ -263,5 +420,12 @@ mod tests {
         assert!(!is_public_ip("fd00::1".parse().unwrap()));
         // IPv4-mapped IPv6 loopback must inherit the v4 rejection.
         assert!(!is_public_ip("::ffff:127.0.0.1".parse().unwrap()));
+        // IPv4-compatible IPv6 loopback (::7f00:1) embeds 127.0.0.1 too.
+        assert!(!is_public_ip("::7f00:1".parse().unwrap()));
+        // ::10.0.0.1 in IPv4-compatible form must be rejected too.
+        assert!(!is_public_ip("::a00:1".parse().unwrap()));
+
+        // A genuinely public IPv6 address stays allowed.
+        assert!(is_public_ip("2606:4700:4700::1111".parse().unwrap()));
     }
 }

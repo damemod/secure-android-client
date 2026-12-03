@@ -23,6 +23,7 @@ regex = "1"
 sha2 = "0.10"
 hex = "0.4"
 url = "2"
+base64 = "0.22"
 jni = { version = "0.21", optional = true }
 
 [dev-dependencies]

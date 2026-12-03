@@ -3,6 +3,8 @@ package com.ygsandbox.secureclient.data
 import com.ygsandbox.secureclient.core.NativeBridge
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.domain.model.DownloadRecord
+import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
@@ -55,11 +57,11 @@ class ClientRepositoryImpl(
         endpoint: String,
         query: String,
         page: Int,
-        confirmedDomains: Set<String>,
+        options: FetchOptions,
     ): List<Card> {
         val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
         val template = requireNotNull(site.endpoints[endpoint]) { "unknown endpoint: $endpoint" }
-        val allowed = confirmedAllowlist(plugin, confirmedDomains)
+        val allowed = confirmedAllowlist(plugin, options.confirmedDomains)
         val domain = allowed.first()
         // Encode user input so #/?/& in a query cannot change the URL structure
         // or turn the remainder into a fragment that the core rejects.
@@ -69,18 +71,18 @@ class ClientRepositoryImpl(
             .replace("{query}", encodedQuery)
             .replace("{page}", page.toString())
             .replace("{id}", "")
-        val html = native.fetchDocumentDecoded(url, allowed)
+        val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
         return native.parseListingDecoded(html, json.encodeToString(plugin.manifest))
     }
 
     override fun fetchDetail(
         plugin: InstalledPlugin,
         id: String,
-        confirmedDomains: Set<String>,
+        options: FetchOptions,
     ): Detail {
         val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
         val template = requireNotNull(site.endpoints["detail"]) { "plugin has no detail endpoint" }
-        val allowed = confirmedAllowlist(plugin, confirmedDomains)
+        val allowed = confirmedAllowlist(plugin, options.confirmedDomains)
         val domain = allowed.first()
         val encodedId = URLEncoder.encode(id, "UTF-8")
         val url = template
@@ -88,7 +90,7 @@ class ClientRepositoryImpl(
             .replace("{id}", encodedId)
             .replace("{query}", "")
             .replace("{page}", "1")
-        val html = native.fetchDocumentDecoded(url, allowed)
+        val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
         return native.parseDetailDecoded(html, json.encodeToString(plugin.manifest))
     }
 
@@ -98,16 +100,26 @@ class ClientRepositoryImpl(
         native.storageMarkWatched(root, id, watched)
 
     override fun toggleFavorite(id: String): Boolean = native.storageToggleFavorite(root, id)
+    override fun loadCards(name: String): List<Card> = native.storageLoadCards(root, name)
+    override fun saveCards(name: String, cards: List<Card>) = native.storageSaveCards(root, name, cards)
 
     override fun validateBridgeUrl(raw: String): String = native.validateBridgeUrlDecoded(raw)
 
-    override fun download(root: String, title: String, url: String): Long {
-        val site = loadPlugins().firstNotNullOfOrNull { it.manifest.site }
-            ?: throw IllegalStateException("no plugin with media hosts")
-        return native.resumeDownloadDecoded(root, title, url, site.mediaHosts)
+    override fun download(title: String, url: String, allowedHosts: List<String>): Long {
+        // allowedHosts is the active plugin's media hosts already intersected
+        // with user-confirmed domains. Fail closed if the caller supplies none;
+        // the native core independently re-checks every range request.
+        if (allowedHosts.isEmpty()) throw IllegalStateException("no confirmed media host")
+        return native.resumeDownloadDecoded(root, title, url, allowedHosts)
     }
 
     override fun verifyFile(title: String): Long = native.storageVerifyFile(root, title)
+
+    override fun loadDownloads(): List<DownloadRecord> = native.storageLoadDownloads(root)
+    override fun upsertDownload(record: DownloadRecord) = native.storageUpsertDownload(root, record)
+    override fun removeDownload(title: String): List<DownloadRecord> =
+        native.storageRemoveDownload(root, title)
+    override fun mediaPath(title: String): String = native.mediaPathDecoded(root, title)
 
     override fun fetchThumbnail(url: String, allowed: List<String>): String =
         native.fetchThumbnailDecoded(root, url, allowed)

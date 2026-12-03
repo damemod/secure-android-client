@@ -41,8 +41,20 @@ data class Settings(
     val enabledPlugins: List<String> = emptyList(),
     val confirmedDomains: List<String> = emptyList(),
     val themeMode: String = "system",
+    val palette: String = "dynamic",
     val eyeComfort: Boolean = false,
     val showImages: Boolean = false,
+    val connectionMode: String = "direct",
+)
+
+/** One item in the offline library. No remote URL: playback derives the
+ * app-private path from the title through the native core. */
+@Serializable
+data class DownloadRecord(
+    val title: String = "",
+    val quality: Int = 0,
+    val total: Long = 0,
+    val createdAt: Long = 0,
 )
 
 @Serializable

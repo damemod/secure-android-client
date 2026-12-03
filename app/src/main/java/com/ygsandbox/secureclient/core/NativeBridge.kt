@@ -1,5 +1,6 @@
 package com.ygsandbox.secureclient.core
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.JsonNamingStrategy
  * The native side always returns an envelope with either "data" or "error".
  */
 object NativeBridge {
+    @OptIn(ExperimentalSerializationApi::class)
     private val json = Json {
         namingStrategy = JsonNamingStrategy.SnakeCase
         ignoreUnknownKeys = true
@@ -56,14 +58,17 @@ object NativeBridge {
     external fun parseListing(html: String, plugin: String): String
     external fun parseDetail(html: String, plugin: String): String
     external fun validateBridgeUrl(raw: String): String
-    external fun fetchDocument(url: String, allowed: String): String
+    external fun fetchDocument(url: String, allowed: String, mode: String, relay: String): String
     external fun resumeDownload(root: String, title: String, url: String, allowed: String): String
     external fun storageOp(op: String, root: String, payload: String): String
     external fun fetchThumbnail(root: String, url: String, allowed: String): String
     external fun clearThumbnails(root: String): String
+    external fun streamRange(url: String, allowed: String, start: Long, end: Long): String
+    external fun mediaMeta(url: String, allowed: String): String
+    external fun mediaPath(root: String, title: String): String
 
-    fun fetchDocumentDecoded(url: String, allowed: List<String>): String =
-        unwrap(fetchDocument(url, json.encodeToString(allowed)))
+    fun fetchDocumentDecoded(url: String, allowed: List<String>, mode: String = "direct", relay: String = ""): String =
+        unwrap(fetchDocument(url, json.encodeToString(allowed), mode, relay))
 
     fun parseListingDecoded(html: String, pluginJson: String) =
         unwrap<List<com.ygsandbox.secureclient.domain.model.Card>>(parseListing(html, pluginJson))
@@ -85,6 +90,30 @@ object NativeBridge {
         unwrap(fetchThumbnail(root, url, json.encodeToString(allowed)))
 
     fun clearThumbnailsDecoded(root: String) = unwrapUnit(clearThumbnails(root))
+
+    @Serializable
+    data class RangeReply(
+        val status: Int = 0,
+        val body: String = "",
+        val contentType: String = "video/mp4",
+        val contentLength: Long = 0,
+    )
+
+    @Serializable
+    data class MediaMeta(
+        val length: Long = 0,
+        val contentType: String = "video/mp4",
+    )
+
+    fun streamRangeDecoded(url: String, allowed: List<String>, start: Long, end: Long): RangeReply =
+        unwrap(streamRange(url, json.encodeToString(allowed), start, end))
+
+    fun mediaMetaDecoded(url: String, allowed: List<String>): MediaMeta =
+        unwrap(mediaMeta(url, json.encodeToString(allowed)))
+
+    /** Absolute app-private path for a previously downloaded media title. */
+    fun mediaPathDecoded(root: String, title: String): String =
+        unwrap(mediaPath(root, title))
 
     fun storageLoadSettings(root: String) =
         unwrap<com.ygsandbox.secureclient.domain.model.Settings>(storageOp("loadSettings", root, "{}"))
@@ -110,12 +139,33 @@ object NativeBridge {
     fun storageToggleFavorite(root: String, id: String): Boolean =
         unwrap(storageOp("toggleFavorite", root, json.encodeToString(IdOnly(id))))
 
+    fun storageLoadCards(root: String, name: String): List<com.ygsandbox.secureclient.domain.model.Card> =
+        unwrap(storageOp("loadCards", root, json.encodeToString(IdOnly(name))))
+
+    fun storageSaveCards(root: String, name: String, cards: List<com.ygsandbox.secureclient.domain.model.Card>) =
+        unwrapUnit(storageOp("saveCards", root, json.encodeToString(CardStore(name, cards))))
+
     fun storageVerifyFile(root: String, title: String): Long =
         unwrap(storageOp("verifyFile", root, json.encodeToString(title)))
+
+    fun storageLoadDownloads(root: String): List<com.ygsandbox.secureclient.domain.model.DownloadRecord> =
+        unwrap(storageOp("loadDownloads", root, "{}"))
+
+    fun storageUpsertDownload(root: String, record: com.ygsandbox.secureclient.domain.model.DownloadRecord) =
+        unwrapUnit(storageOp("upsertDownload", root, json.encodeToString(record)))
+
+    fun storageRemoveDownload(root: String, title: String): List<com.ygsandbox.secureclient.domain.model.DownloadRecord> =
+        unwrap(storageOp("removeDownload", root, json.encodeToString(title)))
 
     @Serializable
     private data class WatchedPayload(val id: String, val watched: Boolean)
 
     @Serializable
     private data class IdOnly(val id: String)
+
+    @Serializable
+    private data class CardStore(
+        val name: String,
+        val cards: List<com.ygsandbox.secureclient.domain.model.Card>,
+    )
 }

@@ -40,12 +40,23 @@ pub struct Settings {
     /// Theme selection: "system", "light", or "dark".
     #[serde(default)]
     pub theme_mode: String,
+    /// Color palette id: "dynamic", "indigo", "ocean", "forest", "rose",
+    /// "amber", or "slate". Defaults to dynamic color.
+    #[serde(default = "default_palette")]
+    pub palette: String,
     /// Reduce blue light with a warm overlay.
     #[serde(default)]
     pub eye_comfort: bool,
     /// Load card thumbnails through the allowlisted native channel.
     #[serde(default)]
     pub show_images: bool,
+    /// Transport selection: "direct", "relay", or "auto" (direct then relay).
+    #[serde(default)]
+    pub connection_mode: String,
+}
+
+fn default_palette() -> String {
+    "dynamic".into()
 }
 
 impl Default for Settings {
@@ -59,8 +70,10 @@ impl Default for Settings {
             enabled_plugins: Vec::new(),
             confirmed_domains: Vec::new(),
             theme_mode: "system".into(),
+            palette: default_palette(),
             eye_comfort: false,
             show_images: false,
+            connection_mode: "direct".into(),
         }
     }
 }
@@ -116,6 +129,17 @@ pub struct PluginManifest {
     pub permissions: Vec<String>,
     pub site: Option<SiteSpec>,
     pub feature: Option<FeatureSpec>,
+}
+
+/// A completed local media item shown in the offline library. It carries no
+/// remote URL: playback and verification derive the app-private path from the
+/// title, so nothing here can widen the network allowlist.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct DownloadRecord {
+    pub title: String,
+    pub quality: u32,
+    pub total: u64,
+    pub created_at: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

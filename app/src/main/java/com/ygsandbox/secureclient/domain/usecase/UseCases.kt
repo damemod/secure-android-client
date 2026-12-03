@@ -2,6 +2,7 @@ package com.ygsandbox.secureclient.domain.usecase
 
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
@@ -10,8 +11,8 @@ class LoadHome(private val repo: ClientRepository) {
     operator fun invoke(
         plugin: InstalledPlugin,
         page: Int,
-        confirmedDomains: Set<String>,
-    ): List<Card> = repo.fetchListing(plugin, "home", "", page, confirmedDomains)
+        options: FetchOptions,
+    ): List<Card> = repo.fetchListing(plugin, "home", "", page, options)
 }
 
 class Search(private val repo: ClientRepository) {
@@ -19,16 +20,16 @@ class Search(private val repo: ClientRepository) {
         plugin: InstalledPlugin,
         query: String,
         page: Int,
-        confirmedDomains: Set<String>,
-    ): List<Card> = repo.fetchListing(plugin, "search", query, page, confirmedDomains)
+        options: FetchOptions,
+    ): List<Card> = repo.fetchListing(plugin, "search", query, page, options)
 }
 
 class LoadDetail(private val repo: ClientRepository) {
     operator fun invoke(
         plugin: InstalledPlugin,
         id: String,
-        confirmedDomains: Set<String>,
-    ): Detail = repo.fetchDetail(plugin, id, confirmedDomains)
+        options: FetchOptions,
+    ): Detail = repo.fetchDetail(plugin, id, options)
 }
 
 /** Applies the "hide watched" user setting before cards reach the UI. */

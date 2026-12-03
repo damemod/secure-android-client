@@ -1,12 +1,22 @@
 package com.ygsandbox.secureclient.presentation
 
+import androidx.compose.runtime.Immutable
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 
-enum class Tab { Home, Search, Favorites, History, Plugins, Settings }
+enum class Tab { Home, Search, Favorites, History, Downloads, Plugins, Settings }
 
+/**
+ * A single immutable snapshot of the screen. Every mutation goes through
+ * StateFlow via a fresh `copy`, so the fields never change in place. Marking
+ * it immutable lets Compose skip recomposing screens whose snapshot instance
+ * did not change; without it, the List/Map/Set fields are treated as unstable
+ * and any state update (even a toast message) recomposes the whole tree.
+ */
+@Immutable
 data class AppState(
     val tab: Tab = Tab.Home,
     val plugins: List<InstalledPlugin> = emptyList(),
@@ -15,6 +25,7 @@ data class AppState(
     val cards: List<Card> = emptyList(),
     val favorites: List<Card> = emptyList(),
     val history: List<Card> = emptyList(),
+    val downloads: List<DownloadRecord> = emptyList(),
     val detail: Detail? = null,
     val query: String = "",
     val page: Int = 1,
@@ -22,6 +33,8 @@ data class AppState(
     val message: String? = null,
     val pluginImportText: String = "",
     val pendingDomain: String = "",
+    /** Manifest id awaiting re-import overwrite confirmation (checksum changed). */
+    val pendingReimport: com.ygsandbox.secureclient.domain.model.InstalledPlugin? = null,
     /** card id -> app-private thumbnail relative path, populated only when enabled. */
     val thumbnails: Map<String, String> = emptyMap(),
     val watchedIds: Set<String> = emptySet(),
@@ -33,5 +46,9 @@ data class AppState(
 
 sealed interface Effect {
     data class Toast(val text: String) : Effect
-    data class OpenPlayer(val url: String, val title: String) : Effect
+    data class OpenPlayer(val url: String, val title: String, val allowed: List<String>) : Effect
+    /** Local app-private file playback: no network allowlist is involved. */
+    data class OpenLocalPlayer(val path: String, val title: String) : Effect
+    /** Ask the host Activity to open the system file picker for a manifest. */
+    data object PickPluginFile : Effect
 }
