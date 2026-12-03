@@ -1,7 +1,7 @@
-//! Optional local relay. The default path is direct https from the app. A
-//! relay is only used when the user explicitly supplies a URL that is either
-//! loopback (an app-owned service) or an https host they control. Public CORS
-//! relays are rejected by construction: a relay sees every requested URL.
+//! Optional relay. The default path is direct https from the app. A relay is
+//! only used when the user explicitly supplies a URL; transport and credential
+//! rules still apply. A relay sees every requested URL, so the trust decision
+//! is left to the user.
 
 use crate::error::{CoreError, Result};
 use crate::sanitize::valid_host;
@@ -57,10 +57,31 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
 pub fn build_relay_url(base: &str, target: &str) -> Result<String> {
     let base = validate_bridge_url(base)?;
     let encoded: String = url::form_urlencoded::byte_serialize(target.as_bytes()).collect();
-    if base.contains('?') {
-        Ok(format!("{base}&url={encoded}"))
-    } else {
-        Ok(format!("{base}?url={encoded}"))
+    let (path, query) = match base.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (base.as_str(), None),
+    };
+    match query {
+        None => Ok(format!("{path}?url={encoded}")),
+        Some(q) => {
+            // A preset often ends in `?url=` with an empty value. Replace that
+            // parameter in place; appending a second `url=` makes upstream
+            // proxies read the first (empty) value and fetch nothing.
+            let mut pairs: Vec<String> = Vec::new();
+            let mut replaced = false;
+            for pair in q.split('&') {
+                if pair == "url" || pair.starts_with("url=") {
+                    pairs.push(format!("url={encoded}"));
+                    replaced = true;
+                } else {
+                    pairs.push(pair.to_owned());
+                }
+            }
+            if !replaced {
+                pairs.push(format!("url={encoded}"));
+            }
+            Ok(format!("{path}?{}", pairs.join("&")))
+        }
     }
 }
 
@@ -94,6 +115,23 @@ mod tests {
         assert!(validate_bridge_url("http://relay.example.invalid/").is_err());
         assert!(validate_bridge_url("https://user:pw@relay.example.invalid/").is_err());
         assert!(validate_bridge_url("https://relay.example.invalid/").is_ok());
+    }
+
+    #[test]
+    fn relay_base_with_existing_url_param_is_replaced_not_appended() {
+        // A preset relay base already ends in `?url=`. The target must replace
+        // that parameter, not produce a second `url=` that upstream ignores.
+        let built = build_relay_url(
+            "https://api.allorigins.win/raw?url=",
+            "https://example.invalid/watch?v=a",
+        )
+        .unwrap();
+        let count = built.matches("url=").count();
+        assert_eq!(count, 1, "expected one url= param, got {count}: {built}");
+        assert!(
+            built.contains("url=https%3A%2F%2Fexample.invalid%2Fwatch"),
+            "{built}"
+        );
     }
 
     #[test]
