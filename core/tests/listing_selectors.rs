@@ -101,3 +101,50 @@ fn stale_selectors_yield_no_cards() {
     let cards = parse_listing(SAMPLE, &m.manifest).expect("parse ok");
     assert_eq!(cards.len(), 0, "stale selectors should match nothing");
 }
+
+#[test]
+fn omitted_selector_fields_default_independently_during_listing_parse() {
+    let mut manifest = manifest_with(good_selectors(), "h3.video-details-wrapper");
+    let selectors = &mut manifest["site"]["selectors"];
+    selectors["cardTitle"] = serde_json::json!({"selector": ".title"});
+    // Attribute extraction must still work when only `multiple` is omitted.
+    selectors["cardLink"] = serde_json::json!({"selector": "a.video-link", "extract": "attr:href"});
+    // Multiple badges must survive when only `extract` is omitted.
+    selectors["cardBadge"] = serde_json::json!({"selector": ".badge", "multiple": true});
+
+    let html = SAMPLE.replace(
+        "<div class=\"title\">Sample Title One</div>",
+        "<div class=\"title\">Sample Title One</div>
+         <span class=\"badge\">Drama</span><span class=\"badge\">New</span>",
+    );
+    let installed = import_manifest(manifest.to_string().as_bytes()).unwrap();
+    let cards = parse_listing(&html, &installed.manifest).unwrap();
+
+    assert_eq!(cards.len(), 2);
+    assert_eq!(cards[0].title, "Sample Title One");
+    assert_eq!(cards[0].id, "409571");
+    assert_eq!(cards[0].badges, ["Drama", "New"]);
+    assert!(cards[1].badges.is_empty());
+
+    // With the same markup and no `multiple` flag, only the first badge is collected.
+    manifest["site"]["selectors"]["cardBadge"] = serde_json::json!({"selector": ".badge"});
+    let installed = import_manifest(manifest.to_string().as_bytes()).unwrap();
+    let cards = parse_listing(&html, &installed.manifest).unwrap();
+    assert_eq!(cards[0].badges, ["Drama"]);
+}
+
+#[test]
+fn selector_defaults_do_not_relax_manifest_validation() {
+    for rule in [
+        serde_json::json!({"selector": ".title", "unknown": true}),
+        serde_json::json!({"selector": ".title", "extract": ""}),
+        serde_json::json!({"selector": ".title", "multiple": null}),
+    ] {
+        let mut manifest = manifest_with(good_selectors(), "h3.video-details-wrapper");
+        manifest["site"]["selectors"]["cardTitle"] = rule.clone();
+        assert!(
+            import_manifest(manifest.to_string().as_bytes()).is_err(),
+            "accepted invalid selector rule: {rule}"
+        );
+    }
+}
