@@ -110,6 +110,7 @@ fun AppScreen(
             if (detail != null) {
                 DetailScreen(
                     detail = detail,
+                    preferredQuality = state.settings.quality,
                     isFavorite = detail.id in state.favoriteIds,
                     isWatched = detail.id in state.watchedIds,
                     onFavorite = { vm.onFavorite(detail.id) },

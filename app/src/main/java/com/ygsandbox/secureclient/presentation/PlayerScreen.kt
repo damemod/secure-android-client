@@ -4,14 +4,30 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.view.WindowManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -41,9 +58,16 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val player = remember(url, allowed, context) { buildPlayer(context, url, allowed, autoplay) }
+    var playerView by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
 
     DisposableEffect(player) {
-        onDispose { player.release() }
+        onDispose {
+            val win = (context as? Activity)?.window
+            win?.attributes = win?.attributes?.apply {
+                screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
+            player.release()
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -52,18 +76,100 @@ fun PlayerScreen(
                 PlayerView(ctx).apply {
                     this.player = player
                     useController = true
+                    playerView = this
                 }
             },
             modifier = Modifier.fillMaxSize(),
         )
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.TopStart),
-        ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        Box(modifier = Modifier.align(Alignment.TopStart)) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
         }
         Box(modifier = Modifier.align(Alignment.TopEnd)) {
             FullscreenToggle()
+        }
+        playerView?.let { view ->
+            PlayerControls(
+                player = player,
+                playerView = view,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+/** Playback controls built only from ExoPlayer APIs and the host window — no
+ * extra dependency and no WebView. Speed cycles through common rates, volume
+ * and brightness toggle between two levels, and lock hides the controls. */
+@Composable
+private fun PlayerControls(
+    player: ExoPlayer,
+    playerView: androidx.media3.ui.PlayerView,
+    modifier: Modifier = Modifier,
+) {
+    val activity = LocalContext.current as? Activity
+    var speed by remember { mutableStateOf(1f) }
+    var muted by remember { mutableStateOf(false) }
+    var dimmed by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
+    val speeds = listOf(1f, 1.25f, 1.5f, 2f, 0.75f)
+
+    fun applyBrightness(dim: Boolean) {
+        val win = activity?.window ?: return
+        val lp = win.attributes
+        lp.screenBrightness = if (dim) 0.35f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        win.attributes = lp
+    }
+
+    if (locked) {
+        Box(
+            modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        locked = false
+                        playerView.useController = true
+                    },
+                ),
+        )
+        return
+    }
+
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        TextButton(onClick = {
+            speed = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
+            player.playbackParameters = androidx.media3.common.PlaybackParameters(speed)
+        }) { Text("${speed}x") }
+        IconButton(onClick = {
+            muted = !muted
+            player.volume = if (muted) 0f else 1f
+        }) {
+            Icon(
+                if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                contentDescription = if (muted) "Unmute" else "Mute",
+            )
+        }
+        IconButton(onClick = {
+            dimmed = !dimmed
+            applyBrightness(dimmed)
+        }) {
+            Icon(Icons.Filled.BrightnessMedium, contentDescription = "Brightness")
+        }
+        IconButton(onClick = {
+            locked = true
+            playerView.useController = false
+        }) {
+            Icon(Icons.Filled.Lock, contentDescription = "Lock controls")
         }
     }
 }
@@ -104,9 +210,16 @@ fun LocalPlayerScreen(
 ) {
     val context = LocalContext.current
     val player = remember(path, context) { buildLocalPlayer(context, path, autoplay) }
+    var playerView by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
 
     DisposableEffect(player) {
-        onDispose { player.release() }
+        onDispose {
+            val win = (context as? Activity)?.window
+            win?.attributes = win?.attributes?.apply {
+                screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
+            player.release()
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -115,18 +228,25 @@ fun LocalPlayerScreen(
                 PlayerView(ctx).apply {
                     this.player = player
                     useController = true
+                    playerView = this
                 }
             },
             modifier = Modifier.fillMaxSize(),
         )
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.TopStart),
-        ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        Box(modifier = Modifier.align(Alignment.TopStart)) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
         }
         Box(modifier = Modifier.align(Alignment.TopEnd)) {
             FullscreenToggle()
+        }
+        playerView?.let { view ->
+            PlayerControls(
+                player = player,
+                playerView = view,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }

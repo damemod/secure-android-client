@@ -32,7 +32,9 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -186,9 +188,15 @@ private fun Pager(page: Int, onPrev: () -> Unit, onNext: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ListingScreen(state: AppState, vm: AppViewModel) {
     val favoriteIds = state.favorites.map { it.id }.toSet()
+    PullToRefreshBox(
+        isRefreshing = state.isLoading,
+        onRefresh = { vm.refreshHome() },
+        modifier = Modifier.fillMaxSize(),
+    ) {
     Column(Modifier.fillMaxSize()) {
         if (state.tab == Tab.Search) {
             var text by remember { mutableStateOf(state.query) }
@@ -223,6 +231,7 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
             }
         }
         CardList(state, state.cards, favoriteIds, vm)
+    }
     }
 }
 
@@ -320,6 +329,7 @@ private fun formatBytes(total: Long): String = when {
 @Composable
 fun DetailScreen(
     detail: Detail,
+    preferredQuality: Int,
     isFavorite: Boolean,
     isWatched: Boolean,
     onFavorite: () -> Unit,
@@ -328,6 +338,11 @@ fun DetailScreen(
     onDownload: (String, String, Int) -> Unit,
     onOpenRelated: (String) -> Unit,
 ) {
+    // Put the source closest to the user's preferred quality first, so the
+    // first play button honors the setting; ties keep the original order.
+    val sources = remember(detail.sources, preferredQuality) {
+        detail.sources.sortedBy { kotlin.math.abs(it.quality - preferredQuality) }
+    }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             // Hero header with a soft branded gradient behind the title.
@@ -408,7 +423,7 @@ fun DetailScreen(
                 modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
             )
         }
-        items(detail.sources, key = { it.url }) { source ->
+        items(sources, key = { it.url }) { source ->
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
