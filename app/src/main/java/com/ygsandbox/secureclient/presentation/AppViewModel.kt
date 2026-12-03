@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 class AppViewModel(
@@ -672,14 +674,21 @@ class AppViewModel(
         val allowed = site.domains.filter { it in _state.value.settings.confirmedDomains }
         if (allowed.isEmpty()) return
         val generation = ++thumbGeneration
+        // Bound concurrent JNI fetches. One async per card used to fan out
+        // dozens of native network calls at once, which stalls the IO pool and
+        // makes the grid stutter while scrolling. Four in flight is enough to
+        // fill the list quickly without starving the rest of the app.
+        val fetchPermits = Semaphore(4)
         viewModelScope.launch {
             val pairs = withContext(Dispatchers.IO) {
                 cards.map { card ->
                     async {
-                        val rel = if (card.thumb.isBlank()) null else runCatching {
-                            repo.fetchThumbnail(card.thumb, allowed)
-                        }.getOrNull()
-                        card.id to rel
+                        fetchPermits.withPermit {
+                            val rel = if (card.thumb.isBlank()) null else runCatching {
+                                repo.fetchThumbnail(card.thumb, allowed)
+                            }.getOrNull()
+                            card.id to rel
+                        }
                     }
                 }.awaitAll()
             }

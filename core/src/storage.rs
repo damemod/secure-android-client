@@ -4,11 +4,19 @@
 use crate::error::{CoreError, Result};
 use crate::model::{Card, DownloadRecord, InstalledPlugin, Settings};
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 /// Reject any relative path that tries to leave `root`. Absolute paths,
 /// `..`, and prefix lookalikes are all denied before touching the filesystem.
+///
+/// Android's app-private root (`getFilesDir()` -> `/data/user/0/<pkg>/files`)
+/// is a symlink to `/data/data/<pkg>/files`. A file that has not been created
+/// yet cannot be canonicalised, so comparing its unresolved path against a
+/// canonicalised root spans two namespaces and rejects every first write.
+/// Resolve the root once, then validate the target through its nearest
+/// existing ancestor and build the final path inside the canonical root.
 pub fn confined_path(root: &Path, relative: &str) -> Result<PathBuf> {
     let rel = Path::new(relative);
     if rel.is_absolute() {
@@ -22,11 +30,39 @@ pub fn confined_path(root: &Path, relative: &str) -> Result<PathBuf> {
             _ => return Err(CoreError::Storage("path traversal denied".into())),
         }
     }
-    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let canonical_out = out.canonicalize().unwrap_or_else(|_| out.clone());
-    if !canonical_out.starts_with(&canonical_root) {
-        return Err(CoreError::Storage("path escaped root".into()));
+
+    // Enforce canonical containment only when the root exists. On Android the
+    // app-private root always does; when it is absent (pure-lexical callers)
+    // there is no symlink to traverse, so the Component check above is the
+    // complete boundary.
+    if let Ok(canonical_root) = root.canonicalize() {
+        // Walk up to the nearest existing ancestor. `symlink_metadata` (unlike
+        // `exists`) also reports a dangling symlink, so a symlink at any level
+        // is canonicalised and checked rather than silently traversed.
+        let mut ancestor = out.as_path();
+        let mut suffix: Vec<OsString> = Vec::new();
+        while ancestor.symlink_metadata().is_err() {
+            match ancestor.file_name() {
+                Some(name) => suffix.push(name.to_os_string()),
+                None => return Err(CoreError::Storage("path escaped root".into())),
+            }
+            ancestor = ancestor
+                .parent()
+                .ok_or_else(|| CoreError::Storage("path escaped root".into()))?;
+        }
+        let canonical_ancestor = ancestor
+            .canonicalize()
+            .map_err(|_| CoreError::Storage("path unavailable".into()))?;
+        if !canonical_ancestor.starts_with(&canonical_root) {
+            return Err(CoreError::Storage("path escaped root".into()));
+        }
+        let mut resolved = canonical_ancestor;
+        for name in suffix.into_iter().rev() {
+            resolved.push(name);
+        }
+        return Ok(resolved);
     }
+
     Ok(out)
 }
 
@@ -318,5 +354,91 @@ mod tests {
         assert_eq!(loaded.quality, 1080);
         assert!(!loaded.hide_watched);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A first write creates a file that does not exist yet. On Android the
+    /// app-private root (/data/user/0/<pkg>/files) is a symlinked path, so
+    /// canonicalising it yields /data/data/<pkg>/files. If confinement
+    /// canonicalises the *file* (which cannot resolve while absent) and
+    /// compares it to the canonical root, the prefixes differ and every
+    /// first write is rejected as "path escaped root". This reproduces
+    /// settings/plugins failing to persist for the lifetime of the install.
+    #[test]
+    fn confined_path_allows_new_file_under_symlinked_root() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("sc-confine-{}", std::process::id()));
+        let real = base.join("real");
+        let link = base.join("link");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&real).unwrap();
+        symlink(&real, &link).unwrap();
+
+        let target = confined_path(&link, "settings.json").unwrap();
+        let real_target = real.join("settings.json");
+        assert_eq!(
+            target, real_target,
+            "target must resolve through the symlink"
+        );
+        fs::write(&target, b"{}").unwrap();
+        assert!(real_target.exists(), "write must land in real dir");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// A freshly imported plugin must survive save/load through the symlinked
+    /// Android root. This is the end-to-end form of the "imported plugin
+    /// disappears after restart" report: the first plugins.json write used to
+    /// be rejected as "path escaped root", so the plugin never reached disk.
+    #[test]
+    fn plugin_survives_save_load_under_symlinked_root() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("sc-plugin-link-{}", std::process::id()));
+        let real = base.join("real");
+        let link = base.join("link");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&real).unwrap();
+        symlink(&real, &link).unwrap();
+
+        let raw = r#"{
+          "schema":"1","id":"com.example.plugin.v1","name":"Example","version":"1.0.0",
+          "kind":"site","permissions":["network:example.invalid","media:media.example.invalid"],
+          "site":{
+            "domains":["example.invalid"],"media_hosts":["media.example.invalid"],
+            "endpoints":{"home":"https://{domain}/"},
+            "selectors":{
+              "card":{"selector":".item","extract":"text","multiple":true},
+              "cardTitle":{"selector":".title","extract":"text","multiple":false},
+              "cardLink":{"selector":"a","extract":"attr:href","multiple":false},
+              "detailTitle":{"selector":"h1","extract":"text","multiple":false},
+              "playerSource":{"selector":"source","extract":"attr:src","multiple":true}
+            }
+          }
+        }"#;
+        let plugin = crate::plugin::import_manifest(raw.as_bytes()).unwrap();
+        save_plugins(&link, std::slice::from_ref(&plugin)).unwrap();
+        let loaded = load_plugins(&link).unwrap();
+        assert_eq!(loaded.len(), 1, "plugin must load back from symlinked root");
+        assert_eq!(loaded[0].manifest.id, plugin.manifest.id);
+        assert_eq!(loaded[0].checksum, plugin.checksum);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// A file that already exists but is a symlink pointing outside the root
+    /// must still be rejected — the first-write fix must not weaken this.
+    #[test]
+    fn confined_path_rejects_existing_symlink_escaping_root() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("sc-escape-{}", std::process::id()));
+        let root = base.join("root");
+        let outside = base.join("outside.json");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&outside, b"secret").unwrap();
+        symlink(&outside, root.join("evil.json")).unwrap();
+
+        assert!(confined_path(&root, "evil.json").is_err());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

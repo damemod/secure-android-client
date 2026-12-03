@@ -1,5 +1,6 @@
 package com.ygsandbox.secureclient.presentation
 
+import androidx.compose.runtime.Immutable
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.DownloadRecord
@@ -8,6 +9,14 @@ import com.ygsandbox.secureclient.domain.model.Settings
 
 enum class Tab { Home, Search, Favorites, History, Downloads, Plugins, Settings }
 
+/**
+ * A single immutable snapshot of the screen. Every mutation goes through
+ * StateFlow via a fresh `copy`, so the fields never change in place. Marking
+ * it immutable lets Compose skip recomposing screens whose snapshot instance
+ * did not change; without it, the List/Map/Set fields are treated as unstable
+ * and any state update (even a toast message) recomposes the whole tree.
+ */
+@Immutable
 data class AppState(
     val tab: Tab = Tab.Home,
     val plugins: List<InstalledPlugin> = emptyList(),

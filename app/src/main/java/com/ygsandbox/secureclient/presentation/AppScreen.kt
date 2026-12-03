@@ -1,6 +1,9 @@
 package com.ygsandbox.secureclient.presentation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -30,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.coroutines.flow.collectLatest
 
@@ -115,13 +119,18 @@ fun AppScreen(
                     onOpenRelated = vm::openDetail,
                 )
             } else {
-                when (state.tab) {
-                    Tab.Home, Tab.Search -> ListingScreen(state = state, vm = vm)
-                    Tab.Favorites -> FavoriteScreen(state = state, vm = vm)
-                    Tab.History -> HistoryScreen(state = state, vm = vm)
-                    Tab.Downloads -> DownloadScreen(state = state, vm = vm)
-                    Tab.Plugins -> PluginScreen(state = state, vm = vm)
-                    Tab.Settings -> SettingsScreen(state = state, vm = vm)
+                // Crossfade between destinations so tab changes glide instead
+                // of snapping. The detail overlay above stays outside so it is
+                // not replayed on every tab switch.
+                Crossfade(targetState = state.tab, label = "tab-content") { tab ->
+                    when (tab) {
+                        Tab.Home, Tab.Search -> ListingScreen(state = state, vm = vm)
+                        Tab.Favorites -> FavoriteScreen(state = state, vm = vm)
+                        Tab.History -> HistoryScreen(state = state, vm = vm)
+                        Tab.Downloads -> DownloadScreen(state = state, vm = vm)
+                        Tab.Plugins -> PluginScreen(state = state, vm = vm)
+                        Tab.Settings -> SettingsScreen(state = state, vm = vm)
+                    }
                 }
             }
         }
@@ -187,10 +196,18 @@ private fun BottomNav(state: AppState, onTab: (Tab) -> Unit) {
     )
     NavigationBar {
         items.forEach { item ->
+            val selected = state.tab == item.tab
+            // Spring-scale the icon when its tab becomes active — a small,
+            // tactile cue that the tap registered and the tab changed.
+            val iconScale by animateFloatAsState(
+                targetValue = if (selected) 1.15f else 1f,
+                animationSpec = spring(),
+                label = "tab-icon",
+            )
             NavigationBarItem(
-                selected = state.tab == item.tab,
+                selected = selected,
                 onClick = { onTab(item.tab) },
-                icon = { Icon(item.icon, contentDescription = item.label) },
+                icon = { Icon(item.icon, contentDescription = item.label, modifier = Modifier.scale(iconScale)) },
                 label = { Text(item.label) },
             )
         }
