@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ygsandbox.secureclient.data.ClientRepositoryImpl
+import com.ygsandbox.secureclient.data.OnboardingStoreImpl
+import com.ygsandbox.secureclient.data.SharedPrefFavoriteStatusStore
 import com.ygsandbox.secureclient.presentation.AppScreen
 import com.ygsandbox.secureclient.presentation.AppViewModel
 import com.ygsandbox.secureclient.presentation.theme.AppTheme
@@ -25,7 +27,11 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
                 val root = filesDir.absolutePath
-                return AppViewModel(ClientRepositoryImpl(root)) as T
+                return AppViewModel(
+                    repo = ClientRepositoryImpl(root),
+                    favoriteStatusStore = SharedPrefFavoriteStatusStore(this@MainActivity),
+                    onboardingStore = OnboardingStoreImpl(this@MainActivity),
+                ) as T
             }
         }
     }

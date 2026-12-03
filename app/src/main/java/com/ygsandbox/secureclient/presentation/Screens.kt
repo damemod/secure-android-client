@@ -88,10 +88,40 @@ private fun CardList(
     vm: AppViewModel,
     showPager: Boolean = true,
     showLoading: Boolean = true,
+    showCategories: Boolean = false,
+    showStatus: Boolean = false,
 ) {
+    var statusCardId by remember { mutableStateOf<String?>(null) }
     val loading = state.isLoading && showLoading
-    Box(Modifier.fillMaxSize()) {
-        if (cards.isEmpty() && !loading) {
+    // Category chips filter over already-loaded cards only. No refetch and no
+    // host check is involved — an empty selection shows the full list.
+    val shown = if (state.selectedCategory.isBlank()) cards
+    else cards.filter { CardCategories.matches(it, state.selectedCategory) }
+    Column(Modifier.fillMaxSize()) {
+    if (showCategories && state.availableCategories.isNotEmpty()) {
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        ) {
+            item {
+                FilterChip(
+                    selected = state.selectedCategory.isBlank(),
+                    onClick = { vm.onCategorySelected("") },
+                    label = { Text(stringResource(R.string.all_categories)) },
+                )
+            }
+            items(state.availableCategories, key = { it }) { category ->
+                FilterChip(
+                    selected = state.selectedCategory == category,
+                    onClick = { vm.onCategorySelected(category) },
+                    label = { Text(category) },
+                )
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().weight(1f)) {
+        if (shown.isEmpty() && !loading) {
             EmptyState(onAddSource = { vm.onTab(Tab.Plugins) })
         } else {
             LazyVerticalGrid(
@@ -103,13 +133,26 @@ private fun CardList(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(cards, key = { it.id }) { card ->
+                items(shown, key = { it.id }) { card ->
                     VideoCard(
                         card = card,
                         isFavorite = card.id in favoriteIds,
                         thumbFile = thumbnailFile(state.thumbnails[card.id]),
                         onOpen = { vm.openDetail(card.id) },
                         onFavorite = { vm.onFavorite(card.id) },
+                        statusLabel = if (showStatus) {
+                            val id = state.favoriteStatuses[card.id].orEmpty()
+                            if (id.isBlank()) stringResource(R.string.status_set)
+                            else stringResource(
+                                when (id) {
+                                    FavoriteStatuses.WATCHING -> R.string.status_watching
+                                    FavoriteStatuses.PLANNED -> R.string.status_planned
+                                    FavoriteStatuses.FINISHED -> R.string.status_finished
+                                    else -> R.string.status_shelved
+                                },
+                            )
+                        } else null,
+                        onStatusClick = if (showStatus) ({ statusCardId = card.id }) else null,
                     )
                 }
                 if (showPager) {
@@ -128,6 +171,34 @@ private fun CardList(
                     .align(Alignment.TopCenter),
             )
         }
+    }
+    statusCardId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { statusCardId = null },
+            title = { Text(stringResource(R.string.status_set)) },
+            text = {
+                Column {
+                    FavoriteStatuses.options.forEach { option ->
+                        ListItem(
+                            headlineContent = { Text(stringResource(option.label)) },
+                            leadingContent = {
+                                RadioButton(
+                                    selected = (state.favoriteStatuses[id].orEmpty()) == option.id,
+                                    onClick = {
+                                        vm.onFavoriteStatusChanged(id, option.id)
+                                        statusCardId = null
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { statusCardId = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
     }
 }
 
@@ -234,7 +305,7 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                 )
             }
         }
-        CardList(state, state.cards, favoriteIds, vm)
+        CardList(state, state.cards, favoriteIds, vm, showCategories = true)
     }
     }
 }
@@ -247,7 +318,27 @@ fun FavoriteScreen(state: AppState, vm: AppViewModel) {
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
         )
-        CardList(state, state.favorites, state.favorites.map { it.id }.toSet(), vm, showPager = false, showLoading = false)
+        // Status filter mirrors a collection tracker: all / watching / planned /
+        // finished / shelved. These are local-only labels on saved cards.
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        ) {
+            items(FavoriteStatuses.options, key = { it.id }) { option ->
+                FilterChip(
+                    selected = state.selectedStatus == option.id,
+                    onClick = { vm.onStatusFilterSelected(option.id) },
+                    label = { Text(stringResource(option.label)) },
+                )
+            }
+        }
+        val favoritesForStatus = if (state.selectedStatus.isBlank()) state.favorites
+        else state.favorites.filter { (state.favoriteStatuses[it.id].orEmpty()) == state.selectedStatus }
+        CardList(
+            state, favoritesForStatus, favoritesForStatus.map { it.id }.toSet(), vm,
+            showPager = false, showLoading = false, showCategories = true, showStatus = true,
+        )
     }
 }
 
@@ -255,7 +346,7 @@ fun FavoriteScreen(state: AppState, vm: AppViewModel) {
 fun HistoryScreen(state: AppState, vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         Text(
-            "History",
+            stringResource(R.string.nav_history),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
         )
@@ -267,7 +358,7 @@ fun HistoryScreen(state: AppState, vm: AppViewModel) {
 fun DownloadScreen(state: AppState, vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         Text(
-            "Offline library",
+            stringResource(R.string.offline_library),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
         )
@@ -415,7 +506,7 @@ fun DetailScreen(
                         ) {
                             Switch(checked = isWatched, onCheckedChange = onWatched)
                             Spacer(Modifier.width(4.dp))
-                            Text("Watched", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.watched), style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -514,7 +605,7 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                             text = it
                             vm.onPluginImportTextChanged(it)
                         },
-                        label = { Text("Paste plugin manifest") },
+                        label = { Text(stringResource(R.string.paste_manifest)) },
                         modifier = Modifier.fillMaxWidth().height(120.dp),
                         shape = RoundedCornerShape(12.dp),
                     )
@@ -562,8 +653,8 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                         else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        if (isFeature) "Feature · ${plugin.manifest.feature?.label.orEmpty()}"
-                        else "Source",
+                        if (isFeature) stringResource(R.string.feature_label, plugin.manifest.feature?.label.orEmpty())
+                        else stringResource(R.string.source_kind),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
@@ -577,7 +668,7 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                                 checked = plugin.enabled,
                                 onCheckedChange = { vm.toggleFeature(plugin.manifest.id) },
                             )
-                            Text("Enabled", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.enabled), style = MaterialTheme.typography.labelLarge)
                             Spacer(Modifier.weight(1f))
                             TactileIconButton(
                                 onClick = { vm.removePlugin(plugin.manifest.id) },
@@ -589,11 +680,11 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                     } else {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Sites: ${siteDomains.joinToString(", ").ifBlank { "none" }}",
+                            stringResource(R.string.sites, siteDomains.joinToString(", ").ifBlank { stringResource(R.string.common_none) }),
                             style = MaterialTheme.typography.labelSmall,
                         )
                         Text(
-                            "Media: ${mediaHosts.joinToString(", ").ifBlank { "none" }}",
+                            stringResource(R.string.media, mediaHosts.joinToString(", ").ifBlank { stringResource(R.string.common_none) }),
                             style = MaterialTheme.typography.labelSmall,
                         )
                         Spacer(Modifier.height(12.dp))
@@ -602,7 +693,7 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                                 onClick = { vm.confirmPluginDomain(plugin.manifest.id) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Confirm ${siteDomains.size + mediaHosts.size} domains")
+                                Text(stringResource(R.string.confirm_domains, siteDomains.size + mediaHosts.size))
                             }
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -610,7 +701,7 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                                     selected = selected,
                                     onClick = { vm.onPluginSelected(plugin.manifest.id) },
                                 )
-                                Text("Use this source", style = MaterialTheme.typography.labelLarge)
+                                Text(stringResource(R.string.use_source), style = MaterialTheme.typography.labelLarge)
                                 Spacer(Modifier.weight(1f))
                                 TactileIconButton(
                                     onClick = { vm.removePlugin(plugin.manifest.id) },
@@ -630,16 +721,13 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
             onDismissRequest = vm::dismissReimport,
             title = { Text(stringResource(R.string.replace_title)) },
             text = {
-                Text(
-                    "A source with id \"${pending.manifest.id}\" is already installed but has different content. " +
-                        "Replacing it will clear its confirmed domains. Review the new manifest before confirming.",
-                )
+                Text(stringResource(R.string.replace_body, pending.manifest.id))
             },
             confirmButton = {
-                TextButton(onClick = vm::confirmReimport) { Text("Replace") }
+                TextButton(onClick = vm::confirmReimport) { Text(stringResource(R.string.replace)) }
             },
             dismissButton = {
-                TextButton(onClick = vm::dismissReimport) { Text("Cancel") }
+                TextButton(onClick = vm::dismissReimport) { Text(stringResource(R.string.cancel)) }
             },
         )
     }

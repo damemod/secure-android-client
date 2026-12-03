@@ -8,11 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -35,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.ygsandbox.secureclient.R
 import kotlinx.coroutines.flow.collectLatest
 
 private data class NavItem(val tab: Tab, val label: String, val icon: ImageVector)
@@ -52,13 +55,14 @@ fun AppScreen(
     modifier: Modifier = Modifier,
 ) {
     val snackbar = remember { SnackbarHostState() }
+    val appContext = LocalContext.current
     var playerTarget by remember { mutableStateOf<PlayTarget?>(null) }
     var localTarget by remember { mutableStateOf<LocalTarget?>(null) }
 
     LaunchedEffect(Unit) {
         vm.effects.collectLatest { effect ->
             when (effect) {
-                is Effect.Toast -> snackbar.showSnackbar(effect.text)
+                is Effect.Toast -> snackbar.showSnackbar(effect.text.resolve(appContext))
                 is Effect.OpenPlayer -> playerTarget = PlayTarget(effect.url, effect.title, effect.allowed)
                 is Effect.OpenLocalPlayer -> localTarget = LocalTarget(effect.path, effect.title)
                 Effect.PickPluginFile -> onPickPluginFile()
@@ -68,7 +72,7 @@ fun AppScreen(
 
     LaunchedEffect(state.message) {
         state.message?.let {
-            snackbar.showSnackbar(it)
+            snackbar.showSnackbar(it.resolve(appContext))
             vm.consumeMessage()
         }
     }
@@ -79,6 +83,11 @@ fun AppScreen(
     BackHandler(enabled = localTarget == null && playerTarget != null) { playerTarget = null }
     BackHandler(enabled = localTarget == null && playerTarget == null && state.detail != null) {
         vm.closeDetail()
+    }
+
+    if (state.showOnboarding) {
+        OnboardingScreen(onDone = vm::finishOnboarding, modifier = modifier)
+        return
     }
 
     if (localTarget != null) {
@@ -150,15 +159,15 @@ fun AppScreen(
 private fun AppTopBar(state: AppState, vm: AppViewModel) {
     var expanded by remember { mutableStateOf(false) }
     val title = when {
-        state.detail != null -> "Details"
+        state.detail != null -> stringResource(R.string.nav_details)
         else -> when (state.tab) {
-            Tab.Home -> "Home"
-            Tab.Search -> "Search"
-            Tab.Favorites -> "Saved"
-            Tab.History -> "History"
-            Tab.Downloads -> "Offline"
-            Tab.Plugins -> "Sources"
-            Tab.Settings -> "Settings"
+            Tab.Home -> stringResource(R.string.nav_home)
+            Tab.Search -> stringResource(R.string.nav_search)
+            Tab.Favorites -> stringResource(R.string.nav_saved)
+            Tab.History -> stringResource(R.string.nav_history)
+            Tab.Downloads -> stringResource(R.string.nav_offline)
+            Tab.Plugins -> stringResource(R.string.nav_sources)
+            Tab.Settings -> stringResource(R.string.settings)
         }
     }
     TopAppBar(
@@ -166,22 +175,37 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
         navigationIcon = {
             if (state.detail != null) {
                 IconButton(onClick = vm::closeDetail) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                 }
             }
         },
         actions = {
+            // History is a top-right shortcut on Home; it also lives in the
+            // settings hub and overflow for every other destination.
+            if (state.detail == null && state.tab == Tab.Home) {
+                IconButton(onClick = { vm.onTab(Tab.History) }) {
+                    Icon(Icons.Filled.History, contentDescription = stringResource(R.string.nav_history))
+                }
+            }
             Box {
                 IconButton(onClick = { expanded = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.nav_more))
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     DropdownMenuItem(
-                        text = { Text("Sources") },
+                        text = { Text(stringResource(R.string.nav_sources)) },
                         onClick = { expanded = false; vm.onTab(Tab.Plugins) },
                     )
                     DropdownMenuItem(
-                        text = { Text("Settings") },
+                        text = { Text(stringResource(R.string.nav_history)) },
+                        onClick = { expanded = false; vm.onTab(Tab.History) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.nav_offline)) },
+                        onClick = { expanded = false; vm.onTab(Tab.Downloads) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.settings)) },
                         onClick = { expanded = false; vm.onTab(Tab.Settings) },
                     )
                 }
@@ -192,15 +216,13 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
 
 @Composable
 private fun BottomNav(state: AppState, onTab: (Tab) -> Unit) {
-    // Five primary destinations; Sources and Settings live in the top-bar
-    // overflow. M3 recommends 3-5 primary destinations and this keeps icons
-    // distinct and touch targets uncramped on small screens.
+    // Four primary destinations following Material 3 guidance; Sources,
+    // History and Offline are reachable from the top bar / settings hub.
     val items = listOf(
-        NavItem(Tab.Home, "Home", Icons.Filled.Home),
-        NavItem(Tab.Search, "Search", Icons.Filled.Search),
-        NavItem(Tab.Favorites, "Saved", Icons.Filled.Star),
-        NavItem(Tab.History, "History", Icons.Filled.History),
-        NavItem(Tab.Downloads, "Offline", Icons.Filled.Download),
+        NavItem(Tab.Home, stringResource(R.string.nav_home), Icons.Filled.Home),
+        NavItem(Tab.Search, stringResource(R.string.nav_search), Icons.Filled.Search),
+        NavItem(Tab.Favorites, stringResource(R.string.nav_saved), Icons.Filled.Star),
+        NavItem(Tab.Settings, stringResource(R.string.settings), Icons.Filled.Settings),
     )
     NavigationBar {
         items.forEach { item ->

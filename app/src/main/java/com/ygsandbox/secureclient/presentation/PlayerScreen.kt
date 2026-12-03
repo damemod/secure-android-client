@@ -1,5 +1,9 @@
 package com.ygsandbox.secureclient.presentation
 
+import com.ygsandbox.secureclient.R
+
+import androidx.compose.ui.res.stringResource
+
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
@@ -150,7 +154,7 @@ private fun PlayerControls(
         TextButton(onClick = {
             speed = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
             player.playbackParameters = androidx.media3.common.PlaybackParameters(speed)
-        }) { Text("${speed}x") }
+        }) { Text(stringResource(R.string.speed, speed)) }
         IconButton(onClick = {
             muted = !muted
             player.volume = if (muted) 0f else 1f

@@ -1,20 +1,25 @@
 package com.ygsandbox.secureclient.presentation
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.DownloadRecord
-import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
+import com.ygsandbox.secureclient.domain.store.FavoriteStatusStore
+import com.ygsandbox.secureclient.domain.store.OnboardingStore
 import com.ygsandbox.secureclient.domain.usecase.ApplyFeaturePlugins
+import com.ygsandbox.secureclient.domain.usecase.BuildFetchOptions
 import com.ygsandbox.secureclient.domain.usecase.FilterWatched
 import com.ygsandbox.secureclient.domain.usecase.ImportPlugin
 import com.ygsandbox.secureclient.domain.usecase.LoadDetail
 import com.ygsandbox.secureclient.domain.usecase.LoadHome
 import com.ygsandbox.secureclient.domain.usecase.LoadSettings
 import com.ygsandbox.secureclient.domain.usecase.MarkWatched
+import com.ygsandbox.secureclient.domain.usecase.ResolveAllowedHosts
 import com.ygsandbox.secureclient.domain.usecase.SaveSettings
 import com.ygsandbox.secureclient.domain.usecase.Search
 import com.ygsandbox.secureclient.domain.usecase.ToggleFavorite
@@ -33,8 +38,17 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
+/**
+ * Coordinates user actions with the native-backed repository. Display snapshots,
+ * generation counters and host grants live in small, testable collaborators so
+ * this class stays an orchestrator rather than a god object. Every network or
+ * media action still goes through [buildFetchOptions]/[resolveAllowedHosts],
+ * whose grants the native core independently re-checks on each request.
+ */
 class AppViewModel(
     private val repo: ClientRepository,
+    private val favoriteStatusStore: FavoriteStatusStore,
+    private val onboardingStore: OnboardingStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AppState())
@@ -43,20 +57,9 @@ class AppViewModel(
     private val _effects = MutableSharedFlow<Effect>(extraBufferCapacity = 1)
     val effects: SharedFlow<Effect> = _effects.asSharedFlow()
 
-    /** Display payloads only. The core stores id sets as the authority; these
-     * snapshots keep favorites/history usable after a process restart and are
-     * bounded so a long-lived install cannot grow without limit. */
-    private val cardCache = object : LinkedHashMap<String, Card>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Card>?): Boolean =
-            size > 500
-    }
-    private var watched: Set<String> = emptySet()
-    private var favorites: Set<String> = emptySet()
-    /** Unfiltered listing kept so watched/hide toggles are pure local filters
-     * and never re-fetch or blank out a search result. */
-    private var allCards: List<Card> = emptyList()
-    private var loadGeneration = 0
-    private var thumbGeneration = 0
+    private val holder = ListingStateHolder()
+    private val buildFetchOptions = BuildFetchOptions()
+    private val resolveAllowedHosts = ResolveAllowedHosts()
 
     private val loadHome = LoadHome(repo)
     private val search = Search(repo)
@@ -77,6 +80,8 @@ class AppViewModel(
         val favoriteCards: List<Card>,
         val historyCards: List<Card>,
         val downloads: List<DownloadRecord>,
+        val favoriteStatuses: Map<String, String>,
+        val onboardingDone: Boolean,
     )
 
     init {
@@ -91,14 +96,14 @@ class AppViewModel(
                         favoriteCards = repo.loadCards("favorites"),
                         historyCards = repo.loadCards("history"),
                         downloads = repo.loadDownloads(),
+                        favoriteStatuses = favoriteStatusStore.all(),
+                        onboardingDone = onboardingStore.completed(),
                     )
                 }
             }
             boot.fold(
                 onSuccess = { data ->
-                    watched = data.watched
-                    favorites = data.favorites
-                    (data.favoriteCards + data.historyCards).forEach { cardCache[it.id] = it }
+                    holder.seed(data.watched, data.favorites, data.favoriteCards + data.historyCards)
                     val active = data.plugins.firstOrNull {
                         it.enabled && it.manifest.kind.name != "Feature"
                     }?.manifest?.id ?: ""
@@ -112,20 +117,27 @@ class AppViewModel(
                             favorites = data.favoriteCards.filter { it.id in data.favorites },
                             history = data.historyCards.filter { it.id in data.watched },
                             downloads = data.downloads,
+                            favoriteStatuses = data.favoriteStatuses,
+                            showOnboarding = !data.onboardingDone,
                         )
                     }
                 },
-                onFailure = { e -> _effects.tryEmit(Effect.Toast(friendlyError(e, "Load failed"))) },
+                onFailure = { e -> _effects.tryEmit(Effect.Toast(friendlyError(e, R.string.msg_load_failed))) },
             )
         }
     }
 
     fun onTab(tab: Tab) {
-        _state.update { it.copy(tab = tab, message = null, page = 1) }
-        when (tab) {
-            Tab.Home -> refreshHome()
-            else -> Unit
+        // Filters are scoped to the current list; leaving a tab must clear them
+        // or a category chosen on Saved would silently narrow Home with no chip
+        // visible to explain the truncated list.
+        _state.update {
+            it.copy(
+                tab = tab, message = null, page = 1,
+                selectedCategory = "", selectedStatus = "",
+            )
         }
+        if (tab == Tab.Home) refreshHome()
     }
 
     fun onPluginSelected(id: String) {
@@ -140,35 +152,50 @@ class AppViewModel(
         }
     }
 
-    /** One place builds the request policy so every fetch shares the same
-     * allowlist and transport rules. */
-    private fun fetchOptions(): FetchOptions {
-        val settings = _state.value.settings
-        return FetchOptions(
-            confirmedDomains = settings.confirmedDomains.toSet(),
-            connectionMode = settings.connectionMode,
-            relayUrl = settings.bridgeUrl,
-        )
+    /** Local category filter over already-loaded cards; never touches the network. */
+    fun onCategorySelected(category: String) {
+        _state.update { it.copy(selectedCategory = category) }
+    }
+
+    /** Persist a per-item collection status. Local SharedPreferences only. */
+    fun onFavoriteStatusChanged(id: String, status: String) {
+        writeIo(R.string.msg_save_settings_failed) { favoriteStatusStore.setStatus(id, status) }
+        _state.update {
+            val next = it.favoriteStatuses.toMutableMap()
+            if (status.isEmpty()) next.remove(id) else next[id] = status
+            it.copy(favoriteStatuses = next)
+        }
+    }
+
+    /** Empty status means "all"; filtering narrows the saved list only. */
+    fun onStatusFilterSelected(status: String) {
+        _state.update { it.copy(selectedStatus = status) }
+    }
+
+    /** Complete or skip the one-time welcome flow. */
+    fun finishOnboarding() {
+        onboardingStore.markCompleted()
+        _state.update { it.copy(showOnboarding = false) }
     }
 
     fun refreshHome() {
-        val plugin = _state.value.activePlugin ?: return toast("No enabled plugin")
-        val options = fetchOptions()
+        val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
+        val options = buildFetchOptions(_state.value.settings)
         runIo(
             block = { loadHome(plugin, _state.value.page, options) },
-            errorMessage = "Load failed",
+            errorMessage = R.string.msg_load_failed,
             onSuccess = ::applyCards,
             refreshing = true,
         )
     }
 
     fun submitSearch(query: String) {
-        val plugin = _state.value.activePlugin ?: return toast("No enabled plugin")
+        val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
         _state.update { it.copy(query = query, page = 1, tab = Tab.Search) }
-        val options = fetchOptions()
+        val options = buildFetchOptions(_state.value.settings)
         runIo(
             block = { search(plugin, query, 1, options) },
-            errorMessage = "Search failed",
+            errorMessage = R.string.msg_search_failed,
             onSuccess = ::applyCards,
         )
     }
@@ -190,33 +217,33 @@ class AppViewModel(
     }
 
     private fun loadPage(plugin: InstalledPlugin, page: Int) {
-        val options = fetchOptions()
+        val options = buildFetchOptions(_state.value.settings)
         if (_state.value.tab == Tab.Search) {
             runIo(
                 block = { search(plugin, _state.value.query, page, options) },
-                errorMessage = "Search failed",
+                errorMessage = R.string.msg_search_failed,
                 onSuccess = ::applyCards,
             )
         } else {
             runIo(
                 block = { loadHome(plugin, page, options) },
-                errorMessage = "Load failed",
+                errorMessage = R.string.msg_load_failed,
                 onSuccess = ::applyCards,
             )
         }
     }
 
     fun openDetail(id: String) {
-        val plugin = _state.value.activePlugin ?: return toast("No enabled plugin")
-        val options = fetchOptions()
+        val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
+        val options = buildFetchOptions(_state.value.settings)
         runIo(
             block = { loadDetail(plugin, id, options) },
-            errorMessage = "Detail failed",
+            errorMessage = R.string.msg_detail_failed,
             onSuccess = { detail ->
-                cardCache[id]?.let { card ->
+                holder.card(id)?.let { card ->
                     val updated = (_state.value.history.filterNot { it.id == id } + card).takeLast(50)
                     _state.update { it.copy(history = updated) }
-                    writeIo("Save history") { repo.saveCards("history", updated) }
+                    writeIo(R.string.msg_save_history_failed) { repo.saveCards("history", updated) }
                 }
                 _state.update { it.copy(detail = detail) }
             },
@@ -226,25 +253,24 @@ class AppViewModel(
     fun closeDetail() = _state.update { it.copy(detail = null) }
 
     fun onFavorite(id: String) {
-        val nowFav = if (id in favorites) false else true
-        favorites = if (nowFav) favorites + id else favorites - id
-        val list = cardCache[id]?.let { card ->
-            if (nowFav) _state.value.favorites.filterNot { it.id == id } + card
-            else _state.value.favorites.filterNot { it.id == id }
-        } ?: _state.value.favorites.filterNot { it.id == id }
-        _state.update { it.copy(favoriteIds = favorites, favorites = list) }
-        writeIo("Save favorites") {
+        val update = holder.toggleFavorite(id, _state.value.favorites)
+        _state.update { it.copy(favoriteIds = update.ids, favorites = update.cards) }
+        writeIo(R.string.msg_save_favorites_failed) {
             toggleFavorite(id)
-            repo.saveCards("favorites", list)
+            repo.saveCards("favorites", update.cards)
         }
-        toast(if (nowFav) "Saved to favorites" else "Removed from favorites")
+        toast(
+            UserMessage.Res(
+                if (update.isNowFavorite) R.string.msg_saved_favorites else R.string.msg_removed_favorites,
+            ),
+        )
     }
 
     fun onWatched(id: String, watchedFlag: Boolean) {
-        watched = if (watchedFlag) watched + id else watched - id
-        val shown = filterWatched(allCards, watched, _state.value.settings.hideWatched)
+        val watched = holder.setWatched(id, watchedFlag)
+        val shown = filterWatched(holder.allCards(), watched, _state.value.settings.hideWatched)
         _state.update { it.copy(watchedIds = watched, cards = shown) }
-        writeIo("Save watch state") { markWatched(id, watchedFlag) }
+        writeIo(R.string.msg_save_watch_failed) { markWatched(id, watchedFlag) }
     }
 
     fun onThemeModeChanged(mode: String) = persistSettings(_state.value.settings.copy(themeMode = mode))
@@ -257,7 +283,7 @@ class AppViewModel(
         persistSettings(_state.value.settings.copy(showImages = value))
         if (!value) {
             _state.update { it.copy(thumbnails = emptyMap()) }
-            writeIo("Clear images") { repo.clearThumbnails() }
+            writeIo(R.string.msg_clear_images_failed) { repo.clearThumbnails() }
         } else {
             loadThumbnails(_state.value.cards)
         }
@@ -269,7 +295,7 @@ class AppViewModel(
 
     fun onHideWatchedChanged(value: Boolean) {
         persistSettings(_state.value.settings.copy(hideWatched = value))
-        val shown = filterWatched(allCards, watched, value)
+        val shown = filterWatched(holder.allCards(), holder.watched(), value)
         _state.update { it.copy(cards = shown) }
     }
 
@@ -281,7 +307,7 @@ class AppViewModel(
         }
         runIo(
             block = { repo.validateBridgeUrl(relay) },
-            errorMessage = "Invalid relay URL",
+            errorMessage = R.string.msg_invalid_relay,
             onSuccess = { persistSettings(_state.value.settings.copy(bridgeUrl = it)) },
         )
     }
@@ -304,18 +330,18 @@ class AppViewModel(
 
     fun onPluginFilePicked(text: String) {
         if (text.isBlank()) {
-            _state.update { it.copy(message = "Selected file is empty") }
+            _state.update { it.copy(message = UserMessage.Res(R.string.msg_empty_file)) }
             return
         }
         _state.update { it.copy(pluginImportText = text) }
         importPluginFromText()
     }
 
-    fun onImportFileError() = _state.update { it.copy(message = "Could not read selected file") }
+    fun onImportFileError() = _state.update { it.copy(message = UserMessage.Res(R.string.msg_read_file_failed)) }
 
     fun importPluginFromText() {
         val raw = _state.value.pluginImportText
-        if (raw.isBlank()) return toast("Paste a plugin manifest first")
+        if (raw.isBlank()) return toast(UserMessage.Res(R.string.msg_paste_manifest))
         viewModelScope.launch(writeDispatcher) {
             _state.update { it.copy(isLoading = true, message = null) }
             // Explicit result type keeps the two Pair branches (success vs.
@@ -344,7 +370,7 @@ class AppViewModel(
                                 plugins = plugins,
                                 pluginImportText = "",
                                 isLoading = false,
-                                message = "Plugin imported; confirm its domains before use",
+                                message = UserMessage.Res(R.string.msg_imported_confirm_domains),
                             )
                         }
                     } else {
@@ -352,14 +378,14 @@ class AppViewModel(
                             it.copy(
                                 pendingReimport = pending,
                                 isLoading = false,
-                                message = "Source id already exists with different content; confirm overwrite",
+                                message = UserMessage.Res(R.string.msg_duplicate_source_id),
                             )
                         }
                     }
                 },
                 onFailure = { e ->
                     _state.update {
-                        it.copy(isLoading = false, message = friendlyError(e, "Import failed"))
+                        it.copy(isLoading = false, message = friendlyError(e, R.string.msg_import_failed))
                     }
                 },
             )
@@ -395,13 +421,13 @@ class AppViewModel(
                             settings = settings,
                             pendingReimport = null,
                             activePluginId = "",
-                            message = "Source replaced; confirm its domains again",
+                            message = UserMessage.Res(R.string.msg_source_replaced),
                         )
                     }
                 },
                 onFailure = { e ->
                     _state.update {
-                        it.copy(message = friendlyError(e, "Replace failed"))
+                        it.copy(message = friendlyError(e, R.string.msg_replace_failed))
                     }
                 },
             )
@@ -439,14 +465,17 @@ class AppViewModel(
                         it.copy(
                             plugins = plugins,
                             settings = settings,
-                            message = if (isFeature) "Feature enabled"
-                            else "Domains confirmed: ${allDomains.joinToString(", ")}",
+                            message = if (isFeature) {
+                                UserMessage.Res(R.string.msg_feature_enabled)
+                            } else {
+                                UserMessage.Res(R.string.msg_domains_confirmed, listOf(allDomains.joinToString(", ")))
+                            },
                         )
                     }
                     if (!isFeature) refreshHome() else applyFeatureToShownCards()
                 },
                 onFailure = { e ->
-                    _state.update { it.copy(message = friendlyError(e, "Confirm failed")) }
+                    _state.update { it.copy(message = friendlyError(e, R.string.msg_confirm_failed)) }
                 },
             )
         }
@@ -455,8 +484,8 @@ class AppViewModel(
     /** Re-apply enabled feature plugins to the already-shown cards without a
      * network fetch, so toggling a sort/filter takes effect immediately. */
     private fun applyFeatureToShownCards() {
-        val featured = applyFeaturePlugins(allCards, _state.value.plugins)
-        val shown = filterWatched(featured, watched, _state.value.settings.hideWatched)
+        val featured = applyFeaturePlugins(holder.allCards(), _state.value.plugins)
+        val shown = filterWatched(featured, holder.watched(), _state.value.settings.hideWatched)
         _state.update { it.copy(cards = shown) }
     }
 
@@ -493,7 +522,7 @@ class AppViewModel(
                 repo.savePlugins(plugins)
                 saveSettings(settings)
             }.onFailure { e ->
-                _state.update { it.copy(message = friendlyError(e, "Remove source failed")) }
+                _state.update { it.copy(message = friendlyError(e, R.string.msg_remove_source_failed)) }
             }
             _state.update { it.copy(plugins = plugins, settings = settings, activePluginId = active) }
             applyFeatureToShownCards()
@@ -508,7 +537,7 @@ class AppViewModel(
         val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
         viewModelScope.launch(writeDispatcher) {
             runCatching { repo.savePlugins(plugins) }.onFailure { e ->
-                _state.update { it.copy(message = friendlyError(e, "Save source failed")) }
+                _state.update { it.copy(message = friendlyError(e, R.string.msg_save_source_failed)) }
             }
             _state.update { it.copy(plugins = plugins) }
             applyFeatureToShownCards()
@@ -519,27 +548,28 @@ class AppViewModel(
         // Playback is restricted to the media hosts the user confirmed. The
         // core re-checks this allowlist on every range request; ExoPlayer never
         // opens a socket or follows a redirect on its own.
-        val confirmed = _state.value.settings.confirmedDomains.toSet()
-        val declared = _state.value.activePlugin?.manifest?.site?.mediaHosts.orEmpty()
-        val allowed = declared.filter { it in confirmed }
+        val allowed = resolveAllowedHosts(
+            _state.value.activePlugin,
+            _state.value.settings.confirmedDomains.toSet(),
+        )
         if (allowed.isEmpty()) {
-            toast("No confirmed media host for this source")
+            toast(UserMessage.Res(R.string.msg_no_media_host_stream))
             return
         }
         _effects.tryEmit(Effect.OpenPlayer(url, title, allowed))
     }
 
     /** Stream a source into app-private storage through the native resumable
-     * downloader. The same confirmed-media-host gate as playback applies, and
-     * the core re-checks it on every range request. */
+     * downloader. The same confirmed-media-host gate as playback applies. */
     fun downloadSource(url: String, title: String, quality: Int) {
         // Derive the allowlist from the active plugin exactly as playSource does,
         // so playback and download grant the same confirmed media hosts.
-        val confirmed = _state.value.settings.confirmedDomains.toSet()
-        val declared = _state.value.activePlugin?.manifest?.site?.mediaHosts.orEmpty()
-        val allowed = declared.filter { it in confirmed }
+        val allowed = resolveAllowedHosts(
+            _state.value.activePlugin,
+            _state.value.settings.confirmedDomains.toSet(),
+        )
         if (allowed.isEmpty()) {
-            toast("No confirmed media host for download")
+            toast(UserMessage.Res(R.string.msg_no_media_host_download))
             return
         }
         viewModelScope.launch {
@@ -561,11 +591,11 @@ class AppViewModel(
             result.fold(
                 onSuccess = { list ->
                     _state.update { it.copy(isLoading = false, downloads = list) }
-                    toast("Saved offline")
+                    toast(UserMessage.Res(R.string.msg_saved_offline))
                 },
                 onFailure = { e ->
                     _state.update { it.copy(isLoading = false) }
-                    toast(friendlyError(e, "Download failed"))
+                    toast(friendlyError(e, R.string.msg_download_failed))
                 },
             )
         }
@@ -576,7 +606,7 @@ class AppViewModel(
             val result = withContext(Dispatchers.IO) { runCatching { repo.removeDownload(title) } }
             result.fold(
                 onSuccess = { list -> _state.update { it.copy(downloads = list) } },
-                onFailure = { toast("Remove failed") },
+                onFailure = { toast(UserMessage.Res(R.string.msg_remove_failed)) },
             )
         }
     }
@@ -590,7 +620,7 @@ class AppViewModel(
                 runCatching { repo.mediaPath(title) }.getOrNull()
             }
             if (path == null) {
-                toast("Offline file missing")
+                toast(UserMessage.Res(R.string.msg_offline_missing))
                 return@launch
             }
             _effects.tryEmit(Effect.OpenLocalPlayer(path, title))
@@ -606,62 +636,38 @@ class AppViewModel(
 
     fun consumeMessage() = _state.update { it.copy(message = null) }
 
-    /** Single channel for all on-disk writes. Runs off the main thread and
-     * surfaces failures to the UI instead of silently swallowing them, so the
-     * in-memory state never diverges from storage without the user knowing. */
     /** All local persistence is serialized onto a single thread. Concurrent
      * fs::write calls to the same JSON file could otherwise interleave and
      * produce a truncated/corrupt file that loads back as defaults — the
      * reason a freshly imported source could vanish after a fast restart. */
     private val writeDispatcher = Dispatchers.IO.limitedParallelism(1)
 
-    private fun writeIo(fallback: String, block: () -> Unit) {
+    private fun writeIo(@StringRes fallback: Int, block: () -> Unit) {
         viewModelScope.launch(writeDispatcher) {
             runCatching(block).onFailure { e ->
-                _state.update { it.copy(message = friendlyError(e, "$fallback failed")) }
-            }
-        }
-    }
-
-    /** Fire-and-forget persistence is not enough for plugin mutations: the app
-     * may be killed before the write runs. Force the write onto the serialized
-     * dispatcher and susp until it is durable, then let the caller update state.
-     * Called from inside an IO context, so no extra dispatch is needed. */
-    private suspend fun persistPluginsNow(plugins: List<InstalledPlugin>) {
-        withContext(writeDispatcher) {
-            runCatching { repo.savePlugins(plugins) }.onFailure { e ->
-                _state.update { it.copy(message = friendlyError(e, "Save source failed")) }
-            }
-        }
-    }
-
-    private suspend fun persistSettingsNow(settings: Settings) {
-        withContext(writeDispatcher) {
-            runCatching { saveSettings(settings) }.onFailure { e ->
-                _state.update { it.copy(message = friendlyError(e, "Save settings failed")) }
+                _state.update { it.copy(message = friendlyError(e, fallback)) }
             }
         }
     }
 
     private fun persistSettings(settings: Settings) {
         _state.update { it.copy(settings = settings) }
-        writeIo("Save settings") { saveSettings(settings) }
-    }
-
-    /** Plugin writes cross JNI into on-disk JSON. In-memory state is updated
-     * by the caller; persistence runs through the shared write channel. */
-    private fun persistPlugins(plugins: List<InstalledPlugin>) {
-        writeIo("Save source") { repo.savePlugins(plugins) }
+        writeIo(R.string.msg_save_settings_failed) { saveSettings(settings) }
     }
 
     private fun applyCards(cards: List<Card>) {
-        cards.forEach { cardCache[it.id] = it }
-        allCards = cards
+        holder.rememberCards(cards)
         // Feature plugins (sort/filter) transform the fetched list before the
         // "hide watched" preference is applied. They are declarative-only.
         val featured = applyFeaturePlugins(cards, _state.value.plugins)
-        val shown = filterWatched(featured, watched, _state.value.settings.hideWatched)
-        _state.update { it.copy(cards = shown, isLoading = false) }
+        val shown = filterWatched(featured, holder.watched(), _state.value.settings.hideWatched)
+        _state.update {
+            it.copy(
+                cards = shown,
+                availableCategories = CardCategories.collect(cards),
+                isLoading = false,
+            )
+        }
         if (_state.value.settings.showImages) loadThumbnails(shown)
     }
 
@@ -674,7 +680,7 @@ class AppViewModel(
         // The site domain serves thumbnails; the confirmed set is the gate.
         val allowed = site.domains.filter { it in _state.value.settings.confirmedDomains }
         if (allowed.isEmpty()) return
-        val generation = ++thumbGeneration
+        val generation = holder.nextThumbGeneration()
         // Bound concurrent JNI fetches. One async per card used to fan out
         // dozens of native network calls at once, which stalls the IO pool and
         // makes the grid stutter while scrolling. Four in flight is enough to
@@ -693,7 +699,7 @@ class AppViewModel(
                     }
                 }.awaitAll()
             }
-            if (generation != thumbGeneration) return@launch
+            if (!holder.isCurrentThumb(generation)) return@launch
             val additions = pairs.filter { it.second != null }
                 .take(200)
                 .associate { it.first to it.second!! }
@@ -710,19 +716,19 @@ class AppViewModel(
 
     private fun <T> runIo(
         block: () -> T,
-        errorMessage: String,
+        @StringRes errorMessage: Int,
         onSuccess: (T) -> Unit,
         refreshing: Boolean = false,
     ) {
         // Tag each request so a slow earlier response cannot overwrite a newer
         // one after the user switched tab, plugin or page.
-        val generation = ++loadGeneration
+        val generation = holder.nextLoadGeneration()
         viewModelScope.launch {
             _state.update {
                 it.copy(isLoading = true, isRefreshing = refreshing, message = null)
             }
             val result = withContext(Dispatchers.IO) { runCatching(block) }
-            if (generation != loadGeneration) {
+            if (!holder.isCurrentLoad(generation)) {
                 // A superseded refresh must not leave the indicator spinning.
                 if (refreshing) _state.update { it.copy(isRefreshing = false) }
                 return@launch
@@ -745,21 +751,18 @@ class AppViewModel(
         }
     }
 
-    /** Never surface raw transport errors: they carry full URLs, host names
-     * and OS error codes that can leak browse activity to anyone near the
-     * screen. Keep the message short and stable. */
-    private fun friendlyError(e: Throwable, fallback: String): String = when {
+    /** Never surface raw transport errors that carry full URLs, host names or
+     * OS codes: stable localized messages protect browse activity on screen.
+     * Native detail is attached separately only for diagnosability. */
+    private fun friendlyError(e: Throwable, @StringRes fallback: Int): UserMessage = when {
         e.message?.contains("No route to host", true) == true ||
-            e.message?.contains("os error 113", true) == true -> "Network unreachable"
+            e.message?.contains("os error 113", true) == true -> UserMessage.Res(R.string.err_network_unreachable)
         e.message?.contains("Connection", true) == true ||
-            e.message?.contains("timed out", true) == true -> "Connection failed"
-        // Surface the native error detail so real-device failures can be
-        // diagnosed instead of collapsing into an opaque fallback. The core
-        // never returns secrets or credentials in these messages.
-        else -> "$fallback: ${e.message?.take(160) ?: "unknown"}"
+            e.message?.contains("timed out", true) == true -> UserMessage.Res(R.string.err_connection_failed)
+        else -> UserMessage.WithDetail(fallback, e.message?.take(160) ?: "unknown")
     }
 
-    private fun toast(text: String) {
+    private fun toast(text: UserMessage) {
         _effects.tryEmit(Effect.Toast(text))
     }
 }

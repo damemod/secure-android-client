@@ -5,31 +5,29 @@ Deferred work tracked here so it survives session restarts. Order reflects prior
 
 ## Pending
 
-### Localization (i18n) — requested in session 2026-12-03
-Current state: **not implemented**. `app/src/main/res` has only `values/` with no
-`strings.xml`; every UI string is hard-coded English in Compose sources (e.g.
-`Screens.kt`: `"Nothing here yet"`, `"Add source"`, `"Previous"`, `"Next"`,
-`"Search titles"`, `"Saved"`, `"History"`, `"Offline library"`).
-
-Scope:
-1. Extract all user-facing literals from `presentation/Screens.kt`,
-   `presentation/PlayerScreen.kt`, `presentation/AppScreen.kt`,
-   `presentation/components/*`, and ViewModel message/effect strings into
-   `res/values/strings.xml` via `stringResource(...)`; parameterize interpolations
-   (`"Page $page"` -> `<string name="page">Page %1$d</string>`).
-2. Add `res/values-zh/strings.xml` with the full Chinese translation.
-3. Add an in-app language switcher in Settings (`系统 / 简体中文 / English`),
-   persisted in `Settings`, applied with `AppCompatDelegate.setApplicationLocales`
-   (or `LocaleManagerCompat`); recreate Activity on change.
-4. Keep strings technology-neutral (no site names/URLs/adult terms), consistent
-   with the repository's commit/docs policy.
-5. Verify both locales render without truncation on narrow screens.
-
-### First-run onboarding (4 steps)
-Welcome -> import source -> confirm domains -> done. Reuse the existing file
-import and domain-confirmation flows.
+- Merge PR #1 and address review feedback (CodeRabbit is enabled on the PR).
 
 ## Done
+- Localization (i18n): all user-facing literals in `presentation/` are resource
+  backed through `stringResource(...)`; interpolations are parameterized. Both
+  `res/values/strings.xml` and `res/values-zh/strings.xml` carry the same key set.
+  The Settings language switcher (`system` / `English` / `简体中文`) persists to
+  app-private storage and applies via `LocaleHelper` in `attachBaseContext` plus
+  Activity recreation; no AppCompat dependency was added. ViewModel messages
+  cross the UI boundary as `UserMessage` resource ids and resolve only in UI.
+- First-run onboarding (4 steps): welcome -> import hint -> domain confirmation
+  -> done, with horizontal slide/fade page transitions. The completion flag is
+  stored in app-private SharedPreferences and shown only on first launch.
+- ViewModel decomposition: `AppViewModel` is an orchestrator; display snapshots
+  and generation counters moved to `ListingStateHolder`, request policy to
+  `BuildFetchOptions`, and the confirmed-media-host intersection to the pure
+  `ResolveAllowedHosts` function. Native core still re-checks every request.
+- Local-only card categories (badge aggregation, no network) and per-item
+  collection status (watching / planned / finished / shelved, app-private
+  SharedPreferences) on the saved list. Status/category filters are cleared on
+  tab change so a hidden filter cannot silently narrow another list.
+- UI motion: crossfade tab changes, spring-scaled active tab icons, tactile
+  button/card press feedback, smooth scrim gradients, and localized card actions.
 - Offline download loop, domain/download hardening, persistence refactor.
 - Plugin lifecycle: file import, serialised writes, checksum re-import confirm,
   feature-plugin enable, re-import dialog.

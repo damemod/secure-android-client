@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ygsandbox.secureclient.R
+import androidx.compose.ui.res.stringResource
 import coil3.compose.AsyncImage
 import com.ygsandbox.secureclient.domain.model.Card
 import java.io.File
@@ -60,6 +62,8 @@ fun VideoCard(
     onOpen: () -> Unit,
     onFavorite: () -> Unit,
     modifier: Modifier = Modifier,
+    statusLabel: String? = null,
+    onStatusClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -115,7 +119,7 @@ fun VideoCard(
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, Color(0xB3000000)),
+                            listOf(Color(0xB3000000).copy(alpha = 0f), Color(0xB3000000)),
                         ),
                     ),
             )
@@ -157,6 +161,22 @@ fun VideoCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (onStatusClick != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .clickable { onStatusClick() }
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = statusLabel ?: stringResource(R.string.status_set),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.width(4.dp))
                 Surface(
@@ -169,7 +189,9 @@ fun VideoCard(
                     IconButton(onClick = onFavorite, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = Icons.Filled.Favorite,
-                            contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
+                            contentDescription = stringResource(
+                                if (isFavorite) R.string.remove_favorite else R.string.add_favorite,
+                            ),
                             modifier = Modifier.size(18.dp),
                         )
                     }

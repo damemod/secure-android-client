@@ -60,27 +60,50 @@ restart; read this together with [README.md](../README.md),
   All green on the current branch head; the repository is public so CodeQL
   uploads to code scanning.
 
+## Architecture layout (current)
+
+- `presentation/AppViewModel.kt` is now an orchestrator. Display snapshots and
+  load/thumbnail generation counters live in `ListingStateHolder`; request
+  policy is built by `BuildFetchOptions`; the confirmed-media-host intersection
+  is the pure `ResolveAllowedHosts` function. Every network/media action still
+  recomputes the allowlist per call, and the native core re-checks it per request.
+- `presentation/UserMessage.kt` carries user-facing messages across the VM/UI
+  boundary as resource ids (+ optional native detail); locale resolution
+  happens only in the UI. The state/VM layer never embeds a language.
+- Local-only features, no native/JNI surface change:
+  `presentation/CardPresentation.kt` aggregates badge categories;
+  `presentation/FavoriteStatuses.kt` + `domain/store/FavoriteStatusStore` +
+  `data/FavoriteStatusStore.kt` hold per-item collection status in app-private
+  SharedPreferences; `domain/store/OnboardingStore` +
+  `data/OnboardingStoreImpl.kt` hold the first-run flag.
+- `presentation/OnboardingScreen.kt` is the four-page first-run flow; it is
+  shown from `AppScreen` when `state.showOnboarding` is set.
+
 ## Open work / candidates
 
-1. First-run onboarding (welcome → import → confirm domains → done) is not
-   implemented; reuse the existing file-import and domain-confirm flows.
-2. Remaining hard-coded strings (a few in `AppScreen.kt` / `PlayerScreen.kt` /
-   plugin confirmation dialog) can still be extracted; locale switching itself
-   is functional for the strings already in `values/strings.xml`.
-3. "Should-have" settings and UI polish informed by reference apps remain
-   subjective; security and privacy constraints must not be relaxed for them.
-4. Merge PR #1 to `main` only after CI is green on the branch head.
+1. Merge PR #1 to `main` only after CI is green on the branch head. CodeRabbit
+   is enabled on the PR; address its review findings before merging.
+2. Further UI polish informed by reference apps remains subjective; security
+   and privacy constraints must not be relaxed for it.
 
 ## Latest unverified change (next session: verify in CI, then APK)
 
-The current working tree (to be committed as the localization + UI-fix batch)
-changes these files: `MainActivity.kt`, `AppScreen.kt`, `AppState.kt`,
-`AppViewModel.kt`, `PlayerScreen.kt`, `Screens.kt`, plus new
-`core/LocaleHelper.kt`, `res/values/strings.xml`, `res/values-zh/strings.xml`.
-Static checks pass (balanced braces, every `R.string.*` referenced is defined,
-locale chain wired end to end). Kotlin compilation has NOT been verified
-locally (no Android SDK/NDK); CI `core` workflow is authoritative. After CI is
-green, download the `debug-apk` artifact and deliver to `/sdcard/Download/DSH-Go/`.
+The current working tree (architecture + UX batch) changes tracked files
+`MainActivity.kt`, `AppScreen.kt`, `AppState.kt`, `AppViewModel.kt`,
+`PlayerScreen.kt`, `Screens.kt`, `components/Cards.kt`, both `strings.xml`,
+plus new files: `domain/usecase/{BuildFetchOptions,ResolveAllowedHosts}.kt`,
+`domain/store/{FavoriteStatusStore,OnboardingStore}.kt`,
+`data/{FavoriteStatusStore,OnboardingStoreImpl}.kt`, and
+`presentation/{UserMessage,ListingStateHolder,CardPresentation,FavoriteStatuses,OnboardingScreen}.kt`.
+`docs/ROADMAP.md` and this file are updated to match.
+
+Static checks pass: balanced braces on every changed/new `.kt`; every
+`R.string.*` reference is defined in both locales with identical key sets;
+`footgun-scan` reports no actionable hit in changed files; two read-only review
+agents (compile correctness, security invariants) found no blocking issue.
+Kotlin compilation has NOT been verified locally (no Android SDK/NDK); CI
+`core` workflow is authoritative. After CI is green, download the `debug-apk`
+artifact and deliver to `/sdcard/Download/DSH-Go/`.
 
 ## Invariants to preserve
 

@@ -94,12 +94,79 @@
     <string name="feature_label">功能 · %1$s</string>
     <string name="sites">站点：%1$s</string>
     <string name="media">媒体：%1$s</string>
+    <string name="source_kind">来源</string>
+    <string name="common_none">无</string>
 
     <!-- 重新导入对话框 -->
     <string name="replace_title">替换来源？</string>
     <string name="replace_body">已安装标识为“%1$s”的来源，但内容不同。替换会清除其已确认域名。确认前请检查新的清单。</string>
     <string name="replace">替换</string>
     <string name="cancel">取消</string>
+
+    <!-- 提示消息 -->
+    <string name="msg_load_failed">加载失败</string>
+    <string name="msg_no_enabled_plugin">没有已启用的来源</string>
+    <string name="msg_search_failed">搜索失败</string>
+    <string name="msg_detail_failed">详情加载失败</string>
+    <string name="msg_save_history_failed">保存历史失败</string>
+    <string name="msg_saved_favorites">已加入收藏</string>
+    <string name="msg_removed_favorites">已取消收藏</string>
+    <string name="msg_save_favorites_failed">保存收藏失败</string>
+    <string name="msg_save_watch_failed">保存观看状态失败</string>
+    <string name="msg_clear_images_failed">清除图片失败</string>
+    <string name="msg_invalid_relay">中继地址无效</string>
+    <string name="msg_save_settings_failed">保存设置失败</string>
+    <string name="msg_empty_file">所选文件为空</string>
+    <string name="msg_read_file_failed">无法读取所选文件</string>
+    <string name="msg_paste_manifest">请先粘贴插件清单</string>
+    <string name="msg_import_failed">导入失败</string>
+    <string name="msg_imported_confirm_domains">来源已导入，使用前请确认其域名</string>
+    <string name="msg_duplicate_source_id">来源标识已存在且内容不同，请确认覆盖</string>
+    <string name="msg_replace_failed">替换失败</string>
+    <string name="msg_source_replaced">来源已替换，请重新确认其域名</string>
+    <string name="msg_remove_source_failed">移除来源失败</string>
+    <string name="msg_confirm_failed">确认失败</string>
+    <string name="msg_feature_enabled">功能已启用</string>
+    <string name="msg_domains_confirmed">已确认域名：%1$s</string>
+    <string name="msg_save_source_failed">保存来源失败</string>
+    <string name="msg_no_media_host_stream">此来源没有已确认的媒体域名</string>
+    <string name="msg_no_media_host_download">没有已确认的媒体域名可供下载</string>
+    <string name="msg_saved_offline">已保存到离线库</string>
+    <string name="msg_download_failed">下载失败</string>
+    <string name="msg_remove_failed">移除失败</string>
+    <string name="msg_offline_missing">离线文件不存在</string>
+    <string name="err_network_unreachable">网络不可达</string>
+    <string name="err_connection_failed">连接失败</string>
+    <string name="err_with_detail">%1$s：%2$s</string>
+
+    <!-- 分类 -->
+    <string name="categories">分类</string>
+    <string name="all_categories">全部</string>
+
+    <!-- 收藏状态（仅本地） -->
+    <string name="status_all">全部</string>
+    <string name="status_watching">在看</string>
+    <string name="status_planned">想看</string>
+    <string name="status_finished">看过</string>
+    <string name="status_shelved">搁置</string>
+    <string name="status_set">设置状态</string>
+    <string name="add_favorite">加入收藏</string>
+    <string name="remove_favorite">取消收藏</string>
+    <string name="history_shortcut">历史</string>
+    <string name="offline_shortcut">离线库</string>
+
+    <!-- 首启向导 -->
+    <string name="onboarding_welcome_title">隐私优先</string>
+    <string name="onboarding_welcome_body">本客户端不执行来源代码，不发送遥测数据，所有数据仅保存在本机。</string>
+    <string name="onboarding_import_title">添加来源</string>
+    <string name="onboarding_import_body">导入声明式清单，其中不会执行任何代码。</string>
+    <string name="onboarding_confirm_title">确认域名</string>
+    <string name="onboarding_confirm_body">来源访问网络前，逐项确认它声明的域名。</string>
+    <string name="onboarding_done_title">准备就绪</string>
+    <string name="onboarding_done_body">你可以随时更改来源和设置。</string>
+    <string name="onboarding_next">下一步</string>
+    <string name="onboarding_skip">跳过</string>
+    <string name="onboarding_start">开始使用</string>
 
     <!-- 配色名称 -->
     <string name="palette_dynamic">动态</string>

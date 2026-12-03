@@ -94,12 +94,79 @@
     <string name="feature_label">Feature · %1$s</string>
     <string name="sites">Sites: %1$s</string>
     <string name="media">Media: %1$s</string>
+    <string name="source_kind">Source</string>
+    <string name="common_none">none</string>
 
     <!-- Re-import dialog -->
     <string name="replace_title">Replace source?</string>
     <string name="replace_body">A source with id \"%1$s\" is already installed but has different content. Replacing it will clear its confirmed domains. Review the new manifest before confirming.</string>
     <string name="replace">Replace</string>
     <string name="cancel">Cancel</string>
+
+    <!-- Messages -->
+    <string name="msg_load_failed">Load failed</string>
+    <string name="msg_no_enabled_plugin">No enabled source</string>
+    <string name="msg_search_failed">Search failed</string>
+    <string name="msg_detail_failed">Detail failed</string>
+    <string name="msg_save_history_failed">Save history failed</string>
+    <string name="msg_saved_favorites">Saved to favorites</string>
+    <string name="msg_removed_favorites">Removed from favorites</string>
+    <string name="msg_save_favorites_failed">Save favorites failed</string>
+    <string name="msg_save_watch_failed">Save watch state failed</string>
+    <string name="msg_clear_images_failed">Clear images failed</string>
+    <string name="msg_invalid_relay">Invalid relay URL</string>
+    <string name="msg_save_settings_failed">Save settings failed</string>
+    <string name="msg_empty_file">Selected file is empty</string>
+    <string name="msg_read_file_failed">Could not read selected file</string>
+    <string name="msg_paste_manifest">Paste a plugin manifest first</string>
+    <string name="msg_import_failed">Import failed</string>
+    <string name="msg_imported_confirm_domains">Source imported; confirm its domains before use</string>
+    <string name="msg_duplicate_source_id">Source id already exists with different content; confirm overwrite</string>
+    <string name="msg_replace_failed">Replace failed</string>
+    <string name="msg_source_replaced">Source replaced; confirm its domains again</string>
+    <string name="msg_remove_source_failed">Remove source failed</string>
+    <string name="msg_confirm_failed">Confirm failed</string>
+    <string name="msg_feature_enabled">Feature enabled</string>
+    <string name="msg_domains_confirmed">Domains confirmed: %1$s</string>
+    <string name="msg_save_source_failed">Save source failed</string>
+    <string name="msg_no_media_host_stream">No confirmed media host for this source</string>
+    <string name="msg_no_media_host_download">No confirmed media host for download</string>
+    <string name="msg_saved_offline">Saved offline</string>
+    <string name="msg_download_failed">Download failed</string>
+    <string name="msg_remove_failed">Remove failed</string>
+    <string name="msg_offline_missing">Offline file missing</string>
+    <string name="err_network_unreachable">Network unreachable</string>
+    <string name="err_connection_failed">Connection failed</string>
+    <string name="err_with_detail">%1$s: %2$s</string>
+
+    <!-- Categories -->
+    <string name="categories">Categories</string>
+    <string name="all_categories">All</string>
+
+    <!-- Collection status (local only) -->
+    <string name="status_all">All</string>
+    <string name="status_watching">Watching</string>
+    <string name="status_planned">Planned</string>
+    <string name="status_finished">Finished</string>
+    <string name="status_shelved">Shelved</string>
+    <string name="status_set">Set status</string>
+    <string name="add_favorite">Add favorite</string>
+    <string name="remove_favorite">Remove favorite</string>
+    <string name="history_shortcut">History</string>
+    <string name="offline_shortcut">Offline</string>
+
+    <!-- First-run onboarding -->
+    <string name="onboarding_welcome_title">Private by design</string>
+    <string name="onboarding_welcome_body">This client executes no source code, sends no telemetry, and keeps all data on this device.</string>
+    <string name="onboarding_import_title">Add a source</string>
+    <string name="onboarding_import_body">Import a declarative manifest. No code runs from it.</string>
+    <string name="onboarding_confirm_title">Confirm domains</string>
+    <string name="onboarding_confirm_body">Review every domain a source declares before it can reach the network.</string>
+    <string name="onboarding_done_title">Ready</string>
+    <string name="onboarding_done_body">You can change sources and settings at any time.</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_start">Get started</string>
 
     <!-- Palette names -->
     <string name="palette_dynamic">Dynamic</string>
