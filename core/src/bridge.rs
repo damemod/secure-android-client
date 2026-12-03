@@ -37,20 +37,10 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
             if !valid_host(&host) {
                 return Err(CoreError::PluginInvalid("invalid bridge host".into()));
             }
-            // Exact host or subdomain only: substring matching lets a relay
-            // domain survive as a label of an unrelated host.
-            for known in [
-                "allorigins.win",
-                "corsproxy.io",
-                "cors.eu.org",
-                "cors-anywhere.dev",
-            ] {
-                if host == known || host.ends_with(&format!(".{known}")) {
-                    return Err(CoreError::PluginInvalid(
-                        "public relay is not a bridge".into(),
-                    ));
-                }
-            }
+            // A relay is user-chosen infrastructure. Transport and credential
+            // floors above are the hard safety rules; which third party to
+            // trust with request visibility is the user's decision, so no
+            // host blocklist is enforced here.
         }
         _ => {
             return Err(CoreError::PluginInvalid(
@@ -86,12 +76,17 @@ mod tests {
     }
 
     #[test]
-    fn public_cors_relays_are_rejected() {
-        assert!(validate_bridge_url("https://api.allorigins.win/raw?url=").is_err());
-        assert!(validate_bridge_url("https://corsproxy.io/?url=").is_err());
-        assert!(validate_bridge_url("https://cors.eu.org/").is_err());
-        assert!(validate_bridge_url("https://api.allorigins.win.evil.invalid/").is_ok());
-        assert!(validate_bridge_url("https://sub.api.allorigins.win/").is_err());
+    fn public_relays_are_user_choice() {
+        // Third-party relays are accepted: the user decides which endpoint
+        // to trust with request visibility. Transport/credential rules still
+        // apply regardless of host.
+        assert!(validate_bridge_url("https://api.allorigins.win/raw?url=").is_ok());
+        assert!(validate_bridge_url("https://corsproxy.io/?url=").is_ok());
+        assert!(validate_bridge_url("https://cors.eu.org/").is_ok());
+        assert!(validate_bridge_url("https://sub.api.allorigins.win/").is_ok());
+        // Non-https and credentials remain rejected for every host.
+        assert!(validate_bridge_url("http://relay.example.invalid/").is_err());
+        assert!(validate_bridge_url("https://user:pw@relay.example.invalid/").is_err());
     }
 
     #[test]

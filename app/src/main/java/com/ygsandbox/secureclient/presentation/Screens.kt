@@ -740,6 +740,30 @@ fun SettingsScreen(state: AppState, vm: AppViewModel) {
                     singleLine = true,
                 )
                 Spacer(Modifier.height(8.dp))
+                Text(
+                    "Third-party relays can see your requests. Pick your own endpoint and use it " +
+                        "under its terms and applicable law. Domain confirmation still applies to every request.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // Presets are limited to relays whose published terms do not restrict
+                // the content this client fetches. Others remain available by manual entry.
+                val relayPresets = listOf(
+                    "Open relay" to "https://api.allorigins.win/raw?url=",
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    relayPresets.forEach { (label, url) ->
+                        FilterChip(
+                            selected = bridge == url,
+                            onClick = { bridge = url },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 TactileTonalButton(
                     onClick = { vm.onBridgeUrlChanged(bridge) },
                     modifier = Modifier.fillMaxWidth(),
