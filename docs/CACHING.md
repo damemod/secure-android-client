@@ -9,8 +9,8 @@ bounds, and the eviction rules, so behavior is predictable instead of implicit.
 
 ### 1. Parsed card cache (memory)
 
-`AppViewModel.cardCache` is an `access-ordered LinkedHashMap<String, Card>`
-(`app/src/main/java/com/ygsandbox/secureclient/presentation/AppViewModel.kt:49`).
+The parsed card cache is an access-ordered `LinkedHashMap<String, Card>` inside
+`presentation/ListingStateHolder.kt`.
 
 - Capacity: **500 cards**, evicting the least-recently-used entry when `size > 500`.
 - Lifetime: process lifetime. Cleared when the process dies.
@@ -20,8 +20,8 @@ bounds, and the eviction rules, so behavior is predictable instead of implicit.
 
 ### 2. Thumbnail cache (memory + app-private files)
 
-`AppState.thumbnails` maps card id to an app-private relative path
-(`AppViewModel.kt:683-706`).
+`AppState.thumbnails` maps card id to an app-private relative path; the fetch
+and commit logic lives in `AppViewModel.loadThumbnails`.
 
 - Per refresh: at most **200** thumbnails fetched (`additions.take(200)`).
 - Stored map capacity: **300** entries (`entries.take(300)`).
@@ -78,15 +78,21 @@ no network round-trip and works offline.
 
 Completed media files are stored as `<safe-title>.mp4` under `filesDir` via
 `core/src/download.rs`. Names are sanitized and path-checked by
-`storage::confined_path`. A partial download is resumed with a Range request;
-since no server-side expiry applies, files persist until the user removes them.
+`storage::confined_path`. Downloads build into a sibling `<safe-title>.mp4.part`
+and are renamed onto the final name only on success, so a retry never destroys
+a complete copy. A partial (`.part`) download resumes with a Range request; a
+`.<name>.resume` sidecar records the URL digest, verified byte length and the
+first response's ETag, so the bytes are reused only for the same remote version
+— an unchanged-length resource swap restarts instead of being treated as done.
+Since no server-side expiry applies, files persist until the user removes them.
 Downloaded media links are direct and need no relay.
 
 ### 6. Request generation guards (staleness, not storage)
 
-`loadGeneration` and `thumbGeneration` (`AppViewModel.kt:58-59`) are integer
-counters incremented on every new request. A response whose generation no
-longer matches the current one is discarded. This prevents a slow earlier
+`loadGeneration` and `thumbGeneration` live in
+`presentation/ListingStateHolder.kt` (`nextLoadGeneration`/`nextThumbGeneration`)
+and are integer counters incremented on every new request. A response whose
+generation no longer matches the current one is discarded. This prevents a slow earlier
 response from overwriting newer list or thumbnail state after the user switched
 tab, source, or page. This is a staleness rule rather than a size-bounded cache.
 

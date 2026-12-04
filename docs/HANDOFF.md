@@ -111,27 +111,32 @@ restart; read this together with [README.md](../README.md),
 
 ## Latest unverified change (next session: verify in CI, then APK)
 
-The current working tree (UX + cache batch) adds the offline document cache,
-card-density preference, Home density shortcut, optimistic detail navigation,
-directional tab animation, adaptive duration filters, related-title empty
-state, and relative thumbnail URL normalization. Changed
-tracked files include `MainActivity.kt`, `AppScreen.kt`, `AppState.kt`,
-`AppViewModel.kt`, `Screens.kt`, `components/Cards.kt`,
-`data/ClientRepositoryImpl.kt`, `domain/repository/ClientRepository.kt`,
-`core/src/download.rs`, `.github/workflows/mobsf.yml`, both `strings.xml`, and
-`docs/{CACHING,PLUGIN_SPEC}.md`; new files are
-`domain/store/{DocumentCacheStore,LayoutPrefsStore}.kt` and
-`data/{DocumentCacheStoreImpl,LayoutPrefsStoreImpl}.kt`.
+Commit `7574eaf` (branch `fix/network-hardening-and-kotlin-build`) hardens the
+resumable downloader and serializes ViewModel writes. Key decisions:
+
+- `core/src/download.rs`: downloads now build into a sibling `.part` file and
+  `rename` onto the final path only on success, so retrying a completed item can
+  never delete the good copy before the replacement is fully written. The
+  `.resume` sidecar now carries the first response's `ETag` alongside URL digest
+  and byte length (`net::fetch_range` returns the ETag), so an origin swapping
+  the resource under an unchanged URL/length restarts instead of being blessed
+  as complete. A transport error after verified bytes saves the resume boundary
+  before propagating, so a flaky origin no longer forces a restart from zero.
+  `verify_file`/library records still target the final path and are unchanged.
+- `AppViewModel.kt`: all local writes go through a single `write { }` helper that
+  holds a `Mutex` across thread hops (including `withContext(Main)`). A
+  `limitedParallelism(1)` dispatcher alone released its permit at `withContext`,
+  letting a second writer overwrite a just-committed setting; the Mutex makes
+  read → store → publish atomic. It is intentionally non-reentrant (no write
+  body starts another write).
 
 Static checks pass: balanced braces on every changed/new `.kt`; every
-`R.string.*` reference is defined in both locales with identical key sets;
-`cargo fmt/clippy --features jni-bridge -D warnings` and `cargo test` are green
-(49 + 4 + 4 tests); `footgun-scan` has no actionable hit in changed files; two
-read-only review agents (compile correctness, security invariants) found no
-blocking issue and confirmed all security invariants hold. Kotlin compilation
-has NOT been verified locally (no Android SDK/NDK); CI `core` workflow is
-authoritative. After CI is green, download the `debug-apk` artifact and deliver
-to `/sdcard/Download/DSH-Go/`.
+`R.string.*` reference is defined in both locales with identical key sets (189
+keys each); `cargo fmt/clippy --features jni-bridge -D warnings` and `cargo test`
+are green (52 + 4 + 4 tests); `footgun-scan` has no actionable hit. Kotlin
+compilation has NOT been verified locally (no Android SDK/NDK); CI `core`
+workflow is authoritative. After CI is green, download the `debug-apk` artifact
+and deliver to `/sdcard/Download/DSH-Go/`.
 
 Delivered example plugins (under `/sdcard/Download/DSH-Go/`):
 `feature-sort-title.json` (sort extension point) and `feature-filter-tag.json`
