@@ -79,6 +79,9 @@
     <string name="brightness">亮度</string>
     <string name="lock_controls">锁定控制</string>
     <string name="speed">%1$sx</string>
+    <string name="player_options">播放选项</string>
+    <string name="playback_speed">播放速度</string>
+    <string name="tap_to_unlock">点击解锁</string>
 
     <!-- 插件 -->
     <string name="import_source">导入来源</string>

@@ -79,6 +79,9 @@
     <string name="brightness">Brightness</string>
     <string name="lock_controls">Lock controls</string>
     <string name="speed">%1$sx</string>
+    <string name="player_options">Player options</string>
+    <string name="playback_speed">Playback speed</string>
+    <string name="tap_to_unlock">Tap to unlock</string>
 
     <!-- Plugins -->
     <string name="import_source">Import source</string>

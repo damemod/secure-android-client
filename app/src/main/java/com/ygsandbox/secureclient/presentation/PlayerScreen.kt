@@ -9,40 +9,47 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.view.WindowManager
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.datasource.DefaultDataSource
@@ -50,8 +57,26 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.ygsandbox.secureclient.core.SecureDataSourceFactory
 
-/** Local player: the URL is one already checked against the media host
- * allowlist by the native core, and no WebView or site JavaScript runs. */
+private val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f, 0.75f)
+
+/** Applies a continuous brightness override in [0.05, 1]. Negative values
+ * clear the override and follow the system setting. Restored on dispose. */
+private fun setBrightness(activity: Activity?, value: Float) {
+    val win = activity?.window ?: return
+    val lp = win.attributes
+    lp.screenBrightness = if (value < 0f) {
+        WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    } else {
+        value.coerceIn(0.05f, 1f)
+    }
+    win.attributes = lp
+}
+
+/** Network player: the URL was already checked against the media host
+ * allowlist by the native core, and no WebView or site JavaScript runs.
+ * Playback controls belong to ExoPlayer's own controller; only the actions it
+ * cannot own (back, orientation, speed, mute, brightness, lock) live in a
+ * single top chrome so nothing floats as a detached second toolbar. */
 @Composable
 fun PlayerScreen(
     url: String,
@@ -61,17 +86,26 @@ fun PlayerScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val player = remember(url, allowed, context) { buildPlayer(context, url, allowed, autoplay) }
     var playerView by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
+    var locked by remember { mutableStateOf(false) }
+    var muted by remember { mutableStateOf(false) }
+    var brightness by remember { mutableStateOf(-1f) }
 
     DisposableEffect(player) {
         onDispose {
-            val win = (context as? Activity)?.window
+            val win = activity?.window
             win?.attributes = win?.attributes?.apply {
                 screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             }
             player.release()
         }
+    }
+    // The controller is rebuilt on rotation, so keep its enabled state in sync
+    // with the lock flag instead of only setting it at inflation time.
+    LaunchedEffect(locked, playerView) {
+        playerView?.useController = !locked
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -79,102 +113,228 @@ fun PlayerScreen(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     this.player = player
-                    useController = true
+                    useController = !locked
                     playerView = this
                 }
             },
             modifier = Modifier.fillMaxSize(),
         )
-        Box(modifier = Modifier.align(Alignment.TopStart)) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+        PlayerChrome(
+            locked = locked,
+            muted = muted,
+            brightness = brightness,
+            onBack = onBack,
+            onSpeed = {
+                val current = player.playbackParameters.speed
+                val index = SPEEDS.indexOf(current)
+                player.playbackParameters = PlaybackParameters(
+                    SPEEDS[if (index < 0) 0 else (index + 1) % SPEEDS.size],
+                )
+            },
+            onMute = {
+                muted = !muted
+                player.volume = if (muted) 0f else 1f
+            },
+            onBrightnessChange = { value ->
+                brightness = value
+                setBrightness(activity, value)
+            },
+            onLock = { locked = true },
+            onUnlock = {
+                locked = false
+                playerView?.useController = true
+            },
+        )
+    }
+}
+
+/** Offline player: reads an app-private file that the core already verified.
+ * No network data source is attached, so no host is contacted at all. */
+@Composable
+fun LocalPlayerScreen(
+    path: String,
+    autoplay: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val player = remember(path, context) { buildLocalPlayer(context, path, autoplay) }
+    var playerView by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
+    var locked by remember { mutableStateOf(false) }
+    var muted by remember { mutableStateOf(false) }
+    var brightness by remember { mutableStateOf(-1f) }
+
+    DisposableEffect(player) {
+        onDispose {
+            val win = activity?.window
+            win?.attributes = win?.attributes?.apply {
+                screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
+            player.release()
+        }
+    }
+    LaunchedEffect(locked, playerView) {
+        playerView?.useController = !locked
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    this.player = player
+                    useController = !locked
+                    playerView = this
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        PlayerChrome(
+            locked = locked,
+            muted = muted,
+            brightness = brightness,
+            onBack = onBack,
+            onSpeed = {
+                val current = player.playbackParameters.speed
+                val index = SPEEDS.indexOf(current)
+                player.playbackParameters = PlaybackParameters(
+                    SPEEDS[if (index < 0) 0 else (index + 1) % SPEEDS.size],
+                )
+            },
+            onMute = {
+                muted = !muted
+                player.volume = if (muted) 0f else 1f
+            },
+            onBrightnessChange = { value ->
+                brightness = value
+                setBrightness(activity, value)
+            },
+            onLock = { locked = true },
+            onUnlock = {
+                locked = false
+                playerView?.useController = true
+            },
+        )
+    }
+}
+
+/** The only chrome layered over ExoPlayer: a back button and a compact options
+ * menu on top, a lock toggle on the left edge, and a vertical-drag strip on the
+ * left for brightness. When locked, the whole surface becomes an unlock target
+ * with a visible glyph so it never looks like a frozen video. */
+@Composable
+private fun BoxScope.PlayerChrome(
+    locked: Boolean,
+    muted: Boolean,
+    brightness: Float,
+    onBack: () -> Unit,
+    onSpeed: () -> Unit,
+    onMute: () -> Unit,
+    onBrightnessChange: (Float) -> Unit,
+    onLock: () -> Unit,
+    onUnlock: () -> Unit,
+) {
+    if (locked) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onUnlock,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = stringResource(R.string.lock_controls),
+                    modifier = Modifier.size(48.dp),
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.tap_to_unlock),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                )
             }
         }
-        Box(modifier = Modifier.align(Alignment.TopEnd)) {
-            FullscreenToggle()
+        return
+    }
+    Box(modifier = Modifier.align(Alignment.TopStart)) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
         }
-        playerView?.let { view ->
-            PlayerControls(
-                player = player,
-                playerView = view,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 8.dp),
+    }
+    Row(modifier = Modifier.align(Alignment.TopEnd)) {
+        PlayerOptionsMenu(
+            muted = muted,
+            onSpeed = onSpeed,
+            onMute = onMute,
+        )
+        FullscreenToggle()
+    }
+    // Left-edge strip: vertical drag maps to screen brightness, with the lock
+    // button centred in the same strip. Drag detection ignores taps, so the
+    // button still works. Keeping both in one strip avoids overlapping two
+    // separately-aligned hit targets and leaves ExoPlayer's centre gestures free.
+    var dragBase by remember { mutableFloatStateOf(-1f) }
+    // pointerInput is keyed on Unit, so read the latest brightness via a
+    // remembered state rather than capturing a stale composition value.
+    val currentBrightness by rememberUpdatedState(brightness)
+    Box(
+        Modifier
+            .align(Alignment.CenterStart)
+            .width(48.dp)
+            .fillMaxHeight(0.6f)
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        dragBase = if (currentBrightness < 0f) 0.5f else currentBrightness
+                    },
+                    onVerticalDrag = { _, delta ->
+                        dragBase = (dragBase - delta / 4000f).coerceIn(0.05f, 1f)
+                        onBrightnessChange(dragBase)
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        IconButton(onClick = onLock) {
+            Icon(
+                Icons.Filled.Lock,
+                contentDescription = stringResource(R.string.lock_controls),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
             )
         }
     }
 }
 
-/** Playback controls built only from ExoPlayer APIs and the host window — no
- * extra dependency and no WebView. Speed cycles through common rates, volume
- * and brightness toggle between two levels, and lock hides the controls. */
+/** Speed and mute only; brightness is a left-edge gesture and lock sits on the
+ * left edge, so neither competes with ExoPlayer's own controller. */
 @Composable
-private fun PlayerControls(
-    player: ExoPlayer,
-    playerView: androidx.media3.ui.PlayerView,
-    modifier: Modifier = Modifier,
+private fun PlayerOptionsMenu(
+    muted: Boolean,
+    onSpeed: () -> Unit,
+    onMute: () -> Unit,
 ) {
-    val activity = LocalContext.current as? Activity
-    var speed by remember { mutableStateOf(1f) }
-    var muted by remember { mutableStateOf(false) }
-    var dimmed by remember { mutableStateOf(false) }
-    var locked by remember { mutableStateOf(false) }
-    val speeds = listOf(1f, 1.25f, 1.5f, 2f, 0.75f)
-
-    fun applyBrightness(dim: Boolean) {
-        val win = activity?.window ?: return
-        val lp = win.attributes
-        lp.screenBrightness = if (dim) 0.35f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        win.attributes = lp
-    }
-
-    if (locked) {
-        Box(
-            modifier
-                .fillMaxSize()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {
-                        locked = false
-                        playerView.useController = true
-                    },
-                ),
-        )
-        return
-    }
-
-    Row(
-        modifier
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        TextButton(onClick = {
-            speed = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
-            player.playbackParameters = androidx.media3.common.PlaybackParameters(speed)
-        }) { Text(stringResource(R.string.speed, speed)) }
-        IconButton(onClick = {
-            muted = !muted
-            player.volume = if (muted) 0f else 1f
-        }) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
             Icon(
-                if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                contentDescription = stringResource(if (muted) R.string.unmute else R.string.mute),
+                Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.player_options),
             )
         }
-        IconButton(onClick = {
-            dimmed = !dimmed
-            applyBrightness(dimmed)
-        }) {
-            Icon(Icons.Filled.BrightnessMedium, contentDescription = stringResource(R.string.brightness))
-        }
-        IconButton(onClick = {
-            locked = true
-            playerView.useController = false
-        }) {
-            Icon(Icons.Filled.Lock, contentDescription = stringResource(R.string.lock_controls))
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.playback_speed)) },
+                onClick = { onSpeed(); expanded = false },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(if (muted) R.string.unmute else R.string.mute)) },
+                onClick = { onMute(); expanded = false },
+            )
         }
     }
 }
@@ -201,60 +361,6 @@ private fun FullscreenToggle() {
             imageVector = if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
             contentDescription = stringResource(if (landscape) R.string.exit_fullscreen else R.string.fullscreen),
         )
-    }
-}
-
-/** Offline player: reads an app-private file that the core already verified.
- * No network data source is attached, so no host is contacted at all. */
-@Composable
-fun LocalPlayerScreen(
-    path: String,
-    autoplay: Boolean,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val player = remember(path, context) { buildLocalPlayer(context, path, autoplay) }
-    var playerView by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
-
-    DisposableEffect(player) {
-        onDispose {
-            val win = (context as? Activity)?.window
-            win?.attributes = win?.attributes?.apply {
-                screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-            }
-            player.release()
-        }
-    }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    this.player = player
-                    useController = true
-                    playerView = this
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-        Box(modifier = Modifier.align(Alignment.TopStart)) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-            }
-        }
-        Box(modifier = Modifier.align(Alignment.TopEnd)) {
-            FullscreenToggle()
-        }
-        playerView?.let { view ->
-            PlayerControls(
-                player = player,
-                playerView = view,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 8.dp),
-            )
-        }
     }
 }
 
