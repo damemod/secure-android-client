@@ -1,6 +1,8 @@
 package com.ygsandbox.secureclient.presentation.components
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,6 +75,16 @@ fun VideoCard(
         targetValue = if (pressed) 0.975f else 1f,
         animationSpec = tween(durationMillis = 100),
         label = "card-press",
+    )
+    // The heart pops when it becomes a favorite. A damped spring gives tactile
+    // feedback without the generic bounce that reads as "game UI".
+    val heartScale by animateFloatAsState(
+        targetValue = if (isFavorite) 1f else 0.86f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "heart-pop",
     )
     Card(
         modifier = modifier
@@ -211,7 +223,7 @@ fun VideoCard(
                             contentDescription = stringResource(
                                 if (isFavorite) R.string.remove_favorite else R.string.add_favorite,
                             ),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(20.dp).graphicsLayer { scaleX = heartScale; scaleY = heartScale },
                         )
                     }
                 }

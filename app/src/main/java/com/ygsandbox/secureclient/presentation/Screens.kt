@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.presentation.components.SkeletonGrid
 import com.ygsandbox.secureclient.presentation.components.TactileButton
 import com.ygsandbox.secureclient.presentation.components.TactileIconButton
 import com.ygsandbox.secureclient.presentation.components.TactileTonalButton
@@ -179,7 +180,12 @@ private fun CardList(
         }
     }
     Box(Modifier.fillMaxSize().weight(1f)) {
-        if (shown.isEmpty() && !loading) {
+        // A cold load with nothing to show gets a skeleton grid instead of a
+        // bare spinner: the page keeps its shape and does not flash an empty
+        // state that is immediately replaced by cards.
+        if (shown.isEmpty() && loading) {
+            SkeletonGrid(minCardWidth = minCardWidth)
+        } else if (shown.isEmpty() && !loading) {
             // Distinguish "source returned nothing" from "filters hid everything":
             // the latter gets a one-tap reset instead of a misleading add-source.
             val filtered = cards.isNotEmpty() && (
