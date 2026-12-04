@@ -10,7 +10,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,11 +17,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -156,6 +155,27 @@ fun VideoCard(
                     )
                 }
             }
+            IconButton(
+                onClick = onFavorite,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(48.dp),
+            ) {
+                Surface(
+                    modifier = Modifier.size(36.dp),
+                    shape = CircleShape,
+                    color = Color(0xB3000000),
+                    contentColor = Color.White,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            contentDescription = stringResource(
+                                if (isFavorite) R.string.remove_favorite else R.string.add_favorite,
+                            ),
+                            modifier = Modifier.size(20.dp).graphicsLayer { scaleX = heartScale; scaleY = heartScale },
+                        )
+                    }
+                }
+            }
         }
 
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -166,40 +186,15 @@ fun VideoCard(
                 overflow = TextOverflow.Ellipsis,
                 minLines = 1,
             )
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    if (card.badges.isNotEmpty()) {
-                        Text(
-                            text = card.badges.joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                }
-                Spacer(Modifier.width(4.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = if (isFavorite) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = if (isFavorite) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                ) {
-                    // 48dp touch target meets the accessibility minimum; the
-                    // glyph stays small so it does not dominate the card footer.
-                    IconButton(onClick = onFavorite, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            imageVector = Icons.Filled.Favorite,
-                            contentDescription = stringResource(
-                                if (isFavorite) R.string.remove_favorite else R.string.add_favorite,
-                            ),
-                            modifier = Modifier.size(20.dp).graphicsLayer { scaleX = heartScale; scaleY = heartScale },
-                        )
-                    }
-                }
+            if (card.badges.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = card.badges.joinToString(", "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (onStatusClick != null) {
                 TextButton(onClick = onStatusClick, modifier = Modifier.fillMaxWidth()) {
