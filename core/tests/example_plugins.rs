@@ -26,7 +26,7 @@ fn examples_import_disabled_and_without_grants() {
 fn site_example_extracts_listing_and_only_declared_media_from_static_html() {
     let manifest = import_manifest(SITE).unwrap().manifest;
     let cards = parse_listing(
-        r#"<article class="video-item"><a href="/watch?v=sample"><span class="title">Sample</span></a><span class="duration">9:00</span><span class="tag">Nature</span></article>"#,
+        r#"<article class="video-item"><a href="/watch?v=sample"><span class="title">Sample</span></a><span class="duration">9:00</span><span class="tag">Nature</span><span class="creator">Alice</span></article>"#,
         &manifest,
     )
     .unwrap();
@@ -34,12 +34,15 @@ fn site_example_extracts_listing_and_only_declared_media_from_static_html() {
     assert_eq!(cards[0].title, "Sample");
     assert_eq!(cards[0].duration, "9:00");
     assert_eq!(cards[0].badges, ["Nature"]);
+    assert_eq!(cards[0].author, "Alice");
 
     let detail = parse_detail(
-        r#"<h1>Sample</h1><video><source src="https://media.example.invalid/demo.mp4" size="720"><source src="https://other.example.invalid/demo.mp4" size="1080"></video>"#,
+        r#"<h1>Sample</h1><span class="creator">Alice</span><span class="tag">Nature</span><video><source src="https://media.example.invalid/demo.mp4" size="720"><source src="https://other.example.invalid/demo.mp4" size="1080"></video>"#,
         &manifest,
     )
     .unwrap();
+    assert_eq!(detail.author, "Alice");
+    assert_eq!(detail.tags, ["Nature"]);
     assert_eq!(detail.sources.len(), 1);
     assert_eq!(detail.sources[0].quality, 720);
 }

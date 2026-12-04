@@ -264,4 +264,19 @@
     <string name="block_remove">移除“%1$s”的规则</string>
     <string name="content_blocked">已按规则隐藏</string>
     <string name="content_blocked_list_hint">本地屏蔽规则隐藏了此处的所有内容。</string>
+    <string name="nav_subscriptions">订阅</string>
+    <string name="subscriptions_hint">订阅保存在此设备。打开订阅会搜索原来源，结果取决于来源。</string>
+    <string name="subscriptions_empty">在详情页点击标签或作者即可订阅。</string>
+    <string name="subscription_source_unavailable">原来源不可用或不支持搜索。</string>
+    <string name="subscription_author">作者 · %1$s</string>
+    <string name="subscription_tag">标签 · %1$s</string>
+    <string name="subscription_remove">取消订阅</string>
+    <string name="metadata_action_hint">搜索当前来源、添加本地订阅或屏蔽匹配内容。</string>
+    <string name="metadata_search">搜索来源</string>
+    <string name="subscribe">订阅</string>
+    <string name="subscribed">已订阅</string>
+    <string name="metadata_block">屏蔽</string>
+    <string name="metadata_author_value">作者：%1$s</string>
+    <string name="blocked_tags">已屏蔽的标签</string>
+    <string name="blocked_authors">已屏蔽的作者</string>
 </resources>

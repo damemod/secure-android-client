@@ -56,6 +56,21 @@
         "selector": "source",
         "extract": "attr:src",
         "multiple": true
+      },
+      "cardAuthor": {
+        "selector": ".creator",
+        "extract": "text",
+        "multiple": false
+      },
+      "detailAuthor": {
+        "selector": ".creator",
+        "extract": "text",
+        "multiple": false
+      },
+      "detailTag": {
+        "selector": ".tag",
+        "extract": "text",
+        "multiple": true
       }
     }
   }

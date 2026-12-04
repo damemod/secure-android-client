@@ -71,7 +71,10 @@ real endpoint. Replace it with a provider you control before importing.
 - `selectors`: map of logical key to a rule. Required keys for listing:
   `card`, `cardTitle`, `cardLink`. Required keys for detail:
   `detailTitle`, `playerSource`. Optional: `cardThumb`, `cardDuration`,
-  `cardBadge`, `detailDescription`, `relatedCard`. `cardBadge` may use
+  `cardBadge`, `cardAuthor`, `detailDescription`, `detailAuthor`,
+  `detailTag`, `relatedCard`. `cardAuthor` and `detailAuthor` extract a
+  single author name as plain text. `detailTag` may return multiple values.
+  Omit these selectors when the source does not provide the metadata. `cardBadge` may use
   `multiple: true` (up to 4 values); the client aggregates declared badges into
   local category chips — no extra network request and no host capability.
   `cardDuration` (seconds, `MM:SS`, or `HH:MM:SS`) drives adaptive duration filter chips;
@@ -153,3 +156,17 @@ or **Settings → Content blocking**. Rules match literal text in titles and
 available tags, including tags on detail and related items. Download entries
 have titles only. Removing a rule shows matching items again; applying a
 rule does not delete records or cached files.
+
+
+### Subscriptions and metadata blocking
+
+Tapping a detail tag or author opens local actions. A subscription stores the
+name, type, and source ID on the device. Opening it runs a normal search on its
+original enabled, confirmed source; it is a search shortcut, not a background
+feed or notification. Search results depend on the source search endpoint.
+
+Block actions match normalized tag or author names exactly and can be removed
+under Settings → Content blocking. List blocking uses `cardBadge` and
+`cardAuthor`; detail blocking uses `detailTag` and `detailAuthor`.
+Missing metadata cannot be matched, and saved records and downloads do not
+necessarily contain that metadata. Existing keyword rules remain available.

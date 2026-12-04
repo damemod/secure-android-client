@@ -8,6 +8,8 @@ pub struct Card {
     pub thumb: String,
     pub duration: String,
     pub badges: Vec<String>,
+    #[serde(default)]
+    pub author: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -25,7 +27,16 @@ pub struct Detail {
     pub description: String,
     pub sources: Vec<Source>,
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub author: String,
     pub related: Vec<Card>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Subscription {
+    pub source_id: String,
+    pub kind: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -54,6 +65,9 @@ pub struct Settings {
     pub connection_mode: String,
     /// User-managed literal keywords, used only for local presentation.
     pub blocked_terms: Vec<String>,
+    pub blocked_tags: Vec<String>,
+    pub blocked_authors: Vec<String>,
+    pub subscriptions: Vec<Subscription>,
 }
 
 fn default_palette() -> String {
@@ -76,6 +90,9 @@ impl Default for Settings {
             show_images: false,
             connection_mode: "direct".into(),
             blocked_terms: Vec::new(),
+            blocked_tags: Vec::new(),
+            blocked_authors: Vec::new(),
+            subscriptions: Vec::new(),
         }
     }
 }

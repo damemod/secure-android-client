@@ -11,6 +11,7 @@ data class Card(
     val thumb: String = "",
     val duration: String = "",
     val badges: List<String> = emptyList(),
+    val author: String = "",
 )
 
 @Serializable
@@ -28,7 +29,15 @@ data class Detail(
     val description: String = "",
     val sources: List<Source> = emptyList(),
     val tags: List<String> = emptyList(),
+    val author: String = "",
     val related: List<Card> = emptyList(),
+)
+
+@Serializable
+data class Subscription(
+    val sourceId: String = "",
+    val kind: String = "",
+    val name: String = "",
 )
 
 @Serializable
@@ -46,6 +55,9 @@ data class Settings(
     val showImages: Boolean = false,
     val connectionMode: String = "direct",
     val blockedTerms: List<String> = emptyList(),
+    val blockedTags: List<String> = emptyList(),
+    val blockedAuthors: List<String> = emptyList(),
+    val subscriptions: List<Subscription> = emptyList(),
 )
 
 /** One item in the offline library. No remote URL: playback derives the

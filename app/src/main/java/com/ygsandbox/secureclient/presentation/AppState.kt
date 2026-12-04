@@ -7,7 +7,7 @@ import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 
-enum class Tab { Home, Search, Favorites, History, Downloads, Plugins, Settings }
+enum class Tab { Home, Search, Favorites, History, Downloads, Plugins, Subscriptions, Settings }
 
 /**
  * A single immutable snapshot of the screen. Every mutation goes through

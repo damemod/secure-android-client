@@ -22,6 +22,26 @@ class BlockedContentTest {
     }
 
     @Test
+    fun exactMetadataRulesDoNotBlockSimilarNamesAndAreReversible() {
+        val cards = listOf(
+            Card(id = "tag", badges = listOf("SCIENCE")),
+            Card(id = "author", author = "Ａｌｉｃｅ"),
+            Card(id = "kept", title = "Science", badges = listOf("Science fiction"), author = "Alice Jr"),
+            Card(id = "missing"),
+        )
+        val rules = BlockedContent(emptyList(), listOf("science"), listOf("alice"))
+        assertEquals(listOf("kept", "missing"), rules.visible(cards).map { it.id })
+        assertTrue(rules.matches("Title", listOf("science")))
+        assertTrue(rules.matches("Title", author = "ALICE"))
+        assertEquals(cards, BlockedContent(emptyList()).visible(cards))
+        val prefix = "a".repeat(64)
+        val longRule = BlockedContent.addMetadata(emptyList(), prefix + "first")
+        val precise = BlockedContent(emptyList(), longRule)
+        assertTrue(precise.matches("", listOf(prefix + "first")))
+        assertFalse(precise.matches("", listOf(prefix + "second")))
+    }
+
+    @Test
     fun addRejectsBlankAndNormalizedDuplicatesAndEnforcesCap() {
         val terms = BlockedContent.add(emptyList(), "Ｏｃｅａｎ")
         assertEquals(listOf("ocean"), terms)

@@ -33,8 +33,11 @@ import com.ygsandbox.secureclient.domain.usecase.BlockedContent
 @Composable
 internal fun BlockedContentDialog(
     terms: List<String>,
+    tags: List<String>,
+    authors: List<String>,
     onAdd: (String) -> Unit,
     onRemove: (String) -> Unit,
+    onRemoveMetadata: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var draft by remember { mutableStateOf("") }
@@ -78,6 +81,21 @@ internal fun BlockedContentDialog(
                             }
                         },
                     )
+                }
+                listOf("tag" to tags, "author" to authors).forEach { (kind, values) ->
+                    if (values.isNotEmpty()) {
+                        Text(stringResource(if (kind == "tag") R.string.blocked_tags else R.string.blocked_authors))
+                        values.forEach { value ->
+                            ListItem(
+                                headlineContent = { Text(value) },
+                                trailingContent = {
+                                    IconButton(onClick = { onRemoveMetadata(kind, value) }) {
+                                        Icon(Icons.Filled.Close, stringResource(R.string.block_remove, value))
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         },

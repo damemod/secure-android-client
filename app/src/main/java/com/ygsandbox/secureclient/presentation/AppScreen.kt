@@ -155,13 +155,13 @@ fun AppScreen(
                     val detail = state.detail
                     val contentWidth = when {
                         detail != null -> 840.dp
-                        state.tab in listOf(Tab.Plugins, Tab.Settings, Tab.Downloads) -> 720.dp
+                        state.tab in listOf(Tab.Plugins, Tab.Subscriptions, Tab.Settings, Tab.Downloads) -> 720.dp
                         else -> 1180.dp
                     }
                     Box(Modifier.widthIn(max = contentWidth).fillMaxSize()) {
                         if (detail != null) {
-                            val visibleDetail = remember(detail, state.settings.blockedTerms) {
-                                detail.copy(related = BlockedContent(state.settings.blockedTerms).visible(detail.related))
+                            val visibleDetail = remember(detail, state.settings.blockedTerms, state.settings.blockedTags, state.settings.blockedAuthors) {
+                                detail.copy(related = BlockedContent(state.settings).visible(detail.related))
                             }
                             DetailScreen(
                                 detail = visibleDetail,
@@ -174,6 +174,11 @@ fun AppScreen(
                                 onPlay = vm::playSource,
                                 onDownload = vm::downloadSource,
                                 onOpenRelated = vm::openDetail,
+                                onSearchMetadata = vm::searchMetadata,
+                                onSubscribe = vm::subscribe,
+                                onBlockMetadata = vm::blockMetadata,
+                                subscriptions = state.settings.subscriptions,
+                                sourceId = state.activePluginId,
                             )
                         } else {
                             // Dispose the previous screen before drawing the new
@@ -185,6 +190,7 @@ fun AppScreen(
                                     Tab.History -> HistoryScreen(state, vm)
                                     Tab.Downloads -> DownloadScreen(state, vm)
                                     Tab.Plugins -> PluginScreen(state, vm)
+                                    Tab.Subscriptions -> SubscriptionsScreen(state, vm)
                                     Tab.Settings -> SettingsScreen(state, vm, currentLanguage, onLanguageChanged)
                                 }
                             }
@@ -210,6 +216,7 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
             Tab.History -> stringResource(R.string.nav_history)
             Tab.Downloads -> stringResource(R.string.offline_library)
             Tab.Plugins -> stringResource(R.string.nav_sources)
+            Tab.Subscriptions -> stringResource(R.string.nav_subscriptions)
             Tab.Settings -> stringResource(R.string.settings)
         }
     }
@@ -244,6 +251,10 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.nav_sources)) },
                         onClick = { expanded = false; vm.onTab(Tab.Plugins) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.nav_subscriptions)) },
+                        onClick = { expanded = false; vm.onTab(Tab.Subscriptions) },
                     )
                     if (isHome) {
                         DropdownMenuItem(

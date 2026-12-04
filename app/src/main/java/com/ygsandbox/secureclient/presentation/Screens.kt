@@ -129,8 +129,8 @@ private fun CardList(
         "roomy" -> 210.dp
         else -> 160.dp
     }
-    val visible = remember(cards, state.settings.blockedTerms) {
-        BlockedContent(state.settings.blockedTerms).visible(cards)
+    val visible = remember(cards, state.settings.blockedTerms, state.settings.blockedTags, state.settings.blockedAuthors) {
+        BlockedContent(state.settings).visible(cards)
     }
     val categories = remember(visible) { CardCategories.collect(visible) }
     val effectiveCategory = state.selectedCategory.takeIf { it in categories }.orEmpty()
@@ -152,7 +152,10 @@ private fun CardList(
         vm.onDurationSelected(CardDurationFilter.ALL)
     }
     if (blockingOpen) {
-        BlockedContentDialog(state.settings.blockedTerms, vm::addBlockedTerm, vm::removeBlockedTerm) {
+        BlockedContentDialog(
+            state.settings.blockedTerms, state.settings.blockedTags, state.settings.blockedAuthors,
+            vm::addBlockedTerm, vm::removeBlockedTerm, vm::removeBlockedMetadata,
+        ) {
             blockingOpen = false
         }
     }
@@ -585,7 +588,7 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
         )
     }
     val visible = remember(state.downloads, state.settings.blockedTerms) {
-        val rules = BlockedContent(state.settings.blockedTerms)
+        val rules = BlockedContent(state.settings)
         state.downloads.filterNot { rules.matches(it.title) }
     }
     val shown = remember(visible, query, sort) {
@@ -719,7 +722,43 @@ fun DetailScreen(
     onPlay: (String, String) -> Unit,
     onDownload: (String, String, Int) -> Unit,
     onOpenRelated: (String) -> Unit,
+    onSearchMetadata: (String) -> Unit,
+    onSubscribe: (String, String) -> Unit,
+    onBlockMetadata: (String, String) -> Unit,
+    subscriptions: List<com.ygsandbox.secureclient.domain.model.Subscription>,
+    sourceId: String,
 ) {
+    var selectedMetadata by remember(detail.id) { mutableStateOf<Pair<String, String>?>(null) }
+    selectedMetadata?.let { (kind, value) ->
+        val subscribed = subscriptions.any {
+            it.sourceId == sourceId && it.kind == kind &&
+                BlockedContent.metadataKey(it.name) == BlockedContent.metadataKey(value)
+        }
+        AlertDialog(
+            onDismissRequest = { selectedMetadata = null },
+            title = { Text(value) },
+            text = { Text(stringResource(R.string.metadata_action_hint)) },
+            confirmButton = {
+                TextButton(onClick = { selectedMetadata = null; onSearchMetadata(value) }) {
+                    Text(stringResource(R.string.metadata_search))
+                }
+            },
+            dismissButton = {
+                Column {
+                    TextButton(enabled = !subscribed, onClick = {
+                        selectedMetadata = null
+                        onSubscribe(kind, value)
+                    }) { Text(stringResource(if (subscribed) R.string.subscribed else R.string.subscribe)) }
+                    TextButton(onClick = { selectedMetadata = null; onBlockMetadata(kind, value) }) {
+                        Text(stringResource(R.string.metadata_block))
+                    }
+                    TextButton(onClick = { selectedMetadata = null }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            },
+        )
+    }
     // Put the source closest to the user's preferred quality first, so the
     // first play button honors the setting; ties keep the original order.
     val sources = remember(detail.sources, preferredQuality) {
@@ -766,27 +805,23 @@ fun DetailScreen(
         }
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                if (detail.tags.isNotEmpty()) {
+                if (detail.author.isNotBlank() || detail.tags.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(bottom = 12.dp),
                     ) {
+                        if (detail.author.isNotBlank()) {
+                            AssistChip(
+                                onClick = { selectedMetadata = "author" to detail.author },
+                                label = { Text(stringResource(R.string.metadata_author_value, detail.author)) },
+                            )
+                        }
                         detail.tags.forEach { tag ->
-                            // Static label, not an AssistChip with a no-op click:
-                            // a tappable-looking chip that does nothing is a
-                            // false affordance. These tags are metadata only.
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ) {
-                                Text(
-                                    tag,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
+                            AssistChip(
+                                onClick = { selectedMetadata = "tag" to tag },
+                                label = { Text(tag) },
+                            )
                         }
                     }
                 }
@@ -1159,7 +1194,10 @@ fun SettingsScreen(
     val s = state.settings
     var blockingOpen by remember { mutableStateOf(false) }
     if (blockingOpen) {
-        BlockedContentDialog(s.blockedTerms, vm::addBlockedTerm, vm::removeBlockedTerm) { blockingOpen = false }
+        BlockedContentDialog(
+            s.blockedTerms, s.blockedTags, s.blockedAuthors,
+            vm::addBlockedTerm, vm::removeBlockedTerm, vm::removeBlockedMetadata,
+        ) { blockingOpen = false }
     }
     LazyColumn(Modifier.fillMaxSize()) {
         item {

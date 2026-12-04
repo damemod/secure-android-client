@@ -112,6 +112,13 @@ fn card_from(element: &ElementRef, m: &PluginManifest, rules: &RuleSet) -> Resul
         .and_then(|(rule, sel)| apply_rule(element, &rule, sel).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
+    let author = rules
+        .rule_and_selector(m, "cardAuthor")
+        .ok()
+        .and_then(|(r, sel)| apply_rule(element, &r, sel).ok())
+        .and_then(|values| values.into_iter().next())
+        .map(|value| clean_text(&value, 100))
+        .unwrap_or_default();
     let id = extract_video_id(&link).unwrap_or_else(|| clean_text(&title, 64));
     let mut badges = Vec::new();
     if let Ok((rule, sel)) = rules.rule_and_selector(m, "cardBadge") {
@@ -125,6 +132,7 @@ fn card_from(element: &ElementRef, m: &PluginManifest, rules: &RuleSet) -> Resul
         thumb,
         duration,
         badges,
+        author,
     })
 }
 
@@ -227,6 +235,13 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
         .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
+    let author = rules
+        .rule_and_selector(m, "detailAuthor")
+        .ok()
+        .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel).ok())
+        .and_then(|values| values.into_iter().next())
+        .map(|value| clean_text(&value, 100))
+        .unwrap_or_default();
     let mut tags = Vec::new();
     if let Ok((r, sel)) = rules.rule_and_selector(m, "detailTag") {
         if let Ok(values) = apply_rule(&doc.root_element(), &r, sel) {
@@ -248,6 +263,7 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
                         thumb: String::new(),
                         duration: String::new(),
                         badges: Vec::new(),
+                        author: String::new(),
                     });
                 }
             }
@@ -271,6 +287,7 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
         description,
         sources,
         tags,
+        author,
         related,
     })
 }
@@ -340,6 +357,37 @@ mod tests {
         assert_eq!(d.sources[0].quality, 1080);
         assert_eq!(d.sources[1].quality, 720);
         assert!(!d.sources.iter().any(|s| s.url.contains("tracker.invalid")));
+    }
+
+    #[test]
+    fn optional_author_and_tags_are_plain_text_and_old_manifests_still_parse() {
+        let html = r#"<div class="video-item"><a href="watch?v=id"><span class="name">A</span></a><span class="creator">Alice</span></div><h1>A</h1><span class="creator">Alice</span><span class="tag">Science</span>"#;
+        let old = manifest();
+        assert_eq!(parse_listing(html, &old).unwrap()[0].author, "");
+        assert_eq!(parse_detail(html, &old).unwrap().author, "");
+        let mut with_metadata = manifest();
+        let selectors = &mut with_metadata.site.as_mut().unwrap().selectors;
+        for (key, selector, multiple) in [
+            ("cardAuthor", ".creator", false),
+            ("detailAuthor", ".creator", false),
+            ("detailTag", ".tag", true),
+        ] {
+            selectors.insert(
+                key.to_string(),
+                SelectorRule {
+                    selector: selector.to_string(),
+                    extract: "text".to_string(),
+                    multiple,
+                },
+            );
+        }
+        assert_eq!(
+            parse_listing(html, &with_metadata).unwrap()[0].author,
+            "Alice"
+        );
+        let detail = parse_detail(html, &with_metadata).unwrap();
+        assert_eq!(detail.author, "Alice");
+        assert_eq!(detail.tags, ["Science"]);
     }
 
     #[test]

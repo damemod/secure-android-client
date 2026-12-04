@@ -95,3 +95,32 @@ fn blocked_terms_are_preserved_in_local_settings() {
         serde_json::from_slice::<Settings>(&serde_json::to_vec(&settings).unwrap()).unwrap();
     assert_eq!(restored.blocked_terms, ["spoilers", "幕后"]);
 }
+
+#[test]
+fn old_card_and_detail_data_default_new_author_fields() {
+    use secure_core::model::{Card, Detail};
+    let card: Card = serde_json::from_value(json!({
+        "id":"one", "title":"Title", "thumb":"", "duration":"", "badges":[]
+    }))
+    .unwrap();
+    let detail: Detail = serde_json::from_value(json!({
+        "id":"one", "title":"Title", "poster":"", "description":"",
+        "sources":[], "tags":[], "related":[]
+    }))
+    .unwrap();
+    assert!(card.author.is_empty());
+    assert!(detail.author.is_empty());
+}
+
+#[test]
+fn metadata_rules_and_subscriptions_round_trip_settings() {
+    let settings: Settings = serde_json::from_value(json!({
+        "blocked_tags": ["science"], "blocked_authors": ["alice"],
+        "subscriptions": [{"source_id":"com.example.site", "kind":"tag", "name":"Science"}]
+    }))
+    .unwrap();
+    let restored: Settings =
+        serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+    assert_eq!(settings, restored);
+    assert!(serde_json::from_value::<Settings>(json!({"subscriptions":"invalid"})).is_err());
+}

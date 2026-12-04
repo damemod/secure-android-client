@@ -264,4 +264,19 @@
     <string name="block_remove">Remove rule for %1$s</string>
     <string name="content_blocked">Hidden by your rules</string>
     <string name="content_blocked_list_hint">Your local blocking rules hide all items in this view.</string>
+    <string name="nav_subscriptions">Subscriptions</string>
+    <string name="subscriptions_hint">Saved on this device. Opening an item searches its original source; results depend on that source.</string>
+    <string name="subscriptions_empty">Tap a tag or author in a detail page to subscribe.</string>
+    <string name="subscription_source_unavailable">The original source is unavailable or does not support search.</string>
+    <string name="subscription_author">Author · %1$s</string>
+    <string name="subscription_tag">Tag · %1$s</string>
+    <string name="subscription_remove">Unsubscribe</string>
+    <string name="metadata_action_hint">Search this source, save a local subscription, or hide matching content.</string>
+    <string name="metadata_search">Search source</string>
+    <string name="subscribe">Subscribe</string>
+    <string name="subscribed">Subscribed</string>
+    <string name="metadata_block">Block</string>
+    <string name="metadata_author_value">Author: %1$s</string>
+    <string name="blocked_tags">Blocked tags</string>
+    <string name="blocked_authors">Blocked authors</string>
 </resources>

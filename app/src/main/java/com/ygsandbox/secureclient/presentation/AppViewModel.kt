@@ -25,6 +25,8 @@ import com.ygsandbox.secureclient.domain.usecase.LoadSettings
 import com.ygsandbox.secureclient.domain.usecase.MarkWatched
 import com.ygsandbox.secureclient.domain.usecase.ResolveAllowedHosts
 import com.ygsandbox.secureclient.domain.usecase.SaveSettings
+import com.ygsandbox.secureclient.domain.usecase.Subscriptions
+import com.ygsandbox.secureclient.domain.model.Subscription
 import com.ygsandbox.secureclient.domain.usecase.Search
 import com.ygsandbox.secureclient.domain.usecase.ToggleFavorite
 import kotlinx.coroutines.Dispatchers
@@ -352,7 +354,7 @@ class AppViewModel(
             ?: current.detail?.related?.firstOrNull { it.id == id }
             ?: current.favorites.firstOrNull { it.id == id }
             ?: current.history.firstOrNull { it.id == id }
-        if (card != null && BlockedContent(current.settings.blockedTerms).matches(card.title, card.badges)) {
+        if (card != null && BlockedContent(current.settings).matches(card.title, card.badges, card.author)) {
             return toast(UserMessage.Res(R.string.content_blocked))
         }
         val token = ++detailToken
@@ -368,7 +370,7 @@ class AppViewModel(
             errorMessage = R.string.msg_detail_failed,
             onSuccess = { detail ->
                 if (token != detailToken) return@runIo
-                if (BlockedContent(_state.value.settings.blockedTerms).matches(detail.title, detail.tags)) {
+                if (BlockedContent(_state.value.settings).matches(detail.title, detail.tags, detail.author)) {
                     closeDetail()
                     toast(UserMessage.Res(R.string.content_blocked))
                     return@runIo
@@ -520,6 +522,72 @@ class AppViewModel(
             // queued thumbnails; visible unblocked images remain usable.
             thumbnailJob?.cancel()
             holder.nextThumbGeneration()
+        }
+    }
+
+    fun subscribe(kind: String, name: String) {
+        val sourceId = _state.value.activePluginId
+        persistSettings { settings ->
+            val updated = Subscriptions.add(settings.subscriptions, sourceId, kind, name)
+            if (updated == settings.subscriptions) null else settings.copy(subscriptions = updated)
+        }
+    }
+
+    fun removeSubscription(subscription: Subscription) = persistSettings { settings ->
+        settings.copy(subscriptions = settings.subscriptions.filterNot { it == subscription })
+    }
+
+    /** A subscription does not select a new host or start a background task. */
+    fun openSubscription(subscription: Subscription) {
+        val plugin = Subscriptions.source(subscription, _state.value.plugins)
+            ?: return toast(UserMessage.Res(R.string.subscription_source_unavailable))
+        invalidateListing()
+        ++detailToken
+        _state.update { current ->
+            val selected = if (current.activePluginId == plugin.manifest.id) current
+                else AppStateTransitions.sourceCleared(current, plugin.manifest.id)
+            AppStateTransitions.searchReset(selected)
+        }
+        submitSearch(subscription.name)
+    }
+
+    fun searchMetadata(name: String) {
+        val plugin = _state.value.activePlugin
+        if (plugin?.manifest?.site?.endpoints?.containsKey("search") != true) {
+            return toast(UserMessage.Res(R.string.subscription_source_unavailable))
+        }
+        invalidateListing()
+        ++detailToken
+        _state.update(AppStateTransitions::searchReset)
+        submitSearch(name)
+    }
+
+    fun blockMetadata(kind: String, value: String) {
+        persistSettings(update = { settings ->
+            when (kind) {
+                "tag" -> BlockedContent.addMetadata(settings.blockedTags, value).let {
+                    if (it == settings.blockedTags) null else settings.copy(blockedTags = it)
+                }
+                "author" -> BlockedContent.addMetadata(settings.blockedAuthors, value).let {
+                    if (it == settings.blockedAuthors) null else settings.copy(blockedAuthors = it)
+                }
+                else -> null
+            }
+        }) {
+            thumbnailJob?.cancel()
+            holder.nextThumbGeneration()
+            val detail = _state.value.detail
+            if (detail != null && BlockedContent(_state.value.settings).matches(detail.title, detail.tags, detail.author)) {
+                closeDetail()
+            }
+        }
+    }
+
+    fun removeBlockedMetadata(kind: String, value: String) = persistSettings { settings ->
+        when (kind) {
+            "tag" -> settings.copy(blockedTags = settings.blockedTags.filterNot { it == value })
+            "author" -> settings.copy(blockedAuthors = settings.blockedAuthors.filterNot { it == value })
+            else -> null
         }
     }
 
@@ -922,7 +990,7 @@ class AppViewModel(
      * network host is involved, so no allowlist is needed here. Path resolution
      * touches the filesystem through JNI, so keep it off the main thread. */
     fun playDownloaded(title: String) {
-        if (BlockedContent(_state.value.settings.blockedTerms).matches(title)) {
+        if (BlockedContent(_state.value.settings).matches(title)) {
             return toast(UserMessage.Res(R.string.content_blocked))
         }
         val record = _state.value.downloads.firstOrNull { it.title == title }
@@ -1063,7 +1131,7 @@ class AppViewModel(
         val baseDomain = allowed.first()
         val generation = holder.nextThumbGeneration()
         thumbnailJob?.cancel()
-        val candidates = BlockedContent(_state.value.settings.blockedTerms).visible(cards).asSequence()
+        val candidates = BlockedContent(_state.value.settings).visible(cards).asSequence()
             .mapNotNull { card ->
                 resolveThumbUrl(card.thumb, baseDomain).takeIf { it.isNotEmpty() }?.let { card.id to it }
             }.take(200).toList()
