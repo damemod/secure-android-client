@@ -11,7 +11,11 @@ import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
@@ -31,15 +35,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +70,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -456,6 +464,7 @@ private fun PlayerToolbar(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerOptionsMenu(
     ui: PlaybackUi,
@@ -470,63 +479,68 @@ private fun PlayerOptionsMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     val number = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 } }
-    Box {
-        IconButton(onClick = { open = true }) {
-            Icon(Icons.Filled.MoreVert, stringResource(
-                if (sleepMinutes == 0) R.string.player_options else R.string.player_options_timer_on,
-            ))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text(
-                stringResource(R.string.playback_speed),
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-            speeds.forEach { rate ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.speed, number.format(rate))) },
-                    leadingIcon = if (rate == ui.speed) {
-                        { Icon(Icons.Filled.Check, stringResource(R.string.player_selected_speed)) }
-                    } else null,
-                    onClick = { onSpeed(rate); open = false },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(if (ui.muted) R.string.unmute else R.string.mute)) },
-                onClick = { onMute(); open = false },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(if (resumeEnabled) R.string.progress_disable else R.string.progress_enable)) },
-                onClick = { onResumeEnabled(!resumeEnabled); open = false },
-            )
-            if (resumeEnabled) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.progress_clear)) },
-                    onClick = { onClearProgress(); open = false },
-                )
-            }
-            Text(stringResource(R.string.sleep_timer), style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-            listOf(15, 30, 60).forEach { minutes ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.sleep_minutes, minutes)) },
-                    leadingIcon = if (sleepMinutes == minutes) {
-                        { Icon(Icons.Filled.Check, stringResource(R.string.sleep_selected)) }
-                    } else null,
-                    onClick = { onSleepTimer(minutes); open = false },
-                )
-            }
-            if (sleepMinutes != 0) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.sleep_cancel)) },
-                    onClick = { onSleepTimer(0); open = false },
-                )
-            }
-            if (onResetBrightness != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.player_reset_brightness)) },
-                    onClick = { onResetBrightness(); open = false },
-                )
+    IconButton(onClick = { open = true }) {
+        Icon(Icons.Filled.MoreVert, stringResource(
+            if (sleepMinutes == 0) R.string.player_options else R.string.player_options_timer_on,
+        ))
+    }
+    if (open) {
+        ModalBottomSheet(onDismissRequest = { open = false }) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState())
+                    .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.player_options), style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.playback_speed), style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    speeds.forEach { rate ->
+                        FilterChip(
+                            selected = rate == ui.speed,
+                            onClick = { onSpeed(rate) },
+                            label = { Text(stringResource(R.string.speed, number.format(rate))) },
+                        )
+                    }
+                }
+                Text(stringResource(R.string.sleep_timer), style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = sleepMinutes == 0,
+                        onClick = { onSleepTimer(0) },
+                        label = { Text(stringResource(R.string.sleep_off)) },
+                    )
+                    listOf(15, 30, 60).forEach { minutes ->
+                        FilterChip(
+                            selected = sleepMinutes == minutes,
+                            onClick = { onSleepTimer(minutes) },
+                            label = { Text(stringResource(R.string.sleep_short_minutes, minutes)) },
+                        )
+                    }
+                }
+                val progressLabel = stringResource(R.string.progress_label)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(progressLabel, style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.progress_privacy_hint), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = resumeEnabled,
+                        onCheckedChange = onResumeEnabled,
+                        modifier = Modifier.semantics { contentDescription = progressLabel },
+                    )
+                }
+                if (resumeEnabled) {
+                    TextButton(onClick = onClearProgress) { Text(stringResource(R.string.progress_clear)) }
+                }
+                TextButton(onClick = onMute) {
+                    Text(stringResource(if (ui.muted) R.string.unmute else R.string.mute))
+                }
+                if (onResetBrightness != null) {
+                    TextButton(onClick = onResetBrightness) { Text(stringResource(R.string.player_reset_brightness)) }
+                }
+                FilledTonalButton(onClick = { open = false }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.browse_filters_done))
+                }
             }
         }
     }

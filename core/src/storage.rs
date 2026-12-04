@@ -5,8 +5,10 @@ use crate::error::{CoreError, Result};
 use crate::model::{Card, DownloadRecord, InstalledPlugin, Settings};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Reject any relative path that tries to leave `root`. Absolute paths,
 /// `..`, and prefix lookalikes are all denied before touching the filesystem.
@@ -76,12 +78,71 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
         .map_err(CoreError::Json)
 }
 
-fn write_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+/// Remove only the temporary file owned by this write on failure or unwind.
+struct TempPath {
+    path: PathBuf,
+    published: bool,
+}
+
+impl Drop for TempPath {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = fs::remove_file(&self.path);
+        }
     }
+}
+
+/// Write beside the destination, then atomically publish the complete file.
+fn atomic_write_with(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("missing parent directory"))?;
+    fs::create_dir_all(parent)?;
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let mut opened = None;
+    for _ in 0..32 {
+        let name = format!(
+            ".secure-write-{}-{}.tmp",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        );
+        let candidate = parent.join(name);
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                opened = Some((
+                    TempPath {
+                        path: candidate,
+                        published: false,
+                    },
+                    file,
+                ));
+                break;
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    let (mut temp, mut file) = opened.ok_or_else(|| {
+        io::Error::new(io::ErrorKind::AlreadyExists, "temporary file unavailable")
+    })?;
+    write(&mut file)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&temp.path, path)?;
+    temp.published = true;
+    Ok(())
+}
+
+fn write_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
     let raw = serde_json::to_vec_pretty(value)?;
-    fs::write(path, raw)?;
+    atomic_write_with(path, |file| file.write_all(&raw))?;
     Ok(())
 }
 
@@ -226,6 +287,58 @@ pub fn remove_download(root: &Path, title: &str) -> Result<Vec<DownloadRecord>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupted_write_keeps_existing_json_and_removes_temporary_file() {
+        let root = std::env::temp_dir().join(format!("sc-atomic-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("settings.json");
+        fs::write(&path, br#"{"previous":true}"#).unwrap();
+        let result = atomic_write_with(&path, |file| {
+            file.write_all(br#"{"partial":"#)?;
+            Err(io::Error::other("simulated write failure"))
+        });
+        assert!(result.is_err());
+        let existing: serde_json::Value = read_json(&path).unwrap().unwrap();
+        assert_eq!(existing, serde_json::json!({"previous": true}));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn simultaneous_writes_only_publish_complete_json() {
+        let root = std::env::temp_dir().join(format!("sc-atomic-parallel-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("settings.json");
+        write_json(
+            &path,
+            &serde_json::json!({"writer": 0, "payload": "initial"}),
+        )
+        .unwrap();
+        let mut workers = Vec::new();
+        for writer in 1..=3 {
+            let path = path.clone();
+            workers.push(std::thread::spawn(move || {
+                for _ in 0..10 {
+                    write_json(
+                        &path,
+                        &serde_json::json!({"writer": writer, "payload": "x".repeat(4096)}),
+                    )
+                    .unwrap();
+                }
+            }));
+        }
+        for _ in 0..100 {
+            let value: serde_json::Value = read_json(&path).unwrap().unwrap();
+            assert!(value["writer"].as_i64().is_some());
+            assert!(value["payload"].as_str().is_some());
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn settings_deserialize_with_missing_fields_uses_defaults() {

@@ -80,6 +80,9 @@ real endpoint. Replace it with a provider you control before importing.
   `cardDuration` (seconds, `MM:SS`, or `HH:MM:SS`) drives adaptive duration filter chips;
   `cardThumb` values may be relative (`/x.jpg`) and are resolved against a
   confirmed domain before the native host check.
+- `relatedCard` values are treated as plain title labels, not stable video
+  identifiers. Tapping a related title searches the current source when it
+  has a search endpoint. No lookup happens until the user taps.
 
 ### selector rule
 

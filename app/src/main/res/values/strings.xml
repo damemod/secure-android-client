@@ -299,4 +299,8 @@
     <string name="player_related">Related titles</string>
     <string name="player_related_hint">From this source. Tap a title to search; playback will stop.</string>
     <string name="player_related_search">Search source</string>
+    <string name="sleep_off">Off</string>
+    <string name="sleep_short_minutes">%1$d min</string>
+    <string name="progress_label">Resume playback</string>
+    <string name="progress_privacy_hint">Positions stay on this device. Turning this off erases them.</string>
 </resources>

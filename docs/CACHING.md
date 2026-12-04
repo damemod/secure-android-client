@@ -77,6 +77,10 @@ no network round-trip and works offline.
 - Lifetime: until removed by the user or overwritten by a newer save.
 - Authority: the id sets (`favorites.json`, `watched.json`) remain the source of
   truth; these snapshot files are display data only.
+- JSON writes are made to a unique app-private temporary file, synced and
+  renamed into place. A write that fails before the rename leaves the
+  previously published file intact. An abrupt power failure and directory metadata durability have
+  not been tested; a process killed before cleanup can leave a temporary file.
 
 ### 5. Downloads (disk)
 

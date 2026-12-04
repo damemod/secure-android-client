@@ -299,4 +299,8 @@
     <string name="player_related">相关内容</string>
     <string name="player_related_hint">来自当前来源。点击标题搜索，当前播放将停止。</string>
     <string name="player_related_search">搜索来源</string>
+    <string name="sleep_off">关闭</string>
+    <string name="sleep_short_minutes">%1$d 分钟</string>
+    <string name="progress_label">继续播放</string>
+    <string name="progress_privacy_hint">进度保存在本设备，关闭后将清除。</string>
 </resources>

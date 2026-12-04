@@ -391,6 +391,27 @@ mod tests {
     }
 
     #[test]
+    fn related_titles_can_share_their_truncated_id() {
+        let mut source = manifest();
+        source.site.as_mut().unwrap().selectors.insert(
+            "relatedCard".to_owned(),
+            SelectorRule {
+                selector: ".related".to_owned(),
+                extract: "text".to_owned(),
+                multiple: true,
+            },
+        );
+        let prefix = "x".repeat(64);
+        let html = format!(
+            r#"<h1>Main</h1><div class="related">{prefix}A</div><div class="related">{prefix}B</div>"#
+        );
+        let related = parse_detail(&html, &source).unwrap().related;
+        assert_eq!(related.len(), 2);
+        assert_ne!(related[0].title, related[1].title);
+        assert_eq!(related[0].id, related[1].id);
+    }
+
+    #[test]
     fn id_extraction_accepts_only_watch_query() {
         assert_eq!(extract_video_id("watch?v=abc_12"), Some("abc_12".into()));
         assert_eq!(extract_video_id("?v=abc"), None);

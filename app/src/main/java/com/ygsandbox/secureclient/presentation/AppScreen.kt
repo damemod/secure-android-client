@@ -189,7 +189,6 @@ fun AppScreen(
                                 onWatched = { vm.onWatched(detail.id, it) },
                                 onPlay = vm::playSource,
                                 onDownload = vm::downloadSource,
-                                onOpenRelated = vm::openDetail,
                                 onSearchMetadata = vm::searchMetadata,
                                 onSubscribe = vm::subscribe,
                                 onBlockMetadata = vm::blockMetadata,

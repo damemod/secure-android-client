@@ -65,7 +65,9 @@ jobs:
         run: cargo clippy --all-targets --features jni-bridge -- -D warnings
       - name: Tests
         working-directory: core
-        run: cargo test
+        run: |
+          cargo test
+          cargo test --features jni-bridge jni::tests::
       - name: JNI bridge build
         working-directory: core
         run: cargo build --features jni-bridge --release

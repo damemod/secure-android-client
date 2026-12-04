@@ -723,7 +723,6 @@ fun DetailScreen(
     onWatched: (Boolean) -> Unit,
     onPlay: (String, String) -> Unit,
     onDownload: (String, String, Int) -> Unit,
-    onOpenRelated: (String) -> Unit,
     onSearchMetadata: (String) -> Unit,
     onSubscribe: (String, String) -> Unit,
     onBlockMetadata: (String, String) -> Unit,
@@ -941,9 +940,14 @@ fun DetailScreen(
                 )
             }
         }
-        items(detail.related, key = { it.id }) { card ->
+        // Related entries contain titles only; their truncated display IDs
+        // can collide and are not provider video IDs.
+        items(detail.related) { card ->
             ListItem(
                 headlineContent = { Text(card.title) },
+                supportingContent = {
+                    Text(stringResource(if (canSearchMetadata) R.string.player_related_search else R.string.subscription_source_unavailable))
+                },
                 leadingContent = {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -951,11 +955,11 @@ fun DetailScreen(
                         modifier = Modifier.size(44.dp),
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp))
                         }
                     }
                 },
-                modifier = Modifier.clickable { onOpenRelated(card.id) },
+                modifier = Modifier.clickable(enabled = canSearchMetadata) { onSearchMetadata(card.title) },
             )
         }
     }
