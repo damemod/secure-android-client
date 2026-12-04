@@ -245,18 +245,21 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
                         text = { Text(stringResource(R.string.nav_sources)) },
                         onClick = { expanded = false; vm.onTab(Tab.Plugins) },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.nav_history)) },
-                        onClick = { expanded = false; vm.onTab(Tab.History) },
-                    )
+                    // Home already exposes History as a top-right shortcut; a
+                    // second copy here is a duplicate tap target. Other tabs
+                    // have no such shortcut, so they keep this entry.
+                    if (state.detail != null || state.tab != Tab.Home) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.nav_history)) },
+                            onClick = { expanded = false; vm.onTab(Tab.History) },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.nav_offline)) },
                         onClick = { expanded = false; vm.onTab(Tab.Downloads) },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.settings)) },
-                        onClick = { expanded = false; vm.onTab(Tab.Settings) },
-                    )
+                    // Settings is a primary bottom-nav destination; repeating
+                    // it in the overflow adds noise without adding reach.
                 }
             }
         },
