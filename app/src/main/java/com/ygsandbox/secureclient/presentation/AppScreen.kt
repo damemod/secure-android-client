@@ -179,14 +179,16 @@ fun AppScreen(
                             val visibleDetail = remember(detail, state.settings.blockedTerms, state.settings.blockedTags, state.settings.blockedAuthors) {
                                 detail.copy(related = BlockedContent(state.settings).visible(detail.related))
                             }
+                            val detailId = state.detailOriginId.ifBlank { detail.id }
+                            val detailKey = com.ygsandbox.secureclient.domain.model.MediaIdentity.key(state.activePluginId, detailId)
                             DetailScreen(
                                 detail = visibleDetail,
                                 preferredQuality = state.settings.quality,
-                                isFavorite = detail.id in state.favoriteIds,
-                                isWatched = detail.id in state.watchedIds,
+                                isFavorite = detailKey in state.favoriteIds,
+                                isWatched = detailKey in state.watchedIds,
                                 loading = state.detailLoading,
-                                onFavorite = { vm.onFavorite(detail.id) },
-                                onWatched = { vm.onWatched(detail.id, it) },
+                                onFavorite = { vm.onFavorite(state.activePluginId, detailId) },
+                                onWatched = { vm.onWatched(state.activePluginId, detailId, it) },
                                 onPlay = vm::playSource,
                                 onDownload = vm::downloadSource,
                                 onSearchMetadata = vm::searchMetadata,

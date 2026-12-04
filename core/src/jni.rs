@@ -286,6 +286,8 @@ struct CardStore {
 struct UpsertDownload {
     title: String,
     #[serde(default)]
+    storage_key: String,
+    #[serde(default)]
     quality: u32,
     #[serde(default)]
     total: u64,
@@ -360,6 +362,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
                     &root,
                     crate::model::DownloadRecord {
                         title: a.title,
+                        storage_key: a.storage_key,
                         quality: a.quality,
                         total: a.total,
                         created_at: a.created_at,

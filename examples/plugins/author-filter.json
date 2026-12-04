@@ -1,0 +1,14 @@
+{
+  "schema": "1",
+  "id": "com.example.author-filter",
+  "version": "1.0.0",
+  "kind": "feature",
+  "name": "Filter by author",
+  "description": "Keep videos whose author contains Alice.",
+  "permissions": [],
+  "feature": {
+    "extension_point": "filter",
+    "label": "Alice",
+    "config": { "key": "author", "contains": "Alice" }
+  }
+}

@@ -253,18 +253,34 @@ pub fn save_downloads(root: &Path, records: &[DownloadRecord]) -> Result<()> {
 pub fn load_downloads(root: &Path) -> Result<Vec<DownloadRecord>> {
     let mut verified = Vec::new();
     for record in read_downloads(root)? {
-        if crate::download::verify_file(root, &record.title).unwrap_or(0) > 0 {
-            verified.push(record);
+        if let Some(key) = download_storage_name(&record) {
+            if crate::download::verify_file(root, key).unwrap_or(0) > 0 {
+                verified.push(record);
+            }
         }
     }
     Ok(verified)
 }
 
-/// Add or replace one record keyed by title, bounded to the newest 200. Uses
+fn download_storage_name(record: &DownloadRecord) -> Option<&str> {
+    if record.storage_key.is_empty() {
+        return Some(&record.title);
+    }
+    let hex = record.storage_key.strip_prefix("dl_")?;
+    (hex.len() == 48
+        && hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    .then_some(record.storage_key.as_str())
+}
+
+/// Add or replace one record keyed by storage identity, bounded to the newest 200. Uses
 /// the raw store, not the UI-filtered view, so in-progress entries survive.
 pub fn upsert_download(root: &Path, record: DownloadRecord) -> Result<Vec<DownloadRecord>> {
+    let key = download_storage_name(&record)
+        .ok_or_else(|| CoreError::Storage("invalid download storage key".into()))?;
     let mut records = read_downloads(root)?;
-    records.retain(|r| r.title != record.title);
+    records.retain(|r| download_storage_name(r) != Some(key));
     records.push(record);
     if records.len() > 200 {
         let excess = records.len() - 200;
@@ -276,10 +292,10 @@ pub fn upsert_download(root: &Path, record: DownloadRecord) -> Result<Vec<Downlo
 
 /// Remove a record and its app-private media file. Deletion goes through the
 /// same confined path used by the downloader, so a title cannot escape root.
-pub fn remove_download(root: &Path, title: &str) -> Result<Vec<DownloadRecord>> {
-    crate::download::remove_files(root, title)?;
+pub fn remove_download(root: &Path, key: &str) -> Result<Vec<DownloadRecord>> {
+    crate::download::remove_files(root, key)?;
     let mut records = read_downloads(root)?;
-    records.retain(|r| r.title != title);
+    records.retain(|r| download_storage_name(r) != Some(key));
     save_downloads(root, &records)?;
     Ok(records)
 }
@@ -375,6 +391,8 @@ mod tests {
             .map(|i| Card {
                 id: format!("id{i}"),
                 title: format!("title {i}"),
+                source_id: "source-a".into(),
+                source_checksum: "checksum-a".into(),
                 ..Default::default()
             })
             .collect();
@@ -382,6 +400,8 @@ mod tests {
         let loaded = load_cards(&root, "history").unwrap();
         assert_eq!(loaded.len(), 200, "card cache must be capped");
         assert_eq!(loaded.first().unwrap().id, "id50");
+        assert_eq!(loaded.first().unwrap().source_id, "source-a");
+        assert_eq!(loaded.first().unwrap().source_checksum, "checksum-a");
         assert!(load_cards(&root, "favorites").unwrap().is_empty());
         assert!(save_cards(&root, "unknown", &cards).is_err());
         let _ = fs::remove_dir_all(&root);
@@ -427,6 +447,7 @@ mod tests {
         let _ = fs::create_dir_all(&root);
         let good = DownloadRecord {
             title: "video one".into(),
+            storage_key: String::new(),
             quality: 720,
             total: 100,
             created_at: 1,
@@ -466,6 +487,52 @@ mod tests {
         let remaining = remove_download(&root, "video one").unwrap();
         assert!(remaining.iter().all(|r| r.title != "video one"));
         assert!(!path.exists(), "media file removed with the record");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn same_title_downloads_are_independent_by_storage_key() {
+        let root = std::env::temp_dir().join(format!("sc-dl-identity-{}", std::process::id()));
+        let _ = fs::create_dir_all(&root);
+        let a = DownloadRecord {
+            title: "same title".into(),
+            storage_key: format!("dl_{}", "a".repeat(48)),
+            ..Default::default()
+        };
+        let b = DownloadRecord {
+            title: "same title".into(),
+            storage_key: format!("dl_{}", "b".repeat(48)),
+            ..Default::default()
+        };
+        fs::write(
+            crate::download::media_path(&root, &a.storage_key).unwrap(),
+            b"one",
+        )
+        .unwrap();
+        fs::write(
+            crate::download::media_path(&root, &b.storage_key).unwrap(),
+            b"two",
+        )
+        .unwrap();
+        upsert_download(&root, a.clone()).unwrap();
+        upsert_download(&root, b.clone()).unwrap();
+        assert_eq!(load_downloads(&root).unwrap(), vec![a.clone(), b.clone()]);
+        assert_eq!(
+            remove_download(&root, &a.storage_key).unwrap(),
+            vec![b.clone()]
+        );
+        assert_eq!(
+            fs::read(crate::download::media_path(&root, &b.storage_key).unwrap()).unwrap(),
+            b"two"
+        );
+        assert!(upsert_download(
+            &root,
+            DownloadRecord {
+                storage_key: "../unsafe".into(),
+                ..b
+            }
+        )
+        .is_err());
         let _ = fs::remove_dir_all(&root);
     }
 

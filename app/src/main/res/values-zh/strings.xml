@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="saved_source_unavailable">原来源已更改或不可用。请恢复原来源，或在已确认的来源中重新查找此内容。</string>
     <!-- 导航 -->
     <string name="nav_home">首页</string>
     <string name="nav_search">搜索</string>
@@ -303,4 +304,9 @@
     <string name="sleep_short_minutes">%1$d 分钟</string>
     <string name="progress_label">继续播放</string>
     <string name="progress_privacy_hint">进度保存在本设备，关闭后将清除。</string>
+    <string name="home_shortcuts">快捷搜索</string>
+    <string name="home_shortcut_query">搜索：%1$s</string>
+    <string name="home_shortcut_unavailable">请选择已确认且支持搜索的来源。</string>
+    <string name="home_shortcut_scope">添加首页快捷入口，点击后才搜索当前来源。</string>
+    <string name="msg_plugin_already_installed">此插件已安装。</string>
 </resources>

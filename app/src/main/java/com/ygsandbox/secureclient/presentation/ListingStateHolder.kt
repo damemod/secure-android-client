@@ -1,6 +1,7 @@
 package com.ygsandbox.secureclient.presentation
 
 import com.ygsandbox.secureclient.domain.model.Card
+import com.ygsandbox.secureclient.domain.model.MediaIdentity
 
 /**
  * In-memory authority for display snapshots, kept out of the ViewModel so the
@@ -28,13 +29,15 @@ class ListingStateHolder {
     ) {
         this.watched = watched
         this.favorites = favorites
-        cards.forEach { cardCache[it.id] = it }
+        cards.forEach { cardCache[MediaIdentity.key(it)] = it }
     }
 
     fun card(id: String): Card? = cardCache[id]
 
+    fun rememberCard(card: Card) { cardCache[MediaIdentity.key(card)] = card }
+
     fun rememberCards(cards: List<Card>) {
-        cards.forEach { cardCache[it.id] = it }
+        cards.forEach { cardCache[MediaIdentity.key(it)] = it }
         allCards = cards
     }
 
@@ -49,9 +52,9 @@ class ListingStateHolder {
         val isNowFavorite = id !in favorites
         favorites = if (isNowFavorite) favorites + id else favorites - id
         val updated = cardCache[id]?.let { card ->
-            if (isNowFavorite) currentFavorites.filterNot { it.id == id } + card
-            else currentFavorites.filterNot { it.id == id }
-        } ?: currentFavorites.filterNot { it.id == id }
+            if (isNowFavorite) currentFavorites.filterNot { MediaIdentity.key(it) == id } + card
+            else currentFavorites.filterNot { MediaIdentity.key(it) == id }
+        } ?: currentFavorites.filterNot { MediaIdentity.key(it) == id }
         return FavoriteUpdate(favorites, updated, isNowFavorite)
     }
 

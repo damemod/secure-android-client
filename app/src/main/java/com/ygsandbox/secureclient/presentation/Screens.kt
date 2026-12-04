@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -81,11 +82,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.model.Card
+import com.ygsandbox.secureclient.domain.model.MediaIdentity
+import com.ygsandbox.secureclient.domain.model.DownloadIdentity
+import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Subscription
 import com.ygsandbox.secureclient.domain.usecase.Subscriptions
 import com.ygsandbox.secureclient.domain.usecase.BlockedContent
+import com.ygsandbox.secureclient.domain.usecase.HomeShortcuts
 import com.ygsandbox.secureclient.presentation.components.SkeletonGrid
 import com.ygsandbox.secureclient.presentation.components.TactileButton
 import com.ygsandbox.secureclient.presentation.components.TactileIconButton
@@ -279,15 +284,15 @@ private fun CardList(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(shown, key = { it.id }) { card ->
+                items(shown, key = { MediaIdentity.key(it) }) { card ->
                     VideoCard(
                         card = card,
-                        isFavorite = card.id in favoriteIds,
-                        thumbFile = thumbnailFile(state.thumbnails[card.id]),
-                        onOpen = { vm.openDetail(card.id) },
-                        onFavorite = { vm.onFavorite(card.id) },
+                        isFavorite = MediaIdentity.key(card) in favoriteIds,
+                        thumbFile = thumbnailFile(state.thumbnails[MediaIdentity.key(card)]),
+                        onOpen = { vm.openCard(card) },
+                        onFavorite = { vm.onFavoriteCard(card) },
                         statusLabel = if (showStatus) {
-                            val id = state.favoriteStatuses[card.id].orEmpty()
+                            val id = state.favoriteStatuses[MediaIdentity.key(card)].orEmpty()
                             if (id.isBlank()) stringResource(R.string.status_set)
                             else stringResource(
                                 when (id) {
@@ -298,8 +303,8 @@ private fun CardList(
                                 },
                             )
                         } else null,
-                        onStatusClick = if (showStatus) ({ statusCardId = card.id }) else null,
-                        opening = state.openingCardId == card.id,
+                        onStatusClick = if (showStatus) ({ statusCardId = MediaIdentity.key(card) }) else null,
+                        opening = state.activePluginId == card.sourceId && state.openingCardId == card.id,
                     )
                 }
                 if (showPager) {
@@ -517,6 +522,48 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                 )
             }
         }
+        if (state.tab == Tab.Home) {
+            val shortcuts = remember(state.plugins) { HomeShortcuts.collect(state.plugins) }
+            if (shortcuts.isNotEmpty()) {
+                val source = state.activePlugin
+                val canSearch = HomeShortcuts.canSearch(source, state.settings.confirmedDomains)
+                Text(
+                    stringResource(R.string.home_shortcuts),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LazyRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(shortcuts, key = { it.id }) { shortcut ->
+                        AssistChip(
+                            onClick = {
+                                vm.openHomeShortcut(shortcut.id, shortcut.checksum,
+                                    source?.manifest?.id.orEmpty(), source?.checksum.orEmpty())
+                            },
+                            enabled = canSearch,
+                            modifier = Modifier.widthIn(max = 240.dp),
+                            label = {
+                                Column {
+                                    Text(shortcut.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(R.string.home_shortcut_query, shortcut.query),
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis)
+                                }
+                            },
+                        )
+                    }
+                }
+                if (!canSearch) {
+                    Text(stringResource(R.string.home_shortcut_unavailable),
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         if (state.tab == Tab.Search && state.cards.isEmpty() && !state.isLoading && state.activePlugin != null) {
             val hint = if (state.query.isBlank()) R.string.search_start_hint else R.string.search_no_results
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -552,11 +599,11 @@ fun FavoriteScreen(state: AppState, vm: AppViewModel) {
             }
         }
         val favoritesForStatus = if (state.selectedStatus.isBlank()) state.favorites
-        else state.favorites.filter { (state.favoriteStatuses[it.id].orEmpty()) == state.selectedStatus }
+        else state.favorites.filter { (state.favoriteStatuses[MediaIdentity.key(it)].orEmpty()) == state.selectedStatus }
         // Saved has its own status filter above; category/duration chips belong
         // to the listing screens and must not stack a second filter row here.
         CardList(
-            state, favoritesForStatus, favoritesForStatus.map { it.id }.toSet(), vm,
+            state, favoritesForStatus, state.favoriteIds, vm,
             showPager = false, showLoading = false, showCategories = false, showStatus = true,
         )
     }
@@ -565,7 +612,7 @@ fun FavoriteScreen(state: AppState, vm: AppViewModel) {
 @Composable
 fun HistoryScreen(state: AppState, vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
-        CardList(state, state.history, state.favorites.map { it.id }.toSet(), vm, showPager = false, showLoading = false)
+        CardList(state, state.history, state.favoriteIds, vm, showPager = false, showLoading = false)
     }
 }
 
@@ -575,15 +622,15 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
     // intentional and keeps them out of persisted app state.
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf(DownloadPresentation.SORT_RECENT) }
-    var removeTitle by remember { mutableStateOf<String?>(null) }
-    removeTitle?.let { title ->
+    var removeRecord by remember { mutableStateOf<DownloadRecord?>(null) }
+    removeRecord?.let { record ->
         AlertDialog(
-            onDismissRequest = { removeTitle = null },
+            onDismissRequest = { removeRecord = null },
             title = { Text(stringResource(R.string.remove_offline)) },
-            text = { Text(stringResource(R.string.offline_remove_confirmation, title)) },
-            dismissButton = { TextButton(onClick = { removeTitle = null }) { Text(stringResource(R.string.cancel)) } },
+            text = { Text(stringResource(R.string.offline_remove_confirmation, record.title)) },
+            dismissButton = { TextButton(onClick = { removeRecord = null }) { Text(stringResource(R.string.cancel)) } },
             confirmButton = {
-                TextButton(onClick = { removeTitle = null; vm.removeDownload(title) }) {
+                TextButton(onClick = { removeRecord = null; vm.removeDownload(DownloadIdentity.storedKey(record)) }) {
                     Text(stringResource(R.string.offline_remove_confirm))
                 }
             },
@@ -654,7 +701,7 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
                 }
             } else {
                 LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
-                    items(shown, key = { it.title }) { record ->
+                    items(shown, key = { DownloadIdentity.storedKey(it) }) { record ->
                         Card(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
                             shape = RoundedCornerShape(14.dp),
@@ -683,13 +730,13 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
                                     )
                                 }
                                 TactileIconButton(
-                                    onClick = { vm.playDownloaded(record.title) },
+                                    onClick = { vm.playDownloaded(record) },
                                     contentDescription = stringResource(R.string.play_offline),
                                 ) {
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                                 }
                                 TactileIconButton(
-                                    onClick = { removeTitle = record.title },
+                                    onClick = { removeRecord = record },
                                     contentDescription = stringResource(R.string.remove_offline),
                                 ) {
                                     Icon(Icons.Filled.Delete, contentDescription = null)
@@ -1050,12 +1097,19 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                     if (isFeature) {
                         // Feature plugins have no domains; they are toggled on/off
                         // and applied on top of whatever cards the site source shows.
-                        if (plugin.manifest.feature?.extensionPoint.let { it == "sort" || it == "filter" }) {
+                        if (plugin.manifest.feature?.extensionPoint in setOf("sort", "filter", "duration_range")) {
                             Text(
                                 stringResource(R.string.feature_local_scope),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 6.dp),
                             )
+                        }
+                        if (plugin.manifest.feature?.extensionPoint == "home_shortcut") {
+                            Text(stringResource(R.string.home_shortcut_scope),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 6.dp))
+                            Text(stringResource(R.string.home_shortcut_query, plugin.manifest.feature?.config?.get("query").orEmpty()),
+                                style = MaterialTheme.typography.bodySmall)
                         }
                         val enabledLabel = stringResource(R.string.enabled)
                         Row(verticalAlignment = Alignment.CenterVertically) {

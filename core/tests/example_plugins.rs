@@ -12,9 +12,13 @@ const FILTER: &[u8] = include_bytes!("../../examples/plugins/hide-behind-the-sce
 fn examples_import_disabled_and_without_grants() {
     for raw in [
         SITE,
+        include_bytes!("../../examples/plugins/json-site-template.json"),
         SORT,
         FILTER,
         include_bytes!("../../examples/plugins/title-sort.json"),
+        include_bytes!("../../examples/plugins/author-filter.json"),
+        include_bytes!("../../examples/plugins/duration-range.json"),
+        include_bytes!("../../examples/plugins/home-shortcut.json"),
     ] {
         let plugin = import_manifest(raw).unwrap();
         assert!(!plugin.enabled);

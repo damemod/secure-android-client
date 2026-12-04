@@ -10,6 +10,10 @@ pub struct Card {
     pub badges: Vec<String>,
     #[serde(default)]
     pub author: String,
+    #[serde(default)]
+    pub source_id: String,
+    #[serde(default)]
+    pub source_checksum: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -125,12 +129,26 @@ fn default_extract() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SiteSpec {
+    /// The host fetch remains the same; only the local parser changes.
+    #[serde(
+        default = "default_document_format",
+        skip_serializing_if = "is_html_format"
+    )]
+    pub document_format: String,
     pub domains: Vec<String>,
     pub endpoints: BTreeMap<String, String>,
     pub selectors: BTreeMap<String, SelectorRule>,
     /// Hosts allowed to serve media in detail pages. Empty means no media.
     #[serde(default)]
     pub media_hosts: Vec<String>,
+}
+
+fn default_document_format() -> String {
+    "html".into()
+}
+
+fn is_html_format(value: &str) -> bool {
+    value == "html"
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -159,11 +177,12 @@ pub struct PluginManifest {
 }
 
 /// A completed local media item shown in the offline library. It carries no
-/// remote URL: playback and verification derive the app-private path from the
-/// title, so nothing here can widen the network allowlist.
+/// remote URL: playback and verification use an app-private storage key.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct DownloadRecord {
     pub title: String,
+    #[serde(default)]
+    pub storage_key: String,
     pub quality: u32,
     pub total: u64,
     pub created_at: u64,

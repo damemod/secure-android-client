@@ -15,6 +15,7 @@ class ApplyFeaturePlugins {
             result = when (feature.extensionPoint) {
                 "sort" -> applySort(result, feature.config)
                 "filter" -> applyFilter(result, feature.config)
+                "duration_range" -> applyDurationRange(result, feature.config)
                 else -> result
             }
         }
@@ -32,6 +33,12 @@ class ApplyFeaturePlugins {
                 if (descending) compareByDescending { it.title } else compareBy { it.title },
             )
             "duration" -> MediaDuration.sort(cards, descending)
+            "author" -> {
+                val known = cards.filter { it.author.isNotBlank() }
+                val comparator = compareBy<Card, String>(String.CASE_INSENSITIVE_ORDER) { it.author.trim() }
+                known.sortedWith(if (descending) comparator.reversed() else comparator) +
+                    cards.filter { it.author.isBlank() }
+            }
             else -> cards
         }
     }
@@ -48,8 +55,31 @@ class ApplyFeaturePlugins {
             "title" -> { card -> card.title.contains(needle, ignoreCase = true) }
             "duration" -> { card -> card.duration.contains(needle, ignoreCase = true) }
             "badges" -> { card -> card.badges.any { it.contains(needle, ignoreCase = true) } }
+            "author" -> { card -> card.author.contains(needle, ignoreCase = true) }
             else -> return cards
         }
         return cards.filter { matches(it) == include }
+    }
+
+    private fun applyDurationRange(cards: List<Card>, config: Map<String, String>): List<Card> {
+        if (config.keys.any { it !in setOf("min-seconds", "max-seconds", "include-unknown") }) return cards
+        fun bound(key: String): Long? = config[key]?.let { value ->
+            if (value.isEmpty() || value.length > 10 || value.any { it !in '0'..'9' }) null
+            else value.toLongOrNull()?.takeIf { it <= 4_294_967_295L }
+        }
+        val min = bound("min-seconds")
+        val max = bound("max-seconds")
+        if ((min == null && max == null) || ("min-seconds" in config && min == null) ||
+            ("max-seconds" in config && max == null) || (min ?: 0L) > (max ?: 4_294_967_295L)) return cards
+        val includeUnknown = when (config["include-unknown"]?.lowercase() ?: "false") {
+            "true" -> true
+            "false" -> false
+            else -> return cards
+        }
+        return cards.filter { card ->
+            val seconds = MediaDuration.seconds(card.duration)
+            if (seconds == null) includeUnknown
+            else (min == null || seconds >= min) && (max == null || seconds <= max)
+        }
     }
 }

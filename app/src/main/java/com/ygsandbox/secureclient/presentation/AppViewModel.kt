@@ -7,7 +7,9 @@ import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.DownloadRecord
+import com.ygsandbox.secureclient.domain.model.DownloadIdentity
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
+import com.ygsandbox.secureclient.domain.model.MediaIdentity
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
 import com.ygsandbox.secureclient.domain.store.FavoriteStatusStore
@@ -16,9 +18,13 @@ import com.ygsandbox.secureclient.domain.store.OnboardingStore
 import com.ygsandbox.secureclient.domain.store.SearchHistoryStore
 import com.ygsandbox.secureclient.domain.usecase.ApplyFeaturePlugins
 import com.ygsandbox.secureclient.domain.usecase.BlockedContent
+import com.ygsandbox.secureclient.domain.usecase.CardSource
 import com.ygsandbox.secureclient.domain.usecase.BuildFetchOptions
 import com.ygsandbox.secureclient.domain.usecase.FilterWatched
+import com.ygsandbox.secureclient.domain.usecase.HomeShortcuts
 import com.ygsandbox.secureclient.domain.usecase.ImportPlugin
+import com.ygsandbox.secureclient.domain.usecase.PluginImport
+import com.ygsandbox.secureclient.domain.usecase.PluginImportResult
 import com.ygsandbox.secureclient.domain.usecase.LoadDetail
 import com.ygsandbox.secureclient.domain.usecase.LoadHome
 import com.ygsandbox.secureclient.domain.usecase.LoadSettings
@@ -143,8 +149,8 @@ class AppViewModel(
                             activePluginId = active,
                             watchedIds = data.watched,
                             favoriteIds = data.favorites,
-                            favorites = data.favoriteCards.filter { it.id in data.favorites },
-                            history = data.historyCards.filter { it.id in data.watched },
+                            favorites = data.favoriteCards.filter { MediaIdentity.key(it) in data.favorites },
+                            history = data.historyCards,
                             downloads = data.downloads,
                             favoriteStatuses = data.favoriteStatuses,
                             showOnboarding = !data.onboardingDone,
@@ -201,9 +207,10 @@ class AppViewModel(
      * paths bypass the document cache — a pull means "get the server's latest"
      * — while the fresh response is written back for later offline opens. */
     fun refreshCurrent() {
-        when (_state.value.tab) {
-            Tab.Search -> _state.value.query.takeIf { it.isNotBlank() }?.let {
-                submitSearch(it, 1, bypassCache = true)
+        val current = _state.value
+        when (current.tab) {
+            Tab.Search -> current.query.takeIf { it.isNotBlank() }?.let {
+                submitSearch(it, current.searchPage, bypassCache = true)
             }
             else -> refreshHome(bypassCache = true)
         }
@@ -290,6 +297,7 @@ class AppViewModel(
             block = { search(plugin, submitted, page, options, bypassCache) },
             errorMessage = R.string.msg_search_failed,
             onSuccess = ::applyCards,
+            refreshing = bypassCache,
         )
     }
 
@@ -339,7 +347,22 @@ class AppViewModel(
         }
     }
 
-    fun openDetail(id: String) {
+    fun openCard(card: Card) {
+        val current = _state.value
+        val source = CardSource.resolve(card, current.plugins, current.settings.confirmedDomains)
+            ?: return toast(UserMessage.Res(R.string.saved_source_unavailable))
+        if (current.activePluginId != source.manifest.id) {
+            listingJob?.cancel()
+            thumbnailJob?.cancel()
+            ++detailToken
+            holder.clearCards()
+            holder.seed(holder.watched(), holder.favorites(), current.favorites + current.history)
+            _state.update { AppStateTransitions.sourceCleared(it, source.manifest.id) }
+        }
+        openDetail(card.id)
+    }
+
+    private fun openDetail(id: String) {
         val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
         val options = buildFetchOptions(_state.value.settings)
         // Optimistic navigation: render a placeholder from the tapped card
@@ -350,10 +373,11 @@ class AppViewModel(
         // a loading page. The tapped card is still in the current detail's
         // related list — reuse it to build a real optimistic placeholder.
         val current = _state.value
-        val card = holder.card(id)
+        val key = MediaIdentity.key(current.activePluginId, id)
+        val card = holder.card(key)
             ?: current.detail?.related?.firstOrNull { it.id == id }
-            ?: current.favorites.firstOrNull { it.id == id }
-            ?: current.history.firstOrNull { it.id == id }
+            ?: current.favorites.firstOrNull { MediaIdentity.key(it) == key }
+            ?: current.history.firstOrNull { MediaIdentity.key(it) == key }
         if (card != null && BlockedContent(current.settings).matches(card.title, card.badges, card.author)) {
             return toast(UserMessage.Res(R.string.content_blocked))
         }
@@ -375,8 +399,8 @@ class AppViewModel(
                     toast(UserMessage.Res(R.string.content_blocked))
                     return@runIo
                 }
-                holder.card(id)?.let { c ->
-                    val updated = (_state.value.history.filterNot { it.id == id } + c).takeLast(50)
+                card?.let { c ->
+                    val updated = (_state.value.history.filterNot { MediaIdentity.key(it) == key } + c).takeLast(50)
                     _state.update { it.copy(history = updated) }
                     writeIo(R.string.msg_save_history_failed) { repo.saveCards("history", updated) }
                 }
@@ -405,7 +429,13 @@ class AppViewModel(
         _state.update { AppStateTransitions.detailClosed(it) }
     }
 
-    fun onFavorite(id: String) {
+    fun onFavoriteCard(card: Card) {
+        holder.rememberCard(card)
+        onFavorite(card.sourceId, card.id)
+    }
+
+    fun onFavorite(sourceId: String, cardId: String) {
+        val id = MediaIdentity.key(sourceId, cardId)
         val update = holder.toggleFavorite(id, _state.value.favorites)
         _state.update { it.copy(favoriteIds = update.ids, favorites = update.cards) }
         writeIo(R.string.msg_save_favorites_failed) {
@@ -419,7 +449,8 @@ class AppViewModel(
         )
     }
 
-    fun onWatched(id: String, watchedFlag: Boolean) {
+    fun onWatched(sourceId: String, cardId: String, watchedFlag: Boolean) {
+        val id = MediaIdentity.key(sourceId, cardId)
         val watched = holder.setWatched(id, watchedFlag)
         _state.update { current ->
             current.copy(watchedIds = watched, cards = displayCards(holder.allCards(), current, watched))
@@ -551,6 +582,18 @@ class AppViewModel(
         submitSearch(subscription.name)
     }
 
+    /** A shortcut is revalidated against both current manifests on every tap. */
+    fun openHomeShortcut(id: String, checksum: String, sourceId: String, sourceChecksum: String) {
+        val current = _state.value
+        val source = current.activePlugin
+        val shortcut = HomeShortcuts.resolve(current.plugins, id, checksum, source, sourceId, sourceChecksum,
+            current.settings.confirmedDomains)
+        if (shortcut == null) {
+            return toast(UserMessage.Res(R.string.home_shortcut_unavailable))
+        }
+        searchMetadataForSource(sourceId, shortcut.query)
+    }
+
     fun searchMetadataForSource(sourceId: String, name: String): Boolean {
         val current = _state.value
         if (sourceId.isBlank() || current.activePluginId != sourceId ||
@@ -667,42 +710,23 @@ class AppViewModel(
         if (raw.isBlank()) return toast(UserMessage.Res(R.string.msg_paste_manifest))
         write {
             _state.update { it.copy(isLoading = true, message = null) }
-            // Explicit result type keeps the two Pair branches (success vs.
-            // overwrite-confirmation) unambiguous for the compiler.
-            val result = runCatching<Pair<List<InstalledPlugin>?, InstalledPlugin?>> {
-                val installed = importPlugin(raw)
-                val existing = _state.value.plugins.firstOrNull { it.manifest.id == installed.manifest.id }
-                if (existing != null && existing.checksum != installed.checksum) {
-                    // Different content under the same id: require an explicit
-                    // overwrite so a pasted manifest cannot silently replace a
-                    // confirmed source and its domain grants (spec section 4).
-                    Pair(null, installed)
-                } else {
-                    val plugins = _state.value.plugins.filterNot { it.manifest.id == installed.manifest.id } + installed
-                    // Durable write BEFORE acknowledging: a fast restart must
-                    // never lose a just-imported source.
-                    repo.savePlugins(plugins)
-                    Pair(plugins, null)
-                }
+            val result = runCatching {
+                PluginImport.install(_state.value.plugins, importPlugin(raw), repo::savePlugins)
             }
             result.fold(
-                onSuccess = { (plugins, pending) ->
-                    if (plugins != null) {
-                        _state.update {
-                            it.copy(
-                                plugins = plugins,
-                                pluginImportText = "",
-                                isLoading = false,
-                                message = UserMessage.Res(R.string.msg_imported_confirm_domains),
-                            )
+                onSuccess = { outcome ->
+                    when (outcome) {
+                        is PluginImportResult.Installed -> _state.update {
+                            it.copy(plugins = outcome.plugins, pluginImportText = "", isLoading = false,
+                                message = UserMessage.Res(R.string.msg_imported_confirm_domains))
                         }
-                    } else {
-                        _state.update {
-                            it.copy(
-                                pendingReimport = pending,
-                                isLoading = false,
-                                message = UserMessage.Res(R.string.msg_duplicate_source_id),
-                            )
+                        PluginImportResult.AlreadyInstalled -> _state.update {
+                            it.copy(pluginImportText = "", isLoading = false,
+                                message = UserMessage.Res(R.string.msg_plugin_already_installed))
+                        }
+                        is PluginImportResult.Replacement -> _state.update {
+                            it.copy(pendingReimport = outcome.candidate, isLoading = false,
+                                message = UserMessage.Res(R.string.msg_duplicate_source_id))
                         }
                     }
                 },
@@ -947,6 +971,7 @@ class AppViewModel(
             toast(UserMessage.Res(R.string.msg_no_media_host_download))
             return
         }
+        val storageKey = DownloadIdentity.key(source.manifest.id, requestState.detailOriginId, url)
         viewModelScope.launch {
             downloadMutex.withLock {
                 val currentState = _state.value
@@ -968,10 +993,11 @@ class AppViewModel(
                 _state.update { it.copy(isLoading = true) }
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        val total = repo.download(title, url, currentAllowed)
+                        val total = repo.download(storageKey, url, currentAllowed)
                         repo.upsertDownload(
                             DownloadRecord(
                                 title = title,
+                                storageKey = storageKey,
                                 quality = quality,
                                 total = total,
                                 createdAt = System.currentTimeMillis(),
@@ -1009,24 +1035,24 @@ class AppViewModel(
     /** Offline playback opens a local file already verified by the core; no
      * network host is involved, so no allowlist is needed here. Path resolution
      * touches the filesystem through JNI, so keep it off the main thread. */
-    fun playDownloaded(title: String) {
-        if (BlockedContent(_state.value.settings).matches(title)) {
+    fun playDownloaded(record: DownloadRecord) {
+        if (BlockedContent(_state.value.settings).matches(record.title)) {
             return toast(UserMessage.Res(R.string.content_blocked))
         }
-        val record = _state.value.downloads.firstOrNull { it.title == title }
-            ?: return toast(UserMessage.Res(R.string.msg_offline_missing))
+        if (record !in _state.value.downloads) return toast(UserMessage.Res(R.string.msg_offline_missing))
+        val key = DownloadIdentity.storedKey(record)
         viewModelScope.launch {
             val path = withContext(Dispatchers.IO) {
                 runCatching {
-                    val size = repo.verifyFile(title)
-                    repo.mediaPath(title).takeIf { record.total <= 0 || record.total == size }
+                    val size = repo.verifyFile(key)
+                    repo.mediaPath(key).takeIf { record.total <= 0 || record.total == size }
                 }.getOrNull()
             }
             if (path == null) {
                 toast(UserMessage.Res(R.string.msg_offline_missing))
                 return@launch
             }
-            _effects.tryEmit(Effect.OpenLocalPlayer(path, title))
+            _effects.tryEmit(Effect.OpenLocalPlayer(path, record.title))
         }
     }
 
@@ -1094,10 +1120,12 @@ class AppViewModel(
         filterWatched(applyFeaturePlugins(cards, state.plugins), watched, state.settings.hideWatched)
 
     private fun applyCards(cards: List<Card>) {
-        holder.rememberCards(cards)
+        val source = _state.value.activePlugin
+        val scopedCards = cards.map { it.copy(sourceId = source?.manifest?.id.orEmpty(), sourceChecksum = source?.checksum.orEmpty()) }
+        holder.rememberCards(scopedCards)
         // Feature plugins (sort/filter) transform the fetched list before the
         // "hide watched" preference is applied. They are declarative-only.
-        val shown = displayCards(cards, _state.value)
+        val shown = displayCards(scopedCards, _state.value)
         // Derive categories from what is actually shown: hidden watched cards
         // must not leave a selectable chip whose filter then empties the list.
         val categories = CardCategories.collect(shown)
@@ -1153,7 +1181,7 @@ class AppViewModel(
         thumbnailJob?.cancel()
         val candidates = BlockedContent(_state.value.settings).visible(cards).asSequence()
             .mapNotNull { card ->
-                resolveThumbUrl(card.thumb, baseDomain).takeIf { it.isNotEmpty() }?.let { card.id to it }
+                resolveThumbUrl(card.thumb, baseDomain).takeIf { it.isNotEmpty() }?.let { MediaIdentity.key(card) to it }
             }.take(200).toList()
         // Drop references from older pages immediately. Publish small batches
         // so one slow image cannot delay the entire page.

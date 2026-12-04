@@ -54,7 +54,8 @@ path checks. The two meet through a narrow JNI surface (`NativeBridge.kt`).
   volume, brightness, lock, fullscreen/rotation, and a sleep timer.
   Optional local playback position saving is off by default and can be cleared
   in player options. Portrait playback can show related titles from the source.
-- Resumable offline downloads into app-private storage.
+- Resumable offline downloads into app-private storage. Saved cards and
+  downloads use [source-aware local identities](docs/LOCAL_IDENTITY.md).
 - Material 3 theming: system/light/dark, seven accent palettes (wallpaper
   dynamic color preserved on Android 12+), and an eye-comfort warm variant.
 

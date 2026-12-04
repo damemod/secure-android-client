@@ -4,7 +4,7 @@
 
 use crate::error::{CoreError, Result};
 use crate::model::{Card, Detail, PluginManifest, SelectorRule, Source};
-use crate::sanitize::clean_text;
+use crate::sanitize::{clean_text, clean_text_fragments};
 use scraper::{ElementRef, Html, Selector};
 use std::collections::HashMap;
 
@@ -63,7 +63,7 @@ fn apply_rule(element: &ElementRef, rule: &SelectorRule, sel: &Selector) -> Resu
     let mut out = Vec::new();
     for node in element.select(sel) {
         let value = if rule.extract == "text" {
-            clean_text(&node.text().collect::<String>(), 300)
+            clean_text_fragments(node.text(), 300)
         } else if let Some(attr) = rule.extract.strip_prefix("attr:") {
             clean_text(node.value().attr(attr).unwrap_or(""), 1024)
         } else {
@@ -133,6 +133,8 @@ fn card_from(element: &ElementRef, m: &PluginManifest, rules: &RuleSet) -> Resul
         duration,
         badges,
         author,
+        source_id: String::new(),
+        source_checksum: String::new(),
     })
 }
 
@@ -154,6 +156,13 @@ pub fn extract_video_id(link: &str) -> Option<String> {
 }
 
 pub fn parse_listing(html: &str, m: &PluginManifest) -> Result<Vec<Card>> {
+    if let Some(site) = &m.site {
+        match site.document_format.as_str() {
+            "json" => return crate::json_parse::listing(html, site),
+            "html" => {}
+            _ => return Err(CoreError::Parse("unknown document format".into())),
+        }
+    }
     let doc = Html::parse_document(html);
     let rules = RuleSet::new(m)?;
     let card_sel = rules.selector("card")?;
@@ -174,6 +183,13 @@ pub fn parse_listing(html: &str, m: &PluginManifest) -> Result<Vec<Card>> {
 }
 
 pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
+    if let Some(site) = &m.site {
+        match site.document_format.as_str() {
+            "json" => return crate::json_parse::detail(html, site),
+            "html" => {}
+            _ => return Err(CoreError::Parse("unknown document format".into())),
+        }
+    }
     let doc = Html::parse_document(html);
     let rules = RuleSet::new(m)?;
     let title = {
@@ -264,6 +280,8 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
                         duration: String::new(),
                         badges: Vec::new(),
                         author: String::new(),
+                        source_id: String::new(),
+                        source_checksum: String::new(),
                     });
                 }
             }

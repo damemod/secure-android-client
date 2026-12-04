@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="saved_source_unavailable">The original source has changed or is unavailable. Restore it, or find the item again from the confirmed source.</string>
     <!-- Navigation -->
     <string name="nav_home">Home</string>
     <string name="nav_search">Search</string>
@@ -303,4 +304,9 @@
     <string name="sleep_short_minutes">%1$d min</string>
     <string name="progress_label">Resume playback</string>
     <string name="progress_privacy_hint">Positions stay on this device. Turning this off erases them.</string>
+    <string name="home_shortcuts">Quick searches</string>
+    <string name="home_shortcut_query">Search: %1$s</string>
+    <string name="home_shortcut_unavailable">Select a confirmed source that supports search.</string>
+    <string name="home_shortcut_scope">Adds a Home shortcut. It searches the selected source only when tapped.</string>
+    <string name="msg_plugin_already_installed">This plugin is already installed.</string>
 </resources>

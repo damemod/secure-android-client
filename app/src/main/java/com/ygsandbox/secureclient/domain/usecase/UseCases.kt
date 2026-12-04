@@ -4,6 +4,7 @@ import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
+import com.ygsandbox.secureclient.domain.model.MediaIdentity
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
 
@@ -37,7 +38,7 @@ class LoadDetail(private val repo: ClientRepository) {
 /** Applies the "hide watched" user setting before cards reach the UI. */
 class FilterWatched {
     operator fun invoke(cards: List<Card>, watched: Set<String>, enabled: Boolean): List<Card> =
-        if (!enabled) cards else cards.filterNot { it.id in watched }
+        if (!enabled) cards else cards.filterNot { MediaIdentity.key(it) in watched }
 }
 
 class ToggleFavorite(private val repo: ClientRepository) {

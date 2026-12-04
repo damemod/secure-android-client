@@ -12,6 +12,8 @@ data class Card(
     val duration: String = "",
     val badges: List<String> = emptyList(),
     val author: String = "",
+    val sourceId: String = "",
+    val sourceChecksum: String = "",
 )
 
 @Serializable
@@ -60,11 +62,11 @@ data class Settings(
     val subscriptions: List<Subscription> = emptyList(),
 )
 
-/** One item in the offline library. No remote URL: playback derives the
- * app-private path from the title through the native core. */
+/** One item in the offline library. No remote URL is stored. */
 @Serializable
 data class DownloadRecord(
     val title: String = "",
+    val storageKey: String = "",
     val quality: Int = 0,
     val total: Long = 0,
     val createdAt: Long = 0,
@@ -99,6 +101,7 @@ enum class PluginKind {
 
 @Serializable
 data class SiteSpec(
+    val documentFormat: String = "html",
     val domains: List<String> = emptyList(),
     val endpoints: Map<String, String> = emptyMap(),
     val selectors: Map<String, SelectorRule> = emptyMap(),

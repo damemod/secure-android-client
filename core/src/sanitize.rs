@@ -35,10 +35,31 @@ fn is_unsafe_char(ch: char) -> bool {
 /// length in one allocation. The previous two replace_all calls each allocated
 /// a full intermediate String, which added up across every parsed card.
 pub fn clean_text(input: &str, max_chars: usize) -> String {
-    let mut out = String::with_capacity(input.len().min(max_chars.saturating_mul(2)));
+    clean_text_chars(
+        input.chars(),
+        max_chars,
+        input.len().min(max_chars.saturating_mul(2)),
+    )
+}
+
+/// Clean DOM text without concatenating the complete node before truncation.
+pub(crate) fn clean_text_fragments<'a>(
+    fragments: impl Iterator<Item = &'a str>,
+    max_chars: usize,
+) -> String {
+    clean_text_chars(fragments.flat_map(str::chars), max_chars, max_chars.min(64))
+}
+
+fn clean_text_chars(
+    mut chars: impl Iterator<Item = char>,
+    max_chars: usize,
+    capacity: usize,
+) -> String {
+    let mut out = String::with_capacity(capacity);
     let mut pending_space = false;
     let mut written = 0usize;
-    for ch in input.chars() {
+    while written < max_chars {
+        let Some(ch) = chars.next() else { break };
         if is_unsafe_char(ch) {
             continue;
         }
@@ -48,10 +69,12 @@ pub fn clean_text(input: &str, max_chars: usize) -> String {
             }
             continue;
         }
-        if written >= max_chars {
-            break;
-        }
         if pending_space {
+            // Do not emit a trailing separator or exceed the limit when the
+            // next visible character needs both a space and its own slot.
+            if max_chars - written < 2 {
+                break;
+            }
             out.push(' ');
             pending_space = false;
             written += 1;
@@ -169,6 +192,29 @@ mod tests {
     fn text_is_bounded() {
         let out = clean_text(&"x".repeat(1000), 64);
         assert_eq!(out.chars().count(), 64);
+    }
+
+    #[test]
+    fn whitespace_at_limit_does_not_overrun_or_leave_trailing_space() {
+        assert_eq!(clean_text("a b", 2), "a");
+        assert_eq!(clean_text("a b", 3), "a b");
+        assert_eq!(clean_text("界 \u{202e}字", 2), "界");
+    }
+
+    #[test]
+    fn fragment_cleaning_keeps_text_rules_across_node_boundaries() {
+        let parts = ["  Hello\u{202e}", " \n", "世界\u{200b}!  "];
+        assert_eq!(clean_text_fragments(parts.into_iter(), 300), "Hello 世界!");
+        assert_eq!(clean_text_fragments(parts.into_iter(), 6), "Hello");
+        assert_eq!(clean_text_fragments(parts.into_iter(), 7), "Hello 世");
+    }
+
+    #[test]
+    fn fragment_cleaning_stops_before_reading_the_unused_tail() {
+        let fragments = std::iter::once("abc").chain(std::iter::once_with(|| {
+            panic!("unneeded text must not be read")
+        }));
+        assert_eq!(clean_text_fragments(fragments, 3), "abc");
     }
 
     #[test]
