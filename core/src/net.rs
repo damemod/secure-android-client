@@ -251,6 +251,7 @@ pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
         .set("Sec-Fetch-Mode", "no-cors")
         .set("Sec-Fetch-Site", "cross-site")
         .set("Range", "bytes=0-0")
+        .set("Accept-Encoding", "identity")
         .call()
         .map_err(|e| CoreError::Network(format!("meta GET failed: {e}")))?;
     let status = response.status();
@@ -362,12 +363,8 @@ fn fetch_media_range(
         .set("Sec-Fetch-Dest", "video")
         .set("Sec-Fetch-Mode", "no-cors")
         .set("Sec-Fetch-Site", "cross-site")
-        .set("Range", header.as_str());
-    let request = if download {
-        request.set("Accept-Encoding", "identity")
-    } else {
-        request
-    };
+        .set("Range", header.as_str())
+        .set("Accept-Encoding", "identity");
     let response = match request.call() {
         Ok(r) => r,
         Err(ureq::Error::Status(416, response)) => {
@@ -399,21 +396,47 @@ fn fetch_media_range(
         .header("ETag")
         .filter(|v| !download || strong_etag(v))
         .map(str::to_owned);
+    let (total, body) = read_media_body(
+        status,
+        range.as_deref(),
+        start,
+        end_inclusive,
+        response.into_reader(),
+    )?;
+    Ok((status, body, total, etag))
+}
+
+fn read_media_body(
+    status: u16,
+    range: Option<&str>,
+    start: u64,
+    end: u64,
+    reader: impl Read,
+) -> Result<(u64, Vec<u8>)> {
     let mut body = Vec::new();
-    response
-        .into_reader()
-        .take(RANGE_READ_CAP)
+    let partial_budget = end
+        .saturating_sub(start)
+        .saturating_add(1)
+        .min(RANGE_READ_CAP);
+    let cap = if status == 206 {
+        partial_budget + 1
+    } else {
+        RANGE_READ_CAP
+    };
+    reader
+        .take(cap)
         .read_to_end(&mut body)
         .map_err(|e| CoreError::Network(format!("range read failed: {e}")))?;
-    let total = if download && status == 206 {
+    let total = if status == 206 {
+        let length = body.len() as u64;
         range
-            .as_deref()
-            .and_then(|r| partial_total(r, start, end_inclusive, body.len() as u64))
+            .filter(|_| length <= partial_budget)
+            .and_then(|value| partial_total(value, start, end, length))
             .ok_or_else(|| CoreError::Network("invalid partial Content-Range".into()))?
     } else {
-        reported_total(range.as_deref())
+        reported_total(range)
     };
-    Ok((status, body, total, etag))
+    Ok((total, body))
 }
 
 /// Fetch one allowlisted image with strict size and content-type handling.
@@ -468,6 +491,17 @@ mod tests {
 
     fn allow() -> Vec<String> {
         vec!["example.invalid".to_string()]
+    }
+
+    #[test]
+    fn playback_and_download_body_validation_enforces_range_budget() {
+        let (total, received) =
+            read_media_body(206, Some("bytes 10-12/20"), 10, 12, &b"abc"[..]).unwrap();
+        assert_eq!(total, 20);
+        assert_eq!(received, b"abc");
+        assert!(read_media_body(206, Some("bytes 11-13/20"), 10, 12, &b"abc"[..]).is_err());
+        assert!(read_media_body(206, Some("bytes 10-12/20"), 10, 12, &b"abcd"[..]).is_err());
+        assert!(read_media_body(206, None, 10, 12, &b"abc"[..]).is_err());
     }
 
     #[test]

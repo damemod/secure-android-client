@@ -39,7 +39,7 @@ class SecureMediaDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         close()
-        val mediaLength = NativeBridge.mediaMetaDecoded(url, allowed).length.takeIf { it > 0 }
+        val mediaLength = readNative { NativeBridge.mediaMetaDecoded(url, allowed) }.length.takeIf { it > 0 }
         if (mediaLength != null && dataSpec.position > mediaLength) {
             throw DataSourceException(androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
         }
@@ -58,9 +58,9 @@ class SecureMediaDataSource(
 
         if (pendingOffset >= pending.size) {
             val bytes = readWindow.limit(if (primed) PREFETCH_BYTES else INITIAL_RANGE_BYTES)
-            val reply = NativeBridge.streamRangeDecoded(
-                url, allowed, readWindow.position, readWindow.endFor(bytes),
-            )
+            val reply = readNative {
+                NativeBridge.streamRangeDecoded(url, allowed, readWindow.position, readWindow.endFor(bytes))
+            }
             primed = true
             if (reply.status == 416) return C.RESULT_END_OF_INPUT
             if (reply.status != 200 && reply.status != 206) {
@@ -78,6 +78,14 @@ class SecureMediaDataSource(
         pendingOffset += count
         readWindow.advance(count)
         return count
+    }
+
+    // Media3 handles I/O failures and can retry them. Keep raw native errors,
+    // which may contain private URLs, out of Media3's logs and UI.
+    private inline fun <T> readNative(block: () -> T): T = try {
+        block()
+    } catch (_: NativeBridge.CoreException) {
+        throw IOException("Media source request failed")
     }
 
     override fun getUri(): Uri? = sourceUri

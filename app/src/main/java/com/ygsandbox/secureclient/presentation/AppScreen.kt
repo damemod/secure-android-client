@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -43,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -110,6 +112,7 @@ fun AppScreen(
     if (localTarget != null) {
         LocalPlayerScreen(
             path = localTarget!!.path,
+            title = localTarget!!.title,
             autoplay = state.settings.autoplay,
             onBack = { localTarget = null },
             modifier = modifier,
@@ -119,6 +122,7 @@ fun AppScreen(
     if (playerTarget != null) {
         PlayerScreen(
             url = playerTarget!!.url,
+            title = playerTarget!!.title,
             allowed = playerTarget!!.allowed,
             autoplay = state.settings.autoplay,
             onBack = { playerTarget = null },
@@ -138,32 +142,39 @@ fun AppScreen(
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding)) {
                 if (wide) PrimaryNavigation(state.tab, vm::onTab, wide = true)
-                Box(Modifier.weight(1f).fillMaxHeight()) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
                     val detail = state.detail
-                    if (detail != null) {
-                        DetailScreen(
-                            detail = detail,
-                            preferredQuality = state.settings.quality,
-                            isFavorite = detail.id in state.favoriteIds,
-                            isWatched = detail.id in state.watchedIds,
-                            loading = state.detailLoading,
-                            onFavorite = { vm.onFavorite(detail.id) },
-                            onWatched = { vm.onWatched(detail.id, it) },
-                            onPlay = vm::playSource,
-                            onDownload = vm::downloadSource,
-                            onOpenRelated = vm::openDetail,
-                        )
-                    } else {
-                        // Dispose the previous screen before drawing the new
-                        // destination. Both read a single app snapshot.
-                        androidx.compose.runtime.key(state.tab) {
-                            when (state.tab) {
-                                Tab.Home, Tab.Search -> ListingScreen(state, vm)
-                                Tab.Favorites -> FavoriteScreen(state, vm)
-                                Tab.History -> HistoryScreen(state, vm)
-                                Tab.Downloads -> DownloadScreen(state, vm)
-                                Tab.Plugins -> PluginScreen(state, vm)
-                                Tab.Settings -> SettingsScreen(state, vm, currentLanguage, onLanguageChanged)
+                    val contentWidth = when {
+                        detail != null -> 840.dp
+                        state.tab in listOf(Tab.Plugins, Tab.Settings, Tab.Downloads) -> 720.dp
+                        else -> 1180.dp
+                    }
+                    Box(Modifier.widthIn(max = contentWidth).fillMaxSize()) {
+                        if (detail != null) {
+                            DetailScreen(
+                                detail = detail,
+                                preferredQuality = state.settings.quality,
+                                isFavorite = detail.id in state.favoriteIds,
+                                isWatched = detail.id in state.watchedIds,
+                                loading = state.detailLoading,
+                                onFavorite = { vm.onFavorite(detail.id) },
+                                onWatched = { vm.onWatched(detail.id, it) },
+                                onPlay = vm::playSource,
+                                onDownload = vm::downloadSource,
+                                onOpenRelated = vm::openDetail,
+                            )
+                        } else {
+                            // Dispose the previous screen before drawing the new
+                            // destination. Both read a single app snapshot.
+                            androidx.compose.runtime.key(state.tab) {
+                                when (state.tab) {
+                                    Tab.Home, Tab.Search -> ListingScreen(state, vm)
+                                    Tab.Favorites -> FavoriteScreen(state, vm)
+                                    Tab.History -> HistoryScreen(state, vm)
+                                    Tab.Downloads -> DownloadScreen(state, vm)
+                                    Tab.Plugins -> PluginScreen(state, vm)
+                                    Tab.Settings -> SettingsScreen(state, vm, currentLanguage, onLanguageChanged)
+                                }
                             }
                         }
                     }
@@ -185,7 +196,7 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
             Tab.Search -> stringResource(R.string.nav_search)
             Tab.Favorites -> stringResource(R.string.nav_saved)
             Tab.History -> stringResource(R.string.nav_history)
-            Tab.Downloads -> stringResource(R.string.nav_offline)
+            Tab.Downloads -> stringResource(R.string.offline_library)
             Tab.Plugins -> stringResource(R.string.nav_sources)
             Tab.Settings -> stringResource(R.string.settings)
         }

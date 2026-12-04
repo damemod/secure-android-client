@@ -18,4 +18,17 @@ class AppStateTransitionsTest {
         assertEquals(listOf(card), search.favorites)
         assertEquals(listOf(card), AppStateTransitions.destinationChanged(current, Tab.Home).cards)
     }
+    @Test
+    fun sourceChangeClearsActiveQueryButPreservesLocalHistory() {
+        val original = AppState(
+            activePluginId = "previous", query = "private query",
+            searchHistory = listOf("private query"), homePage = 3, searchPage = 4,
+        )
+        val updated = AppStateTransitions.sourceCleared(original, "new")
+        assertEquals("new", updated.activePluginId)
+        assertEquals("", updated.query)
+        assertEquals(1, updated.homePage)
+        assertEquals(1, updated.searchPage)
+        assertEquals(original.searchHistory, updated.searchHistory)
+    }
 }

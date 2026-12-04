@@ -59,6 +59,10 @@ object AppStateTransitions {
      */
     fun sourceCleared(state: AppState, activePluginId: String): AppState = state.copy(
         activePluginId = activePluginId,
+        // A query is sent only to the source where it was entered.
+        query = "",
+        homePage = 1,
+        searchPage = 1,
         cards = emptyList(),
         detail = null,
         detailLoading = false,

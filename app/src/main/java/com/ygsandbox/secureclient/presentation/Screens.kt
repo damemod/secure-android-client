@@ -2,6 +2,7 @@ package com.ygsandbox.secureclient.presentation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,10 +72,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
+import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.presentation.components.SkeletonGrid
 import com.ygsandbox.secureclient.presentation.components.TactileButton
 import com.ygsandbox.secureclient.presentation.components.TactileIconButton
@@ -407,6 +410,7 @@ private fun Pager(page: Int, onPrev: () -> Unit, onNext: () -> Unit) {
 @Composable
 fun ListingScreen(state: AppState, vm: AppViewModel) {
     val favoriteIds = state.favoriteIds
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     PullToRefreshBox(
         isRefreshing = state.isRefreshing,
         onRefresh = { vm.refreshCurrent() },
@@ -414,7 +418,13 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
     ) {
     Column(Modifier.fillMaxSize()) {
         if (state.tab == Tab.Search) {
-            var text by remember { mutableStateOf(state.query) }
+            var text by remember(state.activePluginId) { mutableStateOf(state.query) }
+            val submit: () -> Unit = {
+                if (text.isNotBlank()) {
+                    focus.clearFocus()
+                    vm.submitSearch(text.trim(), recordHistory = true)
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -437,15 +447,15 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                         keyboardType = KeyboardType.Text,
                         imeAction = ImeAction.Search,
                     ),
-                    keyboardActions = KeyboardActions(onSearch = { vm.submitSearch(text, recordHistory = true) }),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                FilledTonalButton(onClick = { vm.submitSearch(text, recordHistory = true) }) {
+                FilledTonalButton(onClick = submit, enabled = text.isNotBlank()) {
                     Text(stringResource(R.string.search))
                 }
             }
-            if (state.searchHistory.isNotEmpty()) {
+            if (text.isBlank() && state.searchHistory.isNotEmpty()) {
                 LazyRow(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -461,6 +471,7 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                         AssistChip(
                             onClick = {
                                 text = recent
+                                focus.clearFocus()
                                 vm.submitSearch(recent)
                             },
                             label = { Text(recent) },
@@ -483,7 +494,17 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                 )
             }
         }
-        CardList(state, state.cards, favoriteIds, vm, showCategories = true)
+        if (state.tab == Tab.Search && state.query.isBlank() && !state.isLoading && state.activePlugin != null) {
+            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    stringResource(R.string.search_start_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            CardList(state, state.cards, favoriteIds, vm, showCategories = true)
+        }
     }
     }
 }
@@ -491,11 +512,6 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
 @Composable
 fun FavoriteScreen(state: AppState, vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
-        Text(
-            stringResource(R.string.saved),
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
-        )
         // Status filter mirrors a collection tracker: all / watching / planned /
         // finished / shelved. These are local-only labels on saved cards.
         androidx.compose.foundation.lazy.LazyRow(
@@ -525,11 +541,6 @@ fun FavoriteScreen(state: AppState, vm: AppViewModel) {
 @Composable
 fun HistoryScreen(state: AppState, vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
-        Text(
-            stringResource(R.string.nav_history),
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
-        )
         CardList(state, state.history, state.favorites.map { it.id }.toSet(), vm, showPager = false, showLoading = false)
     }
 }
@@ -558,11 +569,6 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
         DownloadPresentation.transform(state.downloads, query, sort)
     }
     Column(Modifier.fillMaxSize()) {
-        Text(
-            stringResource(R.string.offline_library),
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
-        )
         if (state.downloads.isEmpty()) {
             EmptyState(
                 onAddSource = { vm.onTab(Tab.Home) },
@@ -670,6 +676,7 @@ private fun formatBytes(total: Long): String = when {
     else -> stringResource(R.string.size_mb, total / (1024 * 1024))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(
     detail: Detail,
@@ -730,8 +737,9 @@ fun DetailScreen(
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 if (detail.tags.isNotEmpty()) {
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(bottom = 12.dp),
                     ) {
                         detail.tags.forEach { tag ->
@@ -752,7 +760,10 @@ fun DetailScreen(
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     TactileButton(onClick = onFavorite) {
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Favorite
@@ -763,7 +774,6 @@ fun DetailScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(if (isFavorite) stringResource(R.string.saved) else stringResource(R.string.save))
                     }
-                    Spacer(Modifier.width(12.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -859,13 +869,15 @@ fun DetailScreen(
 
 @Composable
 fun PluginScreen(state: AppState, vm: AppViewModel) {
+    var editorOpen by remember { mutableStateOf(state.pluginImportText.isNotBlank()) }
+    var removal by remember { mutableStateOf<InstalledPlugin?>(null) }
+    var consent by remember { mutableStateOf<InstalledPlugin?>(null) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text(stringResource(R.string.nav_sources), style = MaterialTheme.typography.headlineSmall)
             Text(
                 stringResource(R.string.declarative_hint),
                 style = MaterialTheme.typography.bodySmall,
@@ -879,38 +891,29 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
                 Column(Modifier.padding(16.dp)) {
-                    var text by remember { mutableStateOf(state.pluginImportText) }
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = {
-                            text = it
-                            vm.onPluginImportTextChanged(it)
-                        },
-                        label = { Text(stringResource(R.string.paste_manifest)) },
-                        modifier = Modifier.fillMaxWidth().height(120.dp),
-                        shape = RoundedCornerShape(12.dp),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    TactileButton(
-                        onClick = vm::importPluginFromText,
-                        enabled = text.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.import_source))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    TactileTonalButton(
-                        onClick = vm::pickPluginFile,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    TactileButton(onClick = vm::pickPluginFile, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.choose_file))
                     }
-                    Text(
-                        stringResource(R.string.pick_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
+                    TextButton(onClick = { editorOpen = !editorOpen }) {
+                        Text(stringResource(if (editorOpen) R.string.import_hide_editor else R.string.import_paste_option))
+                    }
+                    if (editorOpen) {
+                        OutlinedTextField(
+                            value = state.pluginImportText,
+                            onValueChange = vm::onPluginImportTextChanged,
+                            label = { Text(stringResource(R.string.paste_manifest)) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 112.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            minLines = 3,
+                            maxLines = 6,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        TactileTonalButton(
+                            onClick = vm::importPluginFromText,
+                            enabled = state.pluginImportText.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.import_source)) }
+                    }
                 }
             }
         }
@@ -928,10 +931,16 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
-                        "${plugin.manifest.name} (${plugin.manifest.id})",
+                        plugin.manifest.name,
                         style = MaterialTheme.typography.titleMedium,
                         color = if (selected && !isFeature) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        plugin.manifest.id,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         if (isFeature) stringResource(R.string.feature_label, plugin.manifest.feature?.label.orEmpty())
@@ -950,13 +959,6 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                                 onCheckedChange = { vm.toggleFeature(plugin.manifest.id) },
                             )
                             Text(stringResource(R.string.enabled), style = MaterialTheme.typography.labelLarge)
-                            Spacer(Modifier.weight(1f))
-                            TactileIconButton(
-                                onClick = { vm.removePlugin(plugin.manifest.id) },
-                                contentDescription = stringResource(R.string.remove_feature),
-                            ) {
-                                Icon(Icons.Filled.Delete, contentDescription = null)
-                            }
                         }
                     } else {
                         Spacer(Modifier.height(6.dp))
@@ -971,7 +973,7 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                         Spacer(Modifier.height(12.dp))
                         if (!plugin.domainConfirmed) {
                             TactileTonalButton(
-                                onClick = { vm.confirmPluginDomain(plugin.manifest.id) },
+                                onClick = { consent = plugin },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(stringResource(R.string.confirm_domains, siteDomains.size + mediaHosts.size))
@@ -983,19 +985,61 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                                     onClick = { vm.onPluginSelected(plugin.manifest.id) },
                                 )
                                 Text(stringResource(R.string.use_source), style = MaterialTheme.typography.labelLarge)
-                                Spacer(Modifier.weight(1f))
-                                TactileIconButton(
-                                    onClick = { vm.removePlugin(plugin.manifest.id) },
-                                    contentDescription = stringResource(R.string.remove_source),
-                                ) {
-                                    Icon(Icons.Filled.Delete, contentDescription = null)
-                                }
                             }
                         }
+                    }
+                    TextButton(
+                        onClick = { removal = plugin },
+                        modifier = Modifier.align(Alignment.End),
+                    ) {
+                        Text(
+                            stringResource(if (isFeature) R.string.remove_feature else R.string.remove_source),
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             }
         }
+    }
+    consent?.let { candidate ->
+        AlertDialog(
+            onDismissRequest = { consent = null },
+            title = { Text(stringResource(R.string.source_review_access)) },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(candidate.manifest.name, style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.source_access_explanation))
+                    val site = candidate.manifest.site
+                    val none = stringResource(R.string.common_none)
+                    Text(stringResource(R.string.sites, site?.domains.orEmpty().joinToString(", ").ifBlank { none }))
+                    Text(stringResource(R.string.media, site?.mediaHosts.orEmpty().joinToString(", ").ifBlank { none }))
+                }
+            },
+            confirmButton = {
+                FilledTonalButton(onClick = {
+                    consent = null
+                    val current = state.plugins.firstOrNull { it.manifest.id == candidate.manifest.id }
+                    if (current?.checksum == candidate.checksum) vm.confirmPluginDomain(candidate.manifest.id)
+                }) { Text(stringResource(R.string.source_allow_access)) }
+            },
+            dismissButton = { TextButton(onClick = { consent = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    removal?.let { candidate ->
+        AlertDialog(
+            onDismissRequest = { removal = null },
+            title = { Text(stringResource(R.string.source_remove_confirm_title)) },
+            text = { Text(stringResource(R.string.source_remove_confirm_body, candidate.manifest.name)) },
+            confirmButton = {
+                TextButton(onClick = { removal = null; vm.removePlugin(candidate.manifest.id) }) {
+                    Text(stringResource(R.string.offline_remove_confirm), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { removal = null }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
     state.pendingReimport?.let { pending ->
         AlertDialog(
@@ -1037,35 +1081,31 @@ private fun SwitchRow(checked: Boolean, label: String, onCheckedChange: (Boolean
     Row(
         Modifier
             .fillMaxWidth()
-            .height(56.dp)
-            .clickable { onCheckedChange(!checked) },
+            .heightIn(min = 56.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> ChoiceRow(
-    label: String,
+    label: String?,
     options: List<T>,
     selected: T,
     render: @Composable (T) -> String,
     onSelect: (T) -> Unit,
 ) {
-    Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (label != null) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
-            val isSelected = option == selected
-            FilledTonalButton(
-                onClick = { onSelect(option) },
-                colors = if (isSelected) ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ) else ButtonDefaults.filledTonalButtonColors(),
-                modifier = Modifier.weight(1f),
-            ) { Text(render(option)) }
+            FilterChip(selected = option == selected, onClick = { onSelect(option) }, label = { Text(render(option)) })
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -1081,27 +1121,11 @@ fun SettingsScreen(
     val s = state.settings
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Text(
-                stringResource(R.string.settings),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
-            )
-        }
-        item {
             SettingsGroup(stringResource(R.string.language)) {
                 val languages = listOf("system" to R.string.language_system, "en" to R.string.language_en, "zh" to R.string.language_zh)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    languages.forEach { (code, labelRes) ->
-                        FilledTonalButton(
-                            onClick = { onLanguageChanged(code) },
-                            colors = if (currentLanguage == code) ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ) else ButtonDefaults.filledTonalButtonColors(),
-                            modifier = Modifier.weight(1f),
-                        ) { Text(stringResource(labelRes)) }
-                    }
-                }
+                ChoiceRow(null, languages.map { it.first }, currentLanguage, { code ->
+                    stringResource(languages.first { it.first == code }.second)
+                }, onLanguageChanged)
             }
         }
         item {
@@ -1109,23 +1133,9 @@ fun SettingsScreen(
                 ChoiceRow(stringResource(R.string.theme), listOf("system", "light", "dark"), s.themeMode, { stringResource(when(it){"light"->R.string.theme_light;"dark"->R.string.theme_dark;else->R.string.theme_system}) }) {
                     vm.onThemeModeChanged(it)
                 }
-                // Palette chips in two rows; "dynamic" keeps wallpaper-based
-                // color on Android 12+. Presets are neutral, fixed accents.
-                Text(stringResource(R.string.color_palette), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
-                val paletteRows = listOf(PALETTE_OPTIONS.take(4), PALETTE_OPTIONS.drop(4))
-                paletteRows.forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        row.forEach { palette ->
-                            FilterChip(
-                                selected = s.palette == palette,
-                                onClick = { vm.onPaletteChanged(palette) },
-                                label = { Text(palette.replaceFirstChar { it.uppercase() }) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                }
+                ChoiceRow(stringResource(R.string.color_palette), PALETTE_OPTIONS, s.palette, {
+                    stringResource(paletteLabel(it))
+                }, vm::onPaletteChanged)
                 SwitchRow(s.eyeComfort, stringResource(R.string.eye_comfort), vm::onEyeComfortChanged)
                 SwitchRow(s.showImages, stringResource(R.string.show_thumbnails), vm::onShowImagesChanged)
                 ChoiceRow(
@@ -1225,4 +1235,14 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+private fun paletteLabel(palette: String): Int = when (palette) {
+    "indigo" -> R.string.palette_indigo
+    "ocean" -> R.string.palette_ocean
+    "forest" -> R.string.palette_forest
+    "rose" -> R.string.palette_rose
+    "amber" -> R.string.palette_amber
+    "slate" -> R.string.palette_slate
+    else -> R.string.palette_dynamic
 }

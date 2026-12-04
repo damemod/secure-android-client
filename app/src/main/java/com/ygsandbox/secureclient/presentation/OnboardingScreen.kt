@@ -1,5 +1,6 @@
 package com.ygsandbox.secureclient.presentation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -31,7 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +50,8 @@ import com.ygsandbox.secureclient.presentation.components.TactileButton
  */
 @Composable
 fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
-    var page by remember { mutableIntStateOf(0) }
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    BackHandler { if (page > 0) page-- else onDone() }
     val pages = listOf(
         Triple(R.string.onboarding_welcome_title, R.string.onboarding_welcome_body, Icons.Filled.Lock),
         Triple(R.string.onboarding_import_title, R.string.onboarding_import_body, Icons.Filled.Download),
@@ -59,6 +62,8 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
     Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
             Modifier
+                .align(Alignment.Center)
+                .widthIn(max = 560.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 28.dp, vertical = 40.dp),
@@ -96,33 +101,23 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
 
-            Spacer(Modifier.height(40.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(pages.size) { index ->
-                    val active = index == page
-                    val color = if (active) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surfaceVariant
-                    Box(
-                        Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(if (active) 10.dp else 8.dp)
-                            .background(color, CircleShape),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(24.dp))
+            Text(
+                stringResource(R.string.onboarding_step, page + 1, pages.size),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 16.dp),
+            )
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDone, modifier = Modifier.weight(0.6f)) {
-                    Text(stringResource(R.string.onboarding_skip))
+                TextButton(
+                    onClick = { if (page > 0) page-- else onDone() },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(if (page > 0) R.string.back else R.string.onboarding_skip))
                 }
                 if (page < pages.lastIndex) {
                     TactileButton(onClick = { page++ }, modifier = Modifier.weight(1f)) {

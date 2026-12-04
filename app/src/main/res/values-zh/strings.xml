@@ -81,7 +81,6 @@
     <string name="speed">%1$sx</string>
     <string name="player_options">播放选项</string>
     <string name="playback_speed">播放速度</string>
-    <string name="tap_to_unlock">点击解锁</string>
 
     <!-- 插件 -->
     <string name="import_source">导入来源</string>
@@ -234,4 +233,18 @@
     <string name="offline_no_downloads_hint">打开内容详情并选择下载，即可在无网络时观看。</string>
     <string name="offline_remove_confirmation">要从此设备移除“%1$s”吗？</string>
     <string name="offline_remove_confirm">移除</string>
+    <string name="player_unlock">解锁控件</string>
+    <string name="player_failed">无法播放此内容</string>
+    <string name="player_retry">重试播放</string>
+    <string name="player_selected_speed">当前倍速</string>
+    <string name="player_reset_brightness">使用系统亮度</string>
+    <string name="search_start_hint">输入标题，在当前来源中搜索。</string>
+    <string name="import_paste_option">改用粘贴 JSON</string>
+    <string name="import_hide_editor">隐藏 JSON 编辑器</string>
+    <string name="source_review_access">检查来源访问权限</string>
+    <string name="source_access_explanation">请只批准你信任的浏览和播放主机。</string>
+    <string name="source_allow_access">允许这些主机</string>
+    <string name="source_remove_confirm_title">移除此插件？</string>
+    <string name="source_remove_confirm_body">“%1$s”将从此设备移除。</string>
+    <string name="onboarding_step">第 %1$d 步，共 %2$d 步</string>
 </resources>

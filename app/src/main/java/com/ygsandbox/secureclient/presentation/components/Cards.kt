@@ -32,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -120,10 +120,10 @@ fun VideoCard(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(44.dp),
             )
-            if (thumbFile != null && thumbFile.exists()) {
+            if (thumbFile != null) {
                 AsyncImage(
                     model = thumbFile,
-                    contentDescription = card.title,
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -140,18 +140,6 @@ fun VideoCard(
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
-            // Bottom scrim keeps the duration legible over any poster.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xB3000000).copy(alpha = 0f), Color(0xB3000000)),
-                        ),
-                    ),
-            )
             if (card.duration.isNotBlank()) {
                 Surface(
                     modifier = Modifier
@@ -190,22 +178,7 @@ fun VideoCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (onStatusClick != null) {
-                        Spacer(Modifier.height(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.secondaryContainer)
-                                .clickable { onStatusClick() }
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                text = statusLabel ?: stringResource(R.string.status_set),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
-                    }
+
                 }
                 Spacer(Modifier.width(4.dp))
                 Surface(
@@ -226,6 +199,15 @@ fun VideoCard(
                             modifier = Modifier.size(20.dp).graphicsLayer { scaleX = heartScale; scaleY = heartScale },
                         )
                     }
+                }
+            }
+            if (onStatusClick != null) {
+                TextButton(onClick = onStatusClick, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        statusLabel ?: stringResource(R.string.status_set),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

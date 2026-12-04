@@ -192,7 +192,9 @@ class AppViewModel(
      * — while the fresh response is written back for later offline opens. */
     fun refreshCurrent() {
         when (_state.value.tab) {
-            Tab.Search -> submitSearch(_state.value.query, 1, bypassCache = true)
+            Tab.Search -> _state.value.query.takeIf { it.isNotBlank() }?.let {
+                submitSearch(it, 1, bypassCache = true)
+            }
             else -> refreshHome(bypassCache = true)
         }
     }
@@ -206,12 +208,8 @@ class AppViewModel(
         thumbnailJob?.cancel()
         ++detailToken
         holder.clearCards()
-        _state.update { AppStateTransitions.sourceCleared(it, id).copy(homePage = 1, searchPage = 1) }
-        when (_state.value.tab) {
-            Tab.Home -> refreshHome()
-            Tab.Search -> submitSearch(_state.value.query)
-            else -> Unit
-        }
+        _state.update { AppStateTransitions.sourceCleared(it, id) }
+        if (_state.value.tab == Tab.Home) refreshHome()
     }
 
     /** Local category filter over already-loaded cards; never touches the network. */
@@ -257,8 +255,8 @@ class AppViewModel(
         )
     }
 
-    /** Only an explicit search records history. Re-entry paths (tab restore,
-     * plugin switch, pull-to-refresh) reuse an existing query and must not
+    /** Only an explicit search records history. Re-entry paths (tab restore
+     * and pull-to-refresh) reuse an existing query and must not
      * reorder it, so recordHistory stays false there. */
     fun submitSearch(
         query: String,
@@ -773,7 +771,9 @@ class AppViewModel(
                 }
                 removedActive
             }
-            if (removedActive) refreshHome() else applyFeatureToShownCards()
+            if (removedActive) {
+                if (_state.value.tab == Tab.Home) refreshHome()
+            } else applyFeatureToShownCards()
         }
     }
 
@@ -884,9 +884,14 @@ class AppViewModel(
      * network host is involved, so no allowlist is needed here. Path resolution
      * touches the filesystem through JNI, so keep it off the main thread. */
     fun playDownloaded(title: String) {
+        val record = _state.value.downloads.firstOrNull { it.title == title }
+            ?: return toast(UserMessage.Res(R.string.msg_offline_missing))
         viewModelScope.launch {
             val path = withContext(Dispatchers.IO) {
-                runCatching { repo.mediaPath(title) }.getOrNull()
+                runCatching {
+                    val size = repo.verifyFile(title)
+                    repo.mediaPath(title).takeIf { record.total <= 0 || record.total == size }
+                }.getOrNull()
             }
             if (path == null) {
                 toast(UserMessage.Res(R.string.msg_offline_missing))
