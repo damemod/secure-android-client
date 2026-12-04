@@ -209,6 +209,8 @@
     <string name="filtered_empty_body">The current filters hide every item.</string>
     <string name="clear_filters">Clear filters</string>
 
+    <string name="clear_search">Clear search</string>
+
     <!-- Search history -->
     <string name="clear_search_history">Clear history</string>
     <string name="msg_search_history_failed">Could not update search history</string>

@@ -62,6 +62,12 @@ object AppStateTransitions {
         thumbnails = emptyMap(),
         selectedCategory = "",
         selectedDuration = CardDurationFilter.ALL,
+        // clearCards() invalidates the in-flight listing generation, so its
+        // callback returns early without clearing the spinner. When no successor
+        // source takes ownership, nobody else would reset these flags. Clear
+        // them here instead of leaving the UI stuck in a loading state.
+        isLoading = false,
+        isRefreshing = false,
     )
 
     /** Turning thumbnails off drops every cached image reference immediately. */

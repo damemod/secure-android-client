@@ -499,7 +499,16 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
                 placeholder = { Text(stringResource(R.string.offline_search_hint)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = if (query.isEmpty()) null else {
-                    { IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = null) } }
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            // An action icon needs a name; only decorative
+                            // icons may use null contentDescription.
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.clear_search),
+                            )
+                        }
+                    }
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),

@@ -209,6 +209,8 @@
     <string name="filtered_empty_body">当前过滤条件隐藏了全部条目。</string>
     <string name="clear_filters">清除过滤</string>
 
+    <string name="clear_search">清除搜索</string>
+
     <!-- 搜索历史 -->
     <string name="clear_search_history">清除历史</string>
     <string name="msg_search_history_failed">更新搜索历史失败</string>

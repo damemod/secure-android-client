@@ -5,6 +5,7 @@ use crate::error::{CoreError, Result};
 use crate::net;
 use crate::sanitize::clean_text;
 use crate::storage::confined_path;
+use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -113,12 +114,19 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
     if path.exists() {
         existing = fs_metadata_len(&path)?;
     }
+    // Trust reused bytes only when a sidecar proves this app verified exactly
+    // this length for this URL. Foreign or edited files have no valid sidecar
+    // and are restarted from zero, so an unknown-total 416 cannot bless them.
+    let trusted = if path.exists() {
+        verified_length(&path, url) == Some(existing)
+    } else {
+        false
+    };
     let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
     let mut cursor = existing;
-    // True only while every byte in [0, cursor) was written during this call.
-    // It makes an unknown-total 416 meaningful: a 416 after our own writes is
-    // EOF, but a 416 over reused bytes cannot prove they belong to the origin.
-    let mut written_from_zero = existing == 0;
+    // Every byte in [0, cursor) is app-verified: written this call or covered
+    // by a matching sidecar. Only then is an unknown-total 416 a real EOF.
+    let mut written_from_zero = trusted;
     // Bound the loop: an origin dribbling tiny 206 bodies, or flip-flopping on
     // range metadata, cannot keep the download alive without limit. A restart
     // is permitted once, to salvage a stale file, then any further mismatch
@@ -132,7 +140,9 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
             // download. Deleting here would restart a large media file from zero
             // on the next call and hit the same ceiling again forever. Every
             // byte on disk came from allowlisted, verified range responses, so
-            // resuming from the existing length is safe.
+            // resuming from the existing length is safe. Persist that verified
+            // boundary so the next call trusts these bytes across the call.
+            save_verified_length(&path, url, cursor);
             drop(file);
             return Err(CoreError::Network("too many range requests".into()));
         }
@@ -144,6 +154,7 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                 Range416Decision::Fail => {
                     drop(file);
                     let _ = std::fs::remove_file(&path);
+                    clear_verified_length(&path);
                     return Err(CoreError::Network(
                         "range request rejected from offset zero".into(),
                     ));
@@ -157,6 +168,7 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                     if !may_restart(restarts) {
                         drop(file);
                         let _ = std::fs::remove_file(&path);
+                        clear_verified_length(&path);
                         return Err(CoreError::Network(
                             "range metadata inconsistent after restart".into(),
                         ));
@@ -164,6 +176,7 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                     restarts += 1;
                     drop(file);
                     std::fs::remove_file(&path)?;
+                    clear_verified_length(&path);
                     file = OpenOptions::new().create(true).append(true).open(&path)?;
                     cursor = 0;
                     written_from_zero = true;
@@ -176,10 +189,12 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                 if bytes.len() as u64 >= net::RANGE_READ_CAP {
                     drop(file);
                     let _ = std::fs::remove_file(&path);
+                    clear_verified_length(&path);
                     return Err(CoreError::Network("full response exceeded read cap".into()));
                 }
                 drop(file);
                 std::fs::remove_file(&path)?;
+                clear_verified_length(&path);
                 file = OpenOptions::new().create(true).append(true).open(&path)?;
                 cursor = 0;
                 file.write_all(&bytes)?;
@@ -202,16 +217,67 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
             other => {
                 drop(file);
                 let _ = std::fs::remove_file(&path);
+                clear_verified_length(&path);
                 return Err(CoreError::Network(format!("unexpected status {other}")));
             }
         }
     }
     file.flush()?;
+    // Completion clears the resume marker: a finished file needs no sidecar,
+    // and verify_file() can validate it independently.
+    clear_verified_length(&path);
     Ok(cursor)
 }
 
 fn fs_metadata_len(path: &Path) -> Result<u64> {
     Ok(std::fs::metadata(path)?.len())
+}
+
+/// Sidecar next to a download: the byte count this app verified for a given
+/// URL. It lets a partial file resume trust across calls, so an unknown-total
+/// origin can be completed over several budget-bounded calls. The URL digest
+/// prevents a file from being trusted after the source URL changes.
+fn resume_sidecar(path: &Path) -> std::path::PathBuf {
+    let mut p = path.to_path_buf();
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("download");
+    p.set_file_name(format!(".{}.resume", name));
+    p
+}
+
+fn url_fingerprint(url: &str) -> String {
+    let digest = Sha256::digest(url.as_bytes());
+    hex::encode(digest)
+}
+
+/// A sidecar is trusted only if it parses to (`fingerprint`, `len`) AND the
+/// media file currently holds exactly `len` bytes. Any mismatch means the
+/// bytes may be foreign, so they are treated as untrusted and restarted.
+fn verified_length(path: &Path, url: &str) -> Option<u64> {
+    let raw = std::fs::read_to_string(resume_sidecar(path)).ok()?;
+    let mut parts = raw.trim().splitn(2, ' ');
+    let fingerprint = parts.next()?;
+    let len: u64 = parts.next()?.parse().ok()?;
+    if fingerprint != url_fingerprint(url) {
+        return None;
+    }
+    let actual = fs_metadata_len(path).ok()?;
+    if actual == len {
+        Some(len)
+    } else {
+        None
+    }
+}
+
+fn save_verified_length(path: &Path, url: &str, len: u64) {
+    let body = format!("{} {}", url_fingerprint(url), len);
+    let _ = std::fs::write(resume_sidecar(path), body);
+}
+
+fn clear_verified_length(path: &Path) {
+    let _ = std::fs::remove_file(resume_sidecar(path));
 }
 
 /// Verify a completed file is readable from the beginning; used by the UI
@@ -298,6 +364,32 @@ mod tests {
         assert!(may_restart(0));
         assert!(!may_restart(MAX_416_RESTARTS));
         assert!(!may_restart(MAX_416_RESTARTS + 1));
+    }
+
+    // A sidecar restores trust across calls only for the same URL and byte
+    // length. A foreign or edited file must never be treated as verified.
+    #[test]
+    fn resume_sidecar_trusts_only_matching_url_and_length() {
+        let root = std::env::temp_dir().join(format!("sidecar-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let path = confined_path(&root, "movie.mp4").unwrap();
+        std::fs::write(&path, b"0123456789").unwrap();
+
+        // No sidecar: existing bytes are untrusted.
+        assert_eq!(verified_length(&path, "https://a.example/v"), None);
+
+        save_verified_length(&path, "https://a.example/v", 10);
+        // Right URL and right length: trusted across calls.
+        assert_eq!(verified_length(&path, "https://a.example/v"), Some(10));
+        // Different URL at the same length: not trusted (source changed).
+        assert_eq!(verified_length(&path, "https://b.example/v"), None);
+
+        // File edited after the sidecar was written: length mismatch, untrusted.
+        std::fs::write(&path, b"0123456789AB").unwrap();
+        assert_eq!(verified_length(&path, "https://a.example/v"), None);
+
+        clear_verified_length(&path);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // A short 206 must not end the download while Content-Range reports more.

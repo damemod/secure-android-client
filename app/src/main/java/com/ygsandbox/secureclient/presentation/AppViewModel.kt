@@ -317,7 +317,12 @@ class AppViewModel(
         // Optimistic navigation: render a placeholder from the tapped card
         // immediately. A tap on History/Saved now opens the details page at
         // once instead of looking dead while the document request is in flight.
+        // A related card is not in the listing cache, so holder.card() returns
+        // null and a null placeholder would close the overlay instead of showing
+        // a loading page. The tapped card is still in the current detail's
+        // related list — reuse it to build a real optimistic placeholder.
         val card = holder.card(id)
+            ?: _state.value.detail?.related?.firstOrNull { it.id == id }
         val token = ++detailToken
         _state.update {
             AppStateTransitions.detailOpened(
@@ -597,6 +602,11 @@ class AppViewModel(
                     // valid; drop them so a stale card cannot be opened under an
                     // empty active source. Saved user data is retained.
                     holder.clearCards()
+                    // Revoke the detail token too: sourceCleared() drops the
+                    // overlay, but a detail load sets trackGeneration=false,
+                    // so without this its late result would repopulate the
+                    // detail of a source that no longer exists.
+                    ++detailToken
                     _state.update {
                         AppStateTransitions.sourceCleared(it, "").copy(
                             plugins = plugins,
@@ -712,7 +722,12 @@ class AppViewModel(
                 _state.update { it.copy(message = friendlyError(e, R.string.msg_remove_source_failed)) }
             }
             val removedActive = _state.value.activePluginId == pluginId
-            if (removedActive) holder.clearCards()
+            if (removedActive) {
+                holder.clearCards()
+                // The removed source's in-flight detail load must not repopulate
+                // the overlay after sourceCleared() closes it.
+                ++detailToken
+            }
             _state.update { current ->
                 val base = if (removedActive) {
                     AppStateTransitions.sourceCleared(current, active)
@@ -993,7 +1008,7 @@ class AppViewModel(
                             )
                         }
                     }
-                    onError()
+                    onError(e)
                 },
             )
         }
