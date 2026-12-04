@@ -37,7 +37,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
@@ -253,7 +255,7 @@ class AppViewModel(
         val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
         _state.update { it.copy(query = query, searchPage = page, tab = Tab.Search) }
         if (recordHistory && query.isNotBlank()) {
-            viewModelScope.launch(writeDispatcher) {
+            write {
                 runCatching { searchHistoryStore.record(query) }.fold(
                     onSuccess = { updated -> _state.update { it.copy(searchHistory = updated) } },
                     onFailure = { e -> _state.update { it.copy(message = friendlyError(e, R.string.msg_search_history_failed)) } },
@@ -270,7 +272,7 @@ class AppViewModel(
 
     /** Clear the local query history. Does not touch the current result list. */
     fun onClearSearchHistory() {
-        viewModelScope.launch(writeDispatcher) {
+        write {
             runCatching { searchHistoryStore.clear() }.fold(
                 onSuccess = { _state.update { it.copy(searchHistory = emptyList()) } },
                 onFailure = { e -> _state.update { it.copy(message = friendlyError(e, R.string.msg_search_history_failed)) } },
@@ -417,7 +419,7 @@ class AppViewModel(
      * success toast are updated only after the store operation completes, so a
      * failed clear cannot leave the UI claiming a purge that never happened. */
     fun onDocumentCacheChanged(value: Boolean) {
-        viewModelScope.launch(writeDispatcher) {
+        write {
             runCatching { repo.setDocumentCacheEnabled(value) }.fold(
                 onSuccess = {
                     _state.update { it.copy(documentCacheEnabled = value) }
@@ -435,7 +437,7 @@ class AppViewModel(
     }
 
     fun onClearDocumentCache() {
-        viewModelScope.launch(writeDispatcher) {
+        write {
             runCatching { repo.clearDocumentCache() }.fold(
                 onSuccess = { _effects.tryEmit(Effect.Toast(UserMessage.Res(R.string.msg_cache_cleared))) },
                 onFailure = { e ->
@@ -448,7 +450,7 @@ class AppViewModel(
     /** User trust choice: allow relay pages to be reused over Direct. The store
      * clears entries when this flips because the cache key scheme changes. */
     fun onRelayCacheSharedChanged(value: Boolean) {
-        viewModelScope.launch(writeDispatcher) {
+        write {
             runCatching { repo.setRelayCacheShared(value) }.fold(
                 onSuccess = {
                     _state.update { it.copy(relayCacheShared = value) }
@@ -525,7 +527,7 @@ class AppViewModel(
     fun importPluginFromText() {
         val raw = _state.value.pluginImportText
         if (raw.isBlank()) return toast(UserMessage.Res(R.string.msg_paste_manifest))
-        viewModelScope.launch(writeDispatcher) {
+        write {
             _state.update { it.copy(isLoading = true, message = null) }
             // Explicit result type keeps the two Pair branches (success vs.
             // overwrite-confirmation) unambiguous for the compiler.
@@ -579,7 +581,7 @@ class AppViewModel(
      * domain grants with the newly parsed manifest. */
     fun confirmReimport() {
         val pending = _state.value.pendingReimport ?: return
-        viewModelScope.launch(writeDispatcher) {
+        write {
             val result = runCatching {
                 val old = _state.value.plugins.firstOrNull { it.manifest.id == pending.manifest.id }
                 val oldDomains = (
@@ -646,7 +648,7 @@ class AppViewModel(
         // Site plugins need at least one domain to do anything. Feature plugins
         // are local-only (no network) and become usable on confirmation alone.
         if (allDomains.isEmpty() && !isFeature) return
-        viewModelScope.launch(writeDispatcher) {
+        write {
             val updated = plugin.copy(domainConfirmed = true, enabled = true)
             val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
             val settings = _state.value.settings.copy(
@@ -720,7 +722,7 @@ class AppViewModel(
         } else {
             _state.value.activePluginId
         }
-        viewModelScope.launch(writeDispatcher) {
+        write {
             runCatching {
                 repo.savePlugins(plugins)
                 saveSettings(settings)
@@ -755,7 +757,7 @@ class AppViewModel(
         if (plugin.manifest.kind.name != "Feature") return
         val updated = plugin.copy(enabled = !plugin.enabled, domainConfirmed = true)
         val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
-        viewModelScope.launch(writeDispatcher) {
+        write {
             runCatching { repo.savePlugins(plugins) }.onFailure { e ->
                 _state.update { it.copy(message = friendlyError(e, R.string.msg_save_source_failed)) }
             }
@@ -862,8 +864,22 @@ class AppViewModel(
      * reason a freshly imported source could vanish after a fast restart. */
     private val writeDispatcher = Dispatchers.IO.limitedParallelism(1)
 
-    private fun writeIo(@StringRes fallback: Int, block: () -> Unit) {
+    /** A limitedParallelism(1) dispatcher serializes dispatch, but a
+     * withContext(Main) inside a writer releases its sole permit: another writer
+     * could then read the old state and overwrite a setting just committed. The
+     * Mutex is held across those suspensions so read → store → publish is atomic
+     * even when the body hops threads. Non-reentrant on purpose: no write body
+     * starts another write. */
+    private val writeMutex = Mutex()
+
+    private fun write(block: suspend () -> Unit) {
         viewModelScope.launch(writeDispatcher) {
+            writeMutex.withLock { block() }
+        }
+    }
+
+    private fun writeIo(@StringRes fallback: Int, block: () -> Unit) {
+        write {
             runCatching(block).onFailure { e ->
                 _state.update { it.copy(message = friendlyError(e, fallback)) }
             }

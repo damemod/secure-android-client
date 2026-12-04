@@ -271,12 +271,14 @@ pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
 /// Callers must use `total` — not a short body length — to decide completion:
 /// a server may legally answer a large requested range with fewer bytes while
 /// more data remains.
+/// Returns (status, body, Content-Range total, ETag). The ETag lets the
+/// downloader detect an origin swapping the resource under an unchanged URL.
 pub fn fetch_range(
     url: &str,
     allowed: &[String],
     start: u64,
     end_inclusive: u64,
-) -> Result<(u16, Vec<u8>, u64)> {
+) -> Result<(u16, Vec<u8>, u64, Option<String>)> {
     assert_allowed(url, allowed)?;
     if end_inclusive < start {
         return Err(CoreError::Network("invalid range".into()));
@@ -306,7 +308,8 @@ pub fn fetch_range(
                 .and_then(|cr| cr.rsplit('/').next())
                 .and_then(|t| t.parse::<u64>().ok())
                 .unwrap_or(0);
-            return Ok((416, Vec::new(), total));
+            let etag = response.header("ETag").map(|v| v.to_string());
+            return Ok((416, Vec::new(), total, etag));
         }
         Err(e) => return Err(CoreError::Network(format!("range GET failed: {e}"))),
     };
@@ -318,13 +321,17 @@ pub fn fetch_range(
         .and_then(|cr| cr.rsplit('/').next())
         .and_then(|t| t.parse::<u64>().ok())
         .unwrap_or(0);
+    // ETag identifies the exact remote version. If the origin swaps the
+    // resource under the same URL with the same length, a changed ETag invalidates
+    // the old checkpoint instead of falsely declaring the file complete.
+    let etag = response.header("ETag").map(|v| v.to_string());
     let mut body = Vec::new();
     response
         .into_reader()
         .take(RANGE_READ_CAP)
         .read_to_end(&mut body)
         .map_err(|e| CoreError::Network(format!("range read failed: {e}")))?;
-    Ok((status, body, total))
+    Ok((status, body, total, etag))
 }
 
 /// Fetch one allowlisted image with strict size and content-type handling.

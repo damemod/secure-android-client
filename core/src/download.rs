@@ -105,18 +105,45 @@ fn may_restart(restarts: u32) -> bool {
 
 /// Download one https resource into `root/<safe name>`. Existing bytes are
 /// reused: a Range request is sent for the remainder. Returns total size.
+/// Version marker carried in the sidecar: the ETag from the first range
+/// response. An origin that swaps the resource under the same URL usually
+/// changes the ETag, so a same-length replacement no longer passes as a
+/// resume — instead it restarts from zero. `None` origins fall back to the
+/// URL+length check (they expose no version to compare).
+type VersionTag = Option<String>;
+
+/// Save the resume boundary together with the remote version the bytes came
+/// from. Keeping the ETag prevents an unchanged-length resource swap from
+/// being blessed as a completed download.
+fn save_verified_length(path: &Path, url: &str, len: u64, version: &VersionTag) {
+    let fp = url_fingerprint(url);
+    let body = match version {
+        Some(tag) => format!("{} {} {}", fp, len, tag),
+        None => format!("{} {}", fp, len),
+    };
+    let _ = std::fs::write(resume_sidecar(path), body);
+}
+
+/// Download one https resource into `root/<safe name>`. The download is built
+/// in a sibling `.part` file and renamed onto the final path only on success:
+/// a retry of an already-complete item can therefore never delete the good
+/// copy before the replacement is fully written. Existing `.part` bytes are
+/// reused only when a matching sidecar proves they came from this URL and
+/// remote version.
 pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) -> Result<u64> {
     if !net::is_allowed_url(url, allowed) {
         return Err(CoreError::HostNotAllowed(url.to_string()));
     }
-    let path = media_path(root, title)?;
-    let (existing, trusted) = reusable_prefix(&path, url)?;
+    let final_path = media_path(root, title)?;
+    let path = part_path(&final_path);
+    let (existing, trusted, initial_version) = reusable_prefix(&path, url)?;
     let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
     let mut cursor = existing;
     // Every byte in [0, cursor) is app-verified: written this call or covered
     // by a matching sidecar. An empty file or a verified resume both qualify;
     // an untrusted prefix was already discarded by reusable_prefix().
     let mut written_from_zero = existing == 0 || trusted;
+    let mut version: VersionTag = initial_version;
     // Bound the loop: an origin dribbling tiny 206 bodies, or flip-flopping on
     // range metadata, cannot keep the download alive without limit. A restart
     // is permitted once, to salvage a stale file, then any further mismatch
@@ -132,12 +159,50 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
             // byte on disk came from allowlisted, verified range responses, so
             // resuming from the existing length is safe. Persist that verified
             // boundary so the next call trusts these bytes across the call.
-            save_verified_length(&path, url, cursor);
+            save_verified_length(&path, url, cursor, &version);
             drop(file);
             return Err(CoreError::Network("too many range requests".into()));
         }
         let end = cursor.saturating_add(CHUNK).saturating_sub(1);
-        let (status, bytes, total) = net::fetch_range(url, allowed, cursor, end)?;
+        let fetched = net::fetch_range(url, allowed, cursor, end);
+        let (status, bytes, total, etag) = match fetched {
+            Ok(f) => f,
+            Err(e) => {
+                // A transport failure after verified bytes must preserve those
+                // bytes' resume boundary. Otherwise the next call discards a
+                // trusted prefix and refetches from zero forever on a flaky
+                // origin. Offset zero has nothing worth saving.
+                if cursor > 0 {
+                    save_verified_length(&path, url, cursor, &version);
+                }
+                drop(file);
+                return Err(e);
+            }
+        };
+        // First authoritative ETag pins the version for the whole download. A
+        // later response disagreeing means the resource changed mid-download:
+        // restart instead of splicing two versions into one file.
+        if version.is_none() {
+            version = etag.clone();
+        } else if etag.is_some() && etag != version {
+            if !may_restart(restarts) {
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                clear_verified_length(&path);
+                return Err(CoreError::Network(
+                    "remote resource version changed during download".into(),
+                ));
+            }
+            restarts += 1;
+            drop(file);
+            std::fs::remove_file(&path)?;
+            clear_verified_length(&path);
+            version = etag;
+            file = OpenOptions::new().create(true).append(true).open(&path)?;
+            cursor = 0;
+            written_from_zero = true;
+            continue;
+        }
         match status {
             416 => match decide_416(cursor, total, written_from_zero) {
                 Range416Decision::Complete => break,
@@ -213,9 +278,15 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
         }
     }
     file.flush()?;
+    drop(file);
     // Completion clears the resume marker: a finished file needs no sidecar,
-    // and verify_file() can validate it independently.
+    // and verify_file() can validate it independently. Clear it on the .part
+    // path — that is where the sidecar was written throughout this call.
     clear_verified_length(&path);
+    // Publish atomically: the final path switches from the old copy to the
+    // complete new one in a single rename. A concurrent reader sees either the
+    // whole previous file or the whole new file, never a partial replacement.
+    std::fs::rename(&path, &final_path)?;
     Ok(cursor)
 }
 
@@ -230,17 +301,18 @@ fn fs_metadata_len(path: &Path) -> Result<u64> {
 /// this, unverified bytes would be mixed with fresh ranges and then blessed by
 /// save_verified_length at the request limit, so a later call would treat a
 /// bogus prefix as trusted.
-fn reusable_prefix(path: &Path, url: &str) -> Result<(u64, bool)> {
+fn reusable_prefix(path: &Path, url: &str) -> Result<(u64, bool, VersionTag)> {
     if !path.exists() {
-        return Ok((0, false));
+        return Ok((0, false, None));
     }
-    let len = fs_metadata_len(path)?;
-    if verified_length(path, url) == Some(len) {
-        return Ok((len, true));
+    match verified_length(path, url) {
+        Some((len, version)) => Ok((len, true, version)),
+        None => {
+            drop(std::fs::remove_file(path));
+            clear_verified_length(path);
+            Ok((0, false, None))
+        }
     }
-    drop(std::fs::remove_file(path));
-    clear_verified_length(path);
-    Ok((0, false))
 }
 
 /// Sidecar next to a download: the byte count this app verified for a given
@@ -257,33 +329,42 @@ fn resume_sidecar(path: &Path) -> std::path::PathBuf {
     p
 }
 
+/// In-progress downloads live beside their final name. The `.part` suffix
+/// keeps a complete file intact while a retry replaces it.
+fn part_path(final_path: &Path) -> std::path::PathBuf {
+    let mut p = final_path.to_path_buf();
+    let name = final_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("download.mp4");
+    p.set_file_name(format!("{}.part", name));
+    p
+}
+
 fn url_fingerprint(url: &str) -> String {
     let digest = Sha256::digest(url.as_bytes());
     hex::encode(digest)
 }
 
-/// A sidecar is trusted only if it parses to (`fingerprint`, `len`) AND the
-/// media file currently holds exactly `len` bytes. Any mismatch means the
-/// bytes may be foreign, so they are treated as untrusted and restarted.
-fn verified_length(path: &Path, url: &str) -> Option<u64> {
+/// A sidecar is trusted only if it parses to (`fingerprint`, `len`[, `etag`])
+/// AND the media file currently holds exactly `len` bytes. Any mismatch means
+/// the bytes may be foreign, so they are treated as untrusted and restarted.
+/// The optional ETag identifies the remote version those bytes came from.
+fn verified_length(path: &Path, url: &str) -> Option<(u64, VersionTag)> {
     let raw = std::fs::read_to_string(resume_sidecar(path)).ok()?;
-    let mut parts = raw.trim().splitn(2, ' ');
+    let mut parts = raw.trim().splitn(3, ' ');
     let fingerprint = parts.next()?;
     let len: u64 = parts.next()?.parse().ok()?;
+    let version = parts.next().filter(|v| !v.is_empty()).map(str::to_string);
     if fingerprint != url_fingerprint(url) {
         return None;
     }
     let actual = fs_metadata_len(path).ok()?;
     if actual == len {
-        Some(len)
+        Some((len, version))
     } else {
         None
     }
-}
-
-fn save_verified_length(path: &Path, url: &str, len: u64) {
-    let body = format!("{} {}", url_fingerprint(url), len);
-    let _ = std::fs::write(resume_sidecar(path), body);
 }
 
 fn clear_verified_length(path: &Path) {
@@ -387,7 +468,7 @@ mod tests {
         // No file at all: start from zero, nothing to trust.
         assert_eq!(
             reusable_prefix(&path, "https://a.example/v").unwrap(),
-            (0, false)
+            (0, false, None)
         );
 
         // A file with no matching sidecar is foreign/untrusted: it is deleted
@@ -395,17 +476,19 @@ mod tests {
         std::fs::write(&path, b"foreign-bytes").unwrap();
         assert_eq!(
             reusable_prefix(&path, "https://a.example/v").unwrap(),
-            (0, false)
+            (0, false, None)
         );
         assert!(!path.exists());
 
         // A file whose sidecar matches this URL and length is app-verified and
         // reused; written_from_zero must then be true so an unknown-total 416
-        // can complete it.
+        // can complete it. Its ETag version is restored too.
         std::fs::write(&path, b"verified-bytes").unwrap();
-        save_verified_length(&path, "https://a.example/v", 14);
-        let (len, trusted) = reusable_prefix(&path, "https://a.example/v").unwrap();
+        let tag = Some("v1".to_string());
+        save_verified_length(&path, "https://a.example/v", 14, &tag);
+        let (len, trusted, restored_tag) = reusable_prefix(&path, "https://a.example/v").unwrap();
         assert_eq!((len, trusted), (14, true));
+        assert_eq!(restored_tag, tag);
         assert!(len == 0 || trusted); // written_from_zero invariant
 
         clear_verified_length(&path);
@@ -424,9 +507,13 @@ mod tests {
         // No sidecar: existing bytes are untrusted.
         assert_eq!(verified_length(&path, "https://a.example/v"), None);
 
-        save_verified_length(&path, "https://a.example/v", 10);
-        // Right URL and right length: trusted across calls.
-        assert_eq!(verified_length(&path, "https://a.example/v"), Some(10));
+        let tag = Some("etag-1".to_string());
+        save_verified_length(&path, "https://a.example/v", 10, &tag);
+        // Right URL, length and version: trusted across calls with its ETag.
+        assert_eq!(
+            verified_length(&path, "https://a.example/v"),
+            Some((10, tag.clone()))
+        );
         // Different URL at the same length: not trusted (source changed).
         assert_eq!(verified_length(&path, "https://b.example/v"), None);
 
