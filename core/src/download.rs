@@ -6,9 +6,11 @@ use crate::net;
 use crate::sanitize::clean_text;
 use crate::storage::confined_path;
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 // Each range request carries fresh TLS/HTTP headers and a remote round trip.
 // A 1 MiB chunk meant ~33 sequential requests for a typical 30 MiB file on a
@@ -111,6 +113,7 @@ fn may_restart(restarts: u32) -> bool {
 /// resume — instead it restarts from zero. `None` origins fall back to the
 /// URL+length check (they expose no version to compare).
 type VersionTag = Option<String>;
+type RangeReply = (u16, Vec<u8>, u64, VersionTag);
 
 /// Save the resume boundary together with the remote version the bytes came
 /// from. Keeping the ETag prevents an unchanged-length resource swap from
@@ -124,6 +127,30 @@ fn save_verified_length(path: &Path, url: &str, len: u64, version: &VersionTag) 
     let _ = std::fs::write(resume_sidecar(path), body);
 }
 
+static ACTIVE_DOWNLOADS: LazyLock<Mutex<HashSet<PathBuf>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct DownloadReservation(PathBuf);
+
+impl DownloadReservation {
+    fn acquire(path: &Path) -> Result<Self> {
+        let mut active = ACTIVE_DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner());
+        if !active.insert(path.to_owned()) {
+            return Err(CoreError::Storage("download already in progress".into()));
+        }
+        Ok(Self(path.to_owned()))
+    }
+}
+
+impl Drop for DownloadReservation {
+    fn drop(&mut self) {
+        ACTIVE_DOWNLOADS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
+
 /// Download one https resource into `root/<safe name>`. The download is built
 /// in a sibling `.part` file and renamed onto the final path only on success:
 /// a retry of an already-complete item can therefore never delete the good
@@ -135,7 +162,18 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
         return Err(CoreError::HostNotAllowed(url.to_string()));
     }
     let final_path = media_path(root, title)?;
-    let path = part_path(&final_path);
+    download_to(&final_path, url, |start, end| {
+        net::fetch_range(url, allowed, start, end)
+    })
+}
+
+fn download_to(
+    final_path: &Path,
+    url: &str,
+    mut fetch: impl FnMut(u64, u64) -> Result<RangeReply>,
+) -> Result<u64> {
+    let _reservation = DownloadReservation::acquire(final_path)?;
+    let path = part_path(final_path);
     let (existing, trusted, initial_version) = reusable_prefix(&path, url)?;
     let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
     let mut cursor = existing;
@@ -164,7 +202,7 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
             return Err(CoreError::Network("too many range requests".into()));
         }
         let end = cursor.saturating_add(CHUNK).saturating_sub(1);
-        let fetched = net::fetch_range(url, allowed, cursor, end);
+        let fetched = fetch(cursor, end);
         let (status, bytes, total, etag) = match fetched {
             Ok(f) => f,
             Err(e) => {
@@ -182,22 +220,21 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
         // First authoritative ETag pins the version for the whole download. A
         // later response disagreeing means the resource changed mid-download:
         // restart instead of splicing two versions into one file.
-        if version.is_none() {
-            version = etag.clone();
-        } else if etag.is_some() && etag != version {
+        // A full 200 replaces the prefix, so it needs no version match.
+        if matches!(status, 206 | 416) && version.is_some() && etag != version {
             if !may_restart(restarts) {
                 drop(file);
                 let _ = std::fs::remove_file(&path);
                 clear_verified_length(&path);
                 return Err(CoreError::Network(
-                    "remote resource version changed during download".into(),
+                    "remote resource version could not be verified during download".into(),
                 ));
             }
             restarts += 1;
             drop(file);
             std::fs::remove_file(&path)?;
             clear_verified_length(&path);
-            version = etag;
+            version = None;
             file = OpenOptions::new().create(true).append(true).open(&path)?;
             cursor = 0;
             written_from_zero = true;
@@ -234,6 +271,7 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                     clear_verified_length(&path);
                     file = OpenOptions::new().create(true).append(true).open(&path)?;
                     cursor = 0;
+                    version = None;
                     written_from_zero = true;
                 }
             },
@@ -259,6 +297,9 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
             206 => {
                 if bytes.is_empty() {
                     break;
+                }
+                if version.is_none() {
+                    version = etag;
                 }
                 file.write_all(&bytes)?;
                 cursor += bytes.len() as u64;
@@ -286,7 +327,7 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
     // Publish atomically: the final path switches from the old copy to the
     // complete new one in a single rename. A concurrent reader sees either the
     // whole previous file or the whole new file, never a partial replacement.
-    std::fs::rename(&path, &final_path)?;
+    std::fs::rename(&path, final_path)?;
     Ok(cursor)
 }
 
@@ -391,6 +432,91 @@ pub fn verify_file(root: &Path, title: &str) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untagged_range_or_eof_restarts_a_tagged_download() {
+        let root = std::env::temp_dir().join(format!("download-version-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let url = "https://media.example.invalid/video";
+        for status in [206, 416] {
+            let path = root.join(format!("{status}.mp4"));
+            let mut replies = [
+                (0, (206, b"old".to_vec(), 6, Some("v1".into()))),
+                (
+                    3,
+                    (
+                        status,
+                        if status == 416 {
+                            vec![]
+                        } else {
+                            b"bad".to_vec()
+                        },
+                        if status == 416 { 3 } else { 6 },
+                        None,
+                    ),
+                ),
+                (0, (200, b"replacement".to_vec(), 0, None)),
+            ]
+            .into_iter();
+            let len = download_to(&path, url, |start, _| {
+                let (expected, reply) = replies.next().expect("unexpected range request");
+                assert_eq!(start, expected);
+                Ok(reply)
+            })
+            .unwrap();
+            assert_eq!(len, 11);
+            assert_eq!(std::fs::read(path).unwrap(), b"replacement");
+            assert!(replies.next().is_none());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn matching_ranges_resume_and_full_responses_replace_the_prefix() {
+        let root = std::env::temp_dir().join(format!("download-resume-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let url = "https://media.example.invalid/video";
+        for (status, tag, expected) in [
+            (206, "v1", b"oldnew".as_slice()),
+            (200, "v2", b"new".as_slice()),
+        ] {
+            let path = root.join(format!("{status}.mp4"));
+            let part = part_path(&path);
+            std::fs::write(&part, b"old").unwrap();
+            save_verified_length(&part, url, 3, &Some("v1".into()));
+            let len = download_to(&path, url, |start, _| {
+                assert_eq!(start, 3);
+                Ok((status, b"new".to_vec(), 6, Some(tag.into())))
+            })
+            .unwrap();
+            assert_eq!(len, expected.len() as u64);
+            assert_eq!(std::fs::read(path).unwrap(), expected);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn active_target_rejects_duplicate_but_allows_a_later_download() {
+        let root =
+            std::env::temp_dir().join(format!("download-reservation-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("clip.mp4");
+        let other = root.join("other.mp4");
+        let url = "https://media.example.invalid/video";
+        let reply = |_, _| Ok((200, b"body".to_vec(), 0, None));
+        download_to(&path, url, |start, end| {
+            assert!(matches!(
+                download_to(&path, url, |_, _| panic!("duplicate must not fetch")),
+                Err(CoreError::Storage(_)),
+            ));
+            assert_eq!(download_to(&other, url, reply).unwrap(), 4);
+            reply(start, end)
+        })
+        .unwrap();
+        assert_eq!(download_to(&path, url, reply).unwrap(), 4);
+        assert_eq!(std::fs::read(path).unwrap(), b"body");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn unsafe_title_is_confined() {

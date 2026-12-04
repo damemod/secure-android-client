@@ -92,6 +92,7 @@ fun PlayerScreen(
     var locked by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(false) }
     var brightness by remember { mutableStateOf(-1f) }
+    val fullscreen = rememberFullscreenControl(activity)
 
     DisposableEffect(player) {
         onDispose {
@@ -123,6 +124,7 @@ fun PlayerScreen(
             locked = locked,
             muted = muted,
             brightness = brightness,
+            fullscreen = fullscreen,
             onBack = onBack,
             onSpeed = {
                 val current = player.playbackParameters.speed
@@ -164,6 +166,7 @@ fun LocalPlayerScreen(
     var locked by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(false) }
     var brightness by remember { mutableStateOf(-1f) }
+    val fullscreen = rememberFullscreenControl(activity)
 
     DisposableEffect(player) {
         onDispose {
@@ -193,6 +196,7 @@ fun LocalPlayerScreen(
             locked = locked,
             muted = muted,
             brightness = brightness,
+            fullscreen = fullscreen,
             onBack = onBack,
             onSpeed = {
                 val current = player.playbackParameters.speed
@@ -227,6 +231,7 @@ private fun BoxScope.PlayerChrome(
     locked: Boolean,
     muted: Boolean,
     brightness: Float,
+    fullscreen: FullscreenControl,
     onBack: () -> Unit,
     onSpeed: () -> Unit,
     onMute: () -> Unit,
@@ -272,7 +277,7 @@ private fun BoxScope.PlayerChrome(
             onSpeed = onSpeed,
             onMute = onMute,
         )
-        FullscreenToggle()
+        FullscreenToggle(fullscreen)
     }
     // Left-edge strip: vertical drag maps to screen brightness, with the lock
     // button centred in the same strip. Drag detection ignores taps, so the
@@ -342,21 +347,31 @@ private fun PlayerOptionsMenu(
 /** Switches between portrait and landscape without recreating the Activity.
  * configChanges in the manifest keeps the ExoPlayer instance alive across the
  * rotation; the previous orientation is restored when the player closes. */
+private data class FullscreenControl(val landscape: Boolean, val toggle: () -> Unit)
+
 @Composable
-private fun FullscreenToggle() {
-    val activity = LocalContext.current as? Activity
-    var landscape by remember { mutableStateOf(false) }
+private fun rememberFullscreenControl(activity: Activity?): FullscreenControl {
+    var landscape by remember(activity) { mutableStateOf(false) }
     DisposableEffect(activity) {
-        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER }
+        val previousOrientation = activity?.requestedOrientation
+        onDispose {
+            if (previousOrientation != null) activity?.requestedOrientation = previousOrientation
+        }
     }
-    IconButton(onClick = {
+    return FullscreenControl(landscape) {
         landscape = !landscape
         activity?.requestedOrientation = if (landscape) {
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_USER
         }
-    }) {
+    }
+}
+
+@Composable
+private fun FullscreenToggle(fullscreen: FullscreenControl) {
+    val landscape = fullscreen.landscape
+    IconButton(onClick = fullscreen.toggle) {
         Icon(
             imageVector = if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
             contentDescription = stringResource(if (landscape) R.string.exit_fullscreen else R.string.fullscreen),
