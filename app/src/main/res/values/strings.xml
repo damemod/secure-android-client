@@ -279,4 +279,12 @@
     <string name="metadata_author_value">Author: %1$s</string>
     <string name="blocked_tags">Blocked tags</string>
     <string name="blocked_authors">Blocked authors</string>
+    <string name="metadata_author_label">Author</string>
+    <string name="metadata_tag_label">Tag</string>
+    <string name="subscription_limit_hint">Cannot add this subscription. Check the name or subscription limit.</string>
+    <string name="block_limit_hint">Already blocked, or this rule cannot be added.</string>
+    <string name="subscriptions_filter">Filter subscriptions on this device</string>
+    <string name="subscriptions_all">All</string>
+    <string name="subscriptions_no_matches">No subscriptions match these filters.</string>
+    <string name="blocked_keywords_title">Blocked keywords</string>
 </resources>

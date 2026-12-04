@@ -15,6 +15,21 @@ internal object Subscriptions {
                 it.manifest.site?.endpoints?.containsKey("search") == true
         }
 
+    /** Filters only the user's local subscription list; it never sends a query. */
+    fun filter(
+        items: List<Subscription>,
+        sourceNames: Map<String, String>,
+        query: String,
+        kind: String,
+    ): List<Subscription> {
+        val needle = BlockedContent.metadataKey(query)
+        return items.filter {
+            (kind == "all" || it.kind == kind) &&
+                (needle.isEmpty() || BlockedContent.metadataKey(it.name).contains(needle) ||
+                    BlockedContent.metadataKey(sourceNames[it.sourceId] ?: it.sourceId).contains(needle))
+        }
+    }
+
     fun add(items: List<Subscription>, sourceId: String, kind: String, name: String): List<Subscription> {
         if (kind !in setOf("tag", "author") || sourceId.isBlank() || sourceId.length > 80) return items
         if (name.length > 1024) return items

@@ -52,6 +52,22 @@ class SubscriptionsTest {
     }
 
     @Test
+    fun localFilterFindsNamesAndSourcesWithoutChangingOrderOrSavedItems() {
+        val items = listOf(
+            Subscription("source.one", "tag", "Ｓｃｉｅｎｃｅ"),
+            Subscription("source.two", "author", "Alice"),
+            Subscription("source.one", "author", "Sam"),
+        )
+        val sources = mapOf("source.one" to "Demo Library", "source.two" to "Other")
+        assertEquals(listOf(items[0]), Subscriptions.filter(items, sources, "science", "all"))
+        assertEquals(listOf(items[2]), Subscriptions.filter(items, sources, "DEMO", "author"))
+        assertEquals(listOf(items[1], items[2]), Subscriptions.filter(items, sources, "", "author"))
+        assertTrue(Subscriptions.filter(items, sources, "missing", "tag").isEmpty())
+        assertEquals(listOf(items[1]), Subscriptions.filter(items, mapOf("source.one" to "Demo"), "source.two", "all"))
+        assertEquals(3, items.size)
+    }
+
+    @Test
     fun subscriptionsAreBounded() {
         val items = (1..Subscriptions.MAX).fold(emptyList<com.ygsandbox.secureclient.domain.model.Subscription>()) { acc, n ->
             Subscriptions.add(acc, "source.one", "tag", "tag$n")

@@ -177,8 +177,12 @@ fun AppScreen(
                                 onSearchMetadata = vm::searchMetadata,
                                 onSubscribe = vm::subscribe,
                                 onBlockMetadata = vm::blockMetadata,
+                                onUnsubscribe = vm::removeSubscription,
+                                canSearchMetadata = state.activePlugin?.manifest?.site?.endpoints?.containsKey("search") == true,
                                 subscriptions = state.settings.subscriptions,
                                 sourceId = state.activePluginId,
+                                blockedTags = state.settings.blockedTags,
+                                blockedAuthors = state.settings.blockedAuthors,
                             )
                         } else {
                             // Dispose the previous screen before drawing the new

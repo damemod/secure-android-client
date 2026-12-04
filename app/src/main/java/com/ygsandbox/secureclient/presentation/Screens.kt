@@ -83,6 +83,8 @@ import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
+import com.ygsandbox.secureclient.domain.model.Subscription
+import com.ygsandbox.secureclient.domain.usecase.Subscriptions
 import com.ygsandbox.secureclient.domain.usecase.BlockedContent
 import com.ygsandbox.secureclient.presentation.components.SkeletonGrid
 import com.ygsandbox.secureclient.presentation.components.TactileButton
@@ -709,7 +711,7 @@ private fun formatBytes(total: Long): String = when {
     else -> stringResource(R.string.size_mb, total / (1024 * 1024))
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(
     detail: Detail,
@@ -725,39 +727,66 @@ fun DetailScreen(
     onSearchMetadata: (String) -> Unit,
     onSubscribe: (String, String) -> Unit,
     onBlockMetadata: (String, String) -> Unit,
-    subscriptions: List<com.ygsandbox.secureclient.domain.model.Subscription>,
+    onUnsubscribe: (Subscription) -> Unit,
+    subscriptions: List<Subscription>,
     sourceId: String,
+    canSearchMetadata: Boolean,
+    blockedTags: List<String>,
+    blockedAuthors: List<String>,
 ) {
     var selectedMetadata by remember(detail.id) { mutableStateOf<Pair<String, String>?>(null) }
     selectedMetadata?.let { (kind, value) ->
-        val subscribed = subscriptions.any {
+        val subscribed = subscriptions.firstOrNull {
             it.sourceId == sourceId && it.kind == kind &&
                 BlockedContent.metadataKey(it.name) == BlockedContent.metadataKey(value)
         }
-        AlertDialog(
-            onDismissRequest = { selectedMetadata = null },
-            title = { Text(value) },
-            text = { Text(stringResource(R.string.metadata_action_hint)) },
-            confirmButton = {
-                TextButton(onClick = { selectedMetadata = null; onSearchMetadata(value) }) {
-                    Text(stringResource(R.string.metadata_search))
+        val maySubscribe = subscribed != null ||
+            Subscriptions.add(subscriptions, sourceId, kind, value) != subscriptions
+        val blocked = if (kind == "tag") blockedTags else blockedAuthors
+        val mayBlock = BlockedContent.addMetadata(blocked, value) != blocked
+        ModalBottomSheet(onDismissRequest = { selectedMetadata = null }) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    stringResource(if (kind == "author") R.string.metadata_author_label else R.string.metadata_tag_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(value, style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.metadata_action_hint), style = MaterialTheme.typography.bodyMedium)
+                FilledTonalButton(
+                    onClick = { selectedMetadata = null; onSearchMetadata(value) },
+                    enabled = canSearchMetadata,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.metadata_search)) }
+                if (!canSearchMetadata) {
+                    Text(stringResource(R.string.subscription_source_unavailable), style = MaterialTheme.typography.bodySmall)
                 }
-            },
-            dismissButton = {
-                Column {
-                    TextButton(enabled = !subscribed, onClick = {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
                         selectedMetadata = null
-                        onSubscribe(kind, value)
-                    }) { Text(stringResource(if (subscribed) R.string.subscribed else R.string.subscribe)) }
-                    TextButton(onClick = { selectedMetadata = null; onBlockMetadata(kind, value) }) {
-                        Text(stringResource(R.string.metadata_block))
-                    }
-                    TextButton(onClick = { selectedMetadata = null }) {
-                        Text(stringResource(R.string.cancel))
-                    }
+                        if (subscribed == null) onSubscribe(kind, value) else onUnsubscribe(subscribed)
+                    },
+                    enabled = maySubscribe,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(if (subscribed == null) R.string.subscribe else R.string.subscription_remove)) }
+                if (!maySubscribe) {
+                    Text(stringResource(R.string.subscription_limit_hint), style = MaterialTheme.typography.bodySmall)
                 }
-            },
-        )
+                TextButton(
+                    onClick = { selectedMetadata = null; onBlockMetadata(kind, value) },
+                    enabled = mayBlock,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.metadata_block), color = if (mayBlock) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (!mayBlock) {
+                    Text(stringResource(R.string.block_limit_hint), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
     // Put the source closest to the user's preferred quality first, so the
     // first play button honors the setting; ties keep the original order.

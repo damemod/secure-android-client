@@ -4,13 +4,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.usecase.BlockedContent
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BlockedContentDialog(
     terms: List<String>,
@@ -48,57 +52,61 @@ internal fun BlockedContentDialog(
             draft = ""
         }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.content_blocking)) },
-        text = {
-            Column(
-                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(stringResource(R.string.content_blocking_hint))
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it.take(BlockedContent.MAX_INPUT_LENGTH) },
-                    label = { Text(stringResource(R.string.block_keyword)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { add() }),
-                    supportingText = {
-                        Text(stringResource(R.string.block_keywords_count, terms.size, BlockedContent.MAX_TERMS))
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(stringResource(R.string.content_blocking), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.content_blocking_hint), style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it.take(BlockedContent.MAX_INPUT_LENGTH) },
+                label = { Text(stringResource(R.string.block_keyword)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { add() }),
+                supportingText = {
+                    Text(stringResource(R.string.block_keywords_count, terms.size, BlockedContent.MAX_TERMS))
+                },
+            )
+            FilledTonalButton(onClick = add, enabled = canAdd) {
+                Text(stringResource(R.string.block_add))
+            }
+            if (terms.isNotEmpty()) {
+                Text(stringResource(R.string.blocked_keywords_title), style = MaterialTheme.typography.titleSmall)
+            }
+            terms.forEach { term ->
+                ListItem(
+                    headlineContent = { Text(term) },
+                    trailingContent = {
+                        IconButton(onClick = { onRemove(term) }) {
+                            Icon(Icons.Filled.Close, stringResource(R.string.block_remove, term))
+                        }
                     },
                 )
-                FilledTonalButton(onClick = add, enabled = canAdd) {
-                    Text(stringResource(R.string.block_add))
-                }
-                terms.forEach { term ->
-                    ListItem(
-                        headlineContent = { Text(term) },
-                        trailingContent = {
-                            IconButton(onClick = { onRemove(term) }) {
-                                Icon(Icons.Filled.Close, stringResource(R.string.block_remove, term))
-                            }
-                        },
-                    )
-                }
-                listOf("tag" to tags, "author" to authors).forEach { (kind, values) ->
-                    if (values.isNotEmpty()) {
-                        Text(stringResource(if (kind == "tag") R.string.blocked_tags else R.string.blocked_authors))
-                        values.forEach { value ->
-                            ListItem(
-                                headlineContent = { Text(value) },
-                                trailingContent = {
-                                    IconButton(onClick = { onRemoveMetadata(kind, value) }) {
-                                        Icon(Icons.Filled.Close, stringResource(R.string.block_remove, value))
-                                    }
-                                },
-                            )
-                        }
+            }
+            listOf("tag" to tags, "author" to authors).forEach { (kind, values) ->
+                if (values.isNotEmpty()) {
+                    Text(stringResource(if (kind == "tag") R.string.blocked_tags else R.string.blocked_authors))
+                    values.forEach { value ->
+                        ListItem(
+                            headlineContent = { Text(value) },
+                            trailingContent = {
+                                IconButton(onClick = { onRemoveMetadata(kind, value) }) {
+                                    Icon(Icons.Filled.Close, stringResource(R.string.block_remove, value))
+                                }
+                            },
+                        )
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.browse_filters_done)) } },
-    )
+        }
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+        ) { Text(stringResource(R.string.browse_filters_done)) }
+    }
 }

@@ -164,6 +164,9 @@ Tapping a detail tag or author opens local actions. A subscription stores the
 name, type, and source ID on the device. Opening it runs a normal search on its
 original enabled, confirmed source; it is a search shortcut, not a background
 feed or notification. Search results depend on the source search endpoint.
+The subscription screen can filter its local list by name, source, or type
+without sending a request. A subscription can be removed from that screen or
+directly from the tag or author action panel.
 
 Block actions match normalized tag or author names exactly and can be removed
 under Settings → Content blocking. List blocking uses `cardBadge` and
