@@ -2,7 +2,6 @@ package com.ygsandbox.secureclient.core
 
 import android.content.Context
 import android.content.res.Configuration
-import android.os.Build
 import java.util.Locale
 
 /** Manual locale selection without AppCompat. "system" follows the device;
@@ -26,12 +25,8 @@ object LocaleHelper {
         Locale.setDefault(locale)
         val config = Configuration(context.resources.configuration)
         config.setLocale(locale)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            context.createConfigurationContext(config)
-        } else {
-            @Suppress("DEPRECATION")
-            context.resources.updateConfiguration(config, context.resources.displayMetrics)
-            context
-        }
+        // minSdk 31: createConfigurationContext is always available; the
+        // deprecated updateConfiguration branch can never be reached.
+        return context.createConfigurationContext(config)
     }
 }

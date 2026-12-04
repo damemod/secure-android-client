@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -377,11 +378,37 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                         keyboardType = KeyboardType.Text,
                         imeAction = ImeAction.Search,
                     ),
-                    keyboardActions = KeyboardActions(onSearch = { vm.submitSearch(text) }),
+                    keyboardActions = KeyboardActions(onSearch = { vm.submitSearch(text, recordHistory = true) }),
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                FilledTonalButton(onClick = { vm.submitSearch(text) }) { Text(stringResource(R.string.search)) }
+                FilledTonalButton(onClick = { vm.submitSearch(text, recordHistory = true) }) {
+                    Text(stringResource(R.string.search))
+                }
+            }
+            if (state.searchHistory.isNotEmpty()) {
+                LazyRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        AssistChip(
+                            onClick = vm::onClearSearchHistory,
+                            label = { Text(stringResource(R.string.clear_search_history)) },
+                            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                        )
+                    }
+                    items(state.searchHistory, key = { it }) { recent ->
+                        AssistChip(
+                            onClick = {
+                                text = recent
+                                vm.submitSearch(recent)
+                            },
+                            label = { Text(recent) },
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        )
+                    }
+                }
             }
         }
         if (state.plugins.isNotEmpty()) {
@@ -450,6 +477,13 @@ fun HistoryScreen(state: AppState, vm: AppViewModel) {
 
 @Composable
 fun DownloadScreen(state: AppState, vm: AppViewModel) {
+    // Search and sort are transient view state: resetting on tab recreation is
+    // intentional and keeps them out of persisted app state.
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(DownloadPresentation.SORT_RECENT) }
+    val shown = remember(state.downloads, query, sort) {
+        DownloadPresentation.transform(state.downloads, query, sort)
+    }
     Column(Modifier.fillMaxSize()) {
         Text(
             stringResource(R.string.offline_library),
@@ -459,46 +493,79 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
         if (state.downloads.isEmpty()) {
             EmptyState(onAddSource = { vm.onTab(Tab.Home) })
         } else {
-            LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
-                items(state.downloads, key = { it.title }) { record ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text(stringResource(R.string.offline_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = if (query.isEmpty()) null else {
+                    { IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = null) } }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            )
+            LazyRow(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(DownloadPresentation.sortOptions, key = { it.id }) { option ->
+                    FilterChip(
+                        selected = sort == option.id,
+                        onClick = { sort = option.id },
+                        label = { Text(stringResource(option.label)) },
+                        leadingIcon = if (sort == option.id) {
+                            { Icon(Icons.Filled.Check, contentDescription = null) }
+                        } else null,
+                    )
+                }
+            }
+            if (shown.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.offline_empty_search), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
+                    items(shown, key = { it.title }) { record ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(46.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                             ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(22.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(46.dp),
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(22.dp))
+                                    }
                                 }
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(record.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                                Text(
-                                    stringResource(R.string.quality_size, record.quality, formatBytes(record.total)),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            TactileIconButton(
-                                onClick = { vm.playDownloaded(record.title) },
-                                contentDescription = stringResource(R.string.play_offline),
-                            ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                            }
-                            TactileIconButton(
-                                onClick = { vm.removeDownload(record.title) },
-                                contentDescription = stringResource(R.string.remove_offline),
-                            ) {
-                                Icon(Icons.Filled.Delete, contentDescription = null)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(record.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                                    Text(
+                                        stringResource(R.string.quality_size, record.quality, formatBytes(record.total)),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                TactileIconButton(
+                                    onClick = { vm.playDownloaded(record.title) },
+                                    contentDescription = stringResource(R.string.play_offline),
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                                }
+                                TactileIconButton(
+                                    onClick = { vm.removeDownload(record.title) },
+                                    contentDescription = stringResource(R.string.remove_offline),
+                                ) {
+                                    Icon(Icons.Filled.Delete, contentDescription = null)
+                                }
                             }
                         }
                     }

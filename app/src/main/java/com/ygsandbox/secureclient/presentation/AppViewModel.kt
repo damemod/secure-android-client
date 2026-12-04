@@ -13,6 +13,7 @@ import com.ygsandbox.secureclient.domain.repository.ClientRepository
 import com.ygsandbox.secureclient.domain.store.FavoriteStatusStore
 import com.ygsandbox.secureclient.domain.store.LayoutPrefsStore
 import com.ygsandbox.secureclient.domain.store.OnboardingStore
+import com.ygsandbox.secureclient.domain.store.SearchHistoryStore
 import com.ygsandbox.secureclient.domain.usecase.ApplyFeaturePlugins
 import com.ygsandbox.secureclient.domain.usecase.BuildFetchOptions
 import com.ygsandbox.secureclient.domain.usecase.FilterWatched
@@ -52,6 +53,7 @@ class AppViewModel(
     private val favoriteStatusStore: FavoriteStatusStore,
     private val onboardingStore: OnboardingStore,
     private val layoutPrefsStore: LayoutPrefsStore,
+    private val searchHistoryStore: SearchHistoryStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AppState())
@@ -97,6 +99,7 @@ class AppViewModel(
         val layoutDensity: String,
         val documentCacheEnabled: Boolean,
         val relayCacheShared: Boolean,
+        val searchHistory: List<String>,
     )
 
     init {
@@ -116,6 +119,7 @@ class AppViewModel(
                         layoutDensity = layoutPrefsStore.density(),
                         documentCacheEnabled = repo.isDocumentCacheEnabled(),
                         relayCacheShared = repo.isRelayCacheShared(),
+                        searchHistory = searchHistoryStore.all(),
                     )
                 }
             }
@@ -140,6 +144,7 @@ class AppViewModel(
                             layoutDensity = data.layoutDensity,
                             documentCacheEnabled = data.documentCacheEnabled,
                             relayCacheShared = data.relayCacheShared,
+                            searchHistory = data.searchHistory,
                         )
                     }
                 },
@@ -236,15 +241,41 @@ class AppViewModel(
         )
     }
 
-    fun submitSearch(query: String, page: Int = 1, bypassCache: Boolean = false) {
+    /** Only an explicit search records history. Re-entry paths (tab restore,
+     * plugin switch, pull-to-refresh) reuse an existing query and must not
+     * reorder it, so recordHistory stays false there. */
+    fun submitSearch(
+        query: String,
+        page: Int = 1,
+        bypassCache: Boolean = false,
+        recordHistory: Boolean = false,
+    ) {
         val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
         _state.update { it.copy(query = query, searchPage = page, tab = Tab.Search) }
+        if (recordHistory && query.isNotBlank()) {
+            viewModelScope.launch(writeDispatcher) {
+                runCatching { searchHistoryStore.record(query) }.fold(
+                    onSuccess = { updated -> _state.update { it.copy(searchHistory = updated) } },
+                    onFailure = { e -> _state.update { it.copy(message = friendlyError(e, R.string.msg_search_history_failed)) } },
+                )
+            }
+        }
         val options = buildFetchOptions(_state.value.settings)
         runIo(
             block = { search(plugin, query, page, options, bypassCache) },
             errorMessage = R.string.msg_search_failed,
             onSuccess = ::applyCards,
         )
+    }
+
+    /** Clear the local query history. Does not touch the current result list. */
+    fun onClearSearchHistory() {
+        viewModelScope.launch(writeDispatcher) {
+            runCatching { searchHistoryStore.clear() }.fold(
+                onSuccess = { _state.update { it.copy(searchHistory = emptyList()) } },
+                onFailure = { e -> _state.update { it.copy(message = friendlyError(e, R.string.msg_search_history_failed)) } },
+            )
+        }
     }
 
     fun nextPage() {

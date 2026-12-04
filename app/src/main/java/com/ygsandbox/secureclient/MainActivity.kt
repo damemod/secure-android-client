@@ -15,6 +15,7 @@ import com.ygsandbox.secureclient.data.DocumentCacheStoreImpl
 import com.ygsandbox.secureclient.data.OnboardingStoreImpl
 import com.ygsandbox.secureclient.data.SharedPrefLayoutPrefsStore
 import com.ygsandbox.secureclient.data.SharedPrefFavoriteStatusStore
+import com.ygsandbox.secureclient.data.SharedPrefSearchHistoryStore
 import com.ygsandbox.secureclient.presentation.AppScreen
 import com.ygsandbox.secureclient.presentation.AppViewModel
 import com.ygsandbox.secureclient.presentation.theme.AppTheme
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
                     favoriteStatusStore = SharedPrefFavoriteStatusStore(this@MainActivity),
                     onboardingStore = OnboardingStoreImpl(this@MainActivity),
                     layoutPrefsStore = SharedPrefLayoutPrefsStore(this@MainActivity),
+                    searchHistoryStore = SharedPrefSearchHistoryStore(this@MainActivity),
                 ) as T
             }
         }

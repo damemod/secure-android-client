@@ -208,4 +208,16 @@
     <string name="filtered_empty_title">没有匹配项</string>
     <string name="filtered_empty_body">当前过滤条件隐藏了全部条目。</string>
     <string name="clear_filters">清除过滤</string>
+
+    <!-- 搜索历史 -->
+    <string name="clear_search_history">清除历史</string>
+    <string name="msg_search_history_failed">更新搜索历史失败</string>
+
+    <!-- 离线库搜索与排序 -->
+    <string name="offline_search_hint">搜索已保存的标题</string>
+    <string name="offline_sort_label">排序</string>
+    <string name="offline_sort_recent">最近添加</string>
+    <string name="offline_sort_title">标题</string>
+    <string name="offline_sort_quality">画质</string>
+    <string name="offline_empty_search">没有匹配的已保存标题。</string>
 </resources>

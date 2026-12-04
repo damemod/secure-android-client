@@ -208,4 +208,16 @@
     <string name="filtered_empty_title">No matches</string>
     <string name="filtered_empty_body">The current filters hide every item.</string>
     <string name="clear_filters">Clear filters</string>
+
+    <!-- Search history -->
+    <string name="clear_search_history">Clear history</string>
+    <string name="msg_search_history_failed">Could not update search history</string>
+
+    <!-- Offline library search and sort -->
+    <string name="offline_search_hint">Search saved titles</string>
+    <string name="offline_sort_label">Sort</string>
+    <string name="offline_sort_recent">Recently added</string>
+    <string name="offline_sort_title">Title</string>
+    <string name="offline_sort_quality">Quality</string>
+    <string name="offline_empty_search">No saved titles match this search.</string>
 </resources>

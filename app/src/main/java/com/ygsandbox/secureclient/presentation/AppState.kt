@@ -31,6 +31,9 @@ data class AppState(
      * real document loads; drives an inline progress cue instead of a dead tap. */
     val detailLoading: Boolean = false,
     val query: String = "",
+    /** Recent local queries, most-recent-first. Stored by SearchHistoryStore in
+     * app-private prefs; used only to prefill the search box. */
+    val searchHistory: List<String> = emptyList(),
     /** Home and Search keep independent pages: returning to a tab restores its
      * own position instead of leaking one tab's page into the other's fetch. */
     val homePage: Int = 1,

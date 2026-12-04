@@ -13,7 +13,10 @@ android {
 
     defaultConfig {
         applicationId = "com.ygsandbox.secureclient"
-        minSdk = 26
+        // Android 12 is the security baseline: explicit android:exported is
+        // enforced, dynamic color is available on every supported device, and
+        // no compatibility branches for pre-12 platform behaviour are needed.
+        minSdk = 31
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
