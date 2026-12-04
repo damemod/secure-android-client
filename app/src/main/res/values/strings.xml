@@ -202,4 +202,10 @@
     <string name="filter_medium">10–30 min</string>
     <string name="filter_long">Over 30 min</string>
     <string name="related_empty">No related titles available for this source.</string>
+
+    <!-- Loading and filtered-empty feedback -->
+    <string name="loading">Loading…</string>
+    <string name="filtered_empty_title">No matches</string>
+    <string name="filtered_empty_body">The current filters hide every item.</string>
+    <string name="clear_filters">Clear filters</string>
 </resources>

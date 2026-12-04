@@ -128,8 +128,12 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
     loop {
         requests = requests.saturating_add(1);
         if requests > MAX_RANGE_REQUESTS {
+            // Keep the partial file: the budget bounds ONE call, not the whole
+            // download. Deleting here would restart a large media file from zero
+            // on the next call and hit the same ceiling again forever. Every
+            // byte on disk came from allowlisted, verified range responses, so
+            // resuming from the existing length is safe.
             drop(file);
-            let _ = std::fs::remove_file(&path);
             return Err(CoreError::Network("too many range requests".into()));
         }
         let end = cursor.saturating_add(CHUNK).saturating_sub(1);

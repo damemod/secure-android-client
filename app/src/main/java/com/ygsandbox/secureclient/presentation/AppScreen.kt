@@ -87,9 +87,13 @@ fun AppScreen(
 
     // The system back key would otherwise finish the activity and leave the
     // app; step out of the current overlay first, matching the on-screen Back.
-    BackHandler(enabled = localTarget != null) { localTarget = null }
-    BackHandler(enabled = localTarget == null && playerTarget != null) { playerTarget = null }
-    BackHandler(enabled = localTarget == null && playerTarget == null && state.detail != null) {
+    // The onboarding flow is also an overlay: back must skip it, not exit the app.
+    BackHandler(enabled = state.showOnboarding) { vm.finishOnboarding() }
+    BackHandler(enabled = !state.showOnboarding && localTarget != null) { localTarget = null }
+    BackHandler(enabled = !state.showOnboarding && localTarget == null && playerTarget != null) {
+        playerTarget = null
+    }
+    BackHandler(enabled = !state.showOnboarding && localTarget == null && playerTarget == null && state.detail != null) {
         vm.closeDetail()
     }
 
@@ -126,53 +130,65 @@ fun AppScreen(
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             val detail = state.detail
-            if (detail != null) {
-                DetailScreen(
-                    detail = detail,
-                    preferredQuality = state.settings.quality,
-                    isFavorite = detail.id in state.favoriteIds,
-                    isWatched = detail.id in state.watchedIds,
-                    loading = state.detailLoading,
-                    onFavorite = { vm.onFavorite(detail.id) },
-                    onWatched = { vm.onWatched(detail.id, it) },
-                    onPlay = vm::playSource,
-                    onDownload = vm::downloadSource,
-                    onOpenRelated = vm::openDetail,
-                )
-            } else {
-                // Directional slide + fade: the new tab follows the direction
-                // of travel in the nav order, which reads as continuous motion
-                // rather than the flat cross-dissolve. A short 1/8-screen shift
-                // keeps it snappy and avoids fighting nested scrolling lists.
-                // The detail overlay above stays outside so it is not replayed.
-                AnimatedContent(
-                    targetState = state.tab,
-                    transitionSpec = {
-                        val forward = targetState.ordinal >= initialState.ordinal
-                        (
-                            slideInHorizontally(animationSpec = tween(260)) { full ->
-                                if (forward) full / 8 else -full / 8
-                            } + fadeIn(animationSpec = tween(200))
-                        ) togetherWith (
-                            slideOutHorizontally(animationSpec = tween(260)) { full ->
-                                if (forward) -full / 8 else full / 8
-                            } + fadeOut(animationSpec = tween(160))
-                        )
-                    },
-                    label = "tab-content",
-                ) { tab ->
-                    when (tab) {
-                        Tab.Home, Tab.Search -> ListingScreen(state = state, vm = vm)
-                        Tab.Favorites -> FavoriteScreen(state = state, vm = vm)
-                        Tab.History -> HistoryScreen(state = state, vm = vm)
-                        Tab.Downloads -> DownloadScreen(state = state, vm = vm)
-                        Tab.Plugins -> PluginScreen(state = state, vm = vm)
-                        Tab.Settings -> SettingsScreen(
-                            state = state,
-                            vm = vm,
-                            currentLanguage = currentLanguage,
-                            onLanguageChanged = onLanguageChanged,
-                        )
+            // Animate the detail layer too: a card tap now reads as pushing into
+            // a detail page rather than an instant swap. Keying on the boolean
+            // (not the Detail instance) avoids replaying the animation when the
+            // optimistic placeholder is replaced by the real document.
+            AnimatedContent(
+                targetState = detail != null,
+                transitionSpec = {
+                    (slideInHorizontally(animationSpec = tween(240)) { it / 12 } + fadeIn(tween(180))) togetherWith
+                        (fadeOut(tween(120)))
+                },
+                label = "detail-layer",
+            ) { showingDetail ->
+                if (showingDetail && detail != null) {
+                    DetailScreen(
+                        detail = detail,
+                        preferredQuality = state.settings.quality,
+                        isFavorite = detail.id in state.favoriteIds,
+                        isWatched = detail.id in state.watchedIds,
+                        loading = state.detailLoading,
+                        onFavorite = { vm.onFavorite(detail.id) },
+                        onWatched = { vm.onWatched(detail.id, it) },
+                        onPlay = vm::playSource,
+                        onDownload = vm::downloadSource,
+                        onOpenRelated = vm::openDetail,
+                    )
+                } else {
+                    // Directional slide + fade: the new tab follows the direction
+                    // of travel in the nav order, which reads as continuous motion
+                    // rather than the flat cross-dissolve. A short 1/8-screen shift
+                    // keeps it snappy and avoids fighting nested scrolling lists.
+                    AnimatedContent(
+                        targetState = state.tab,
+                        transitionSpec = {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            (
+                                slideInHorizontally(animationSpec = tween(260)) { full ->
+                                    if (forward) full / 8 else -full / 8
+                                } + fadeIn(animationSpec = tween(200))
+                            ) togetherWith (
+                                slideOutHorizontally(animationSpec = tween(260)) { full ->
+                                    if (forward) -full / 8 else full / 8
+                                } + fadeOut(animationSpec = tween(160))
+                            )
+                        },
+                        label = "tab-content",
+                    ) { tab ->
+                        when (tab) {
+                            Tab.Home, Tab.Search -> ListingScreen(state = state, vm = vm)
+                            Tab.Favorites -> FavoriteScreen(state = state, vm = vm)
+                            Tab.History -> HistoryScreen(state = state, vm = vm)
+                            Tab.Downloads -> DownloadScreen(state = state, vm = vm)
+                            Tab.Plugins -> PluginScreen(state = state, vm = vm)
+                            Tab.Settings -> SettingsScreen(
+                                state = state,
+                                vm = vm,
+                                currentLanguage = currentLanguage,
+                                onLanguageChanged = onLanguageChanged,
+                            )
+                        }
                     }
                 }
             }

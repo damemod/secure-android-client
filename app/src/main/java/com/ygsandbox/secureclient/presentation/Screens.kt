@@ -2,6 +2,8 @@ package com.ygsandbox.secureclient.presentation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +24,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -49,6 +53,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +62,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ygsandbox.secureclient.R
@@ -172,7 +179,19 @@ private fun CardList(
     }
     Box(Modifier.fillMaxSize().weight(1f)) {
         if (shown.isEmpty() && !loading) {
-            EmptyState(onAddSource = { vm.onTab(Tab.Plugins) })
+            // Distinguish "source returned nothing" from "filters hid everything":
+            // the latter gets a one-tap reset instead of a misleading add-source.
+            val filtered = cards.isNotEmpty() && (
+                effectiveCategory.isNotBlank() || effectiveDuration != CardDurationFilter.ALL
+                )
+            EmptyState(
+                onAddSource = { vm.onTab(Tab.Plugins) },
+                filtered = filtered,
+                onClearFilters = {
+                    vm.onCategorySelected("")
+                    vm.onDurationSelected(CardDurationFilter.ALL)
+                },
+            )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = minCardWidth),
@@ -254,7 +273,11 @@ private fun CardList(
 }
 
 @Composable
-private fun EmptyState(onAddSource: () -> Unit) {
+private fun EmptyState(
+    onAddSource: () -> Unit,
+    filtered: Boolean = false,
+    onClearFilters: () -> Unit = {},
+) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
             Surface(
@@ -265,7 +288,7 @@ private fun EmptyState(onAddSource: () -> Unit) {
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Filled.PlayArrow,
+                        imageVector = if (filtered) Icons.Filled.FilterList else Icons.Filled.PlayArrow,
                         contentDescription = null,
                         modifier = Modifier.size(30.dp),
                     )
@@ -273,18 +296,24 @@ private fun EmptyState(onAddSource: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                stringResource(R.string.empty_title),
+                stringResource(if (filtered) R.string.filtered_empty_title else R.string.empty_title),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                stringResource(R.string.empty_body),
+                stringResource(if (filtered) R.string.filtered_empty_body else R.string.empty_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(18.dp))
-            FilledTonalButton(onClick = onAddSource) { Text(stringResource(R.string.add_source)) }
+            // A filter-driven empty state offers a reset; a genuinely empty
+            // source list offers the add-source action instead.
+            if (filtered) {
+                FilledTonalButton(onClick = onClearFilters) { Text(stringResource(R.string.clear_filters)) }
+            } else {
+                FilledTonalButton(onClick = onAddSource) { Text(stringResource(R.string.add_source)) }
+            }
         }
     }
 }
@@ -335,8 +364,20 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                     onValueChange = { text = it },
                     placeholder = { Text(stringResource(R.string.search_titles)) },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = if (text.isEmpty()) null else {
+                        {
+                            IconButton(onClick = { text = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear_filters))
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Search,
+                    ),
+                    keyboardActions = KeyboardActions(onSearch = { vm.submitSearch(text) }),
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -386,9 +427,11 @@ fun FavoriteScreen(state: AppState, vm: AppViewModel) {
         }
         val favoritesForStatus = if (state.selectedStatus.isBlank()) state.favorites
         else state.favorites.filter { (state.favoriteStatuses[it.id].orEmpty()) == state.selectedStatus }
+        // Saved has its own status filter above; category/duration chips belong
+        // to the listing screens and must not stack a second filter row here.
         CardList(
             state, favoritesForStatus, favoritesForStatus.map { it.id }.toSet(), vm,
-            showPager = false, showLoading = false, showCategories = true, showStatus = true,
+            showPager = false, showLoading = false, showCategories = false, showStatus = true,
         )
     }
 }
@@ -538,7 +581,20 @@ fun DetailScreen(
                         modifier = Modifier.padding(bottom = 12.dp),
                     ) {
                         detail.tags.forEach { tag ->
-                            AssistChip(onClick = {}, label = { Text(tag) })
+                            // Static label, not an AssistChip with a no-op click:
+                            // a tappable-looking chip that does nothing is a
+                            // false affordance. These tags are metadata only.
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ) {
+                                Text(
+                                    tag,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -614,10 +670,13 @@ fun DetailScreen(
                 modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
             )
         }
+        // While the optimistic placeholder is loading, "no related items" is
+        // premature — the real detail has not arrived. Show a neutral cue instead
+        // so the section does not flash an empty state before it is known.
         if (detail.related.isEmpty()) {
             item {
                 Text(
-                    stringResource(R.string.related_empty),
+                    stringResource(if (loading) R.string.loading else R.string.related_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -970,6 +1029,9 @@ fun SettingsScreen(
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
                 var bridge by remember { mutableStateOf(s.bridgeUrl) }
+                // The validated relay URL is owned by state; if it changes
+                // externally (reimport, mode switch) keep the field in sync.
+                LaunchedEffect(s.bridgeUrl) { bridge = s.bridgeUrl }
                 OutlinedTextField(
                     value = bridge,
                     onValueChange = { bridge = it },

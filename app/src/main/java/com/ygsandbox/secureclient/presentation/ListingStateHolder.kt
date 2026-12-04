@@ -69,6 +69,18 @@ class ListingStateHolder {
 
     fun isCurrentThumb(generation: Int): Boolean = generation == thumbGeneration
 
+    /** Drop the source-derived card payload when the active source is removed
+     * or replaced, and advance both generations so any in-flight load or
+     * thumbnail write cannot resurrect its data. The watched/favorite id sets
+     * are user-owned (native-backed) and are deliberately retained — clearing
+     * them would make the next toggle disagree with the persisted state. */
+    fun clearCards() {
+        cardCache.clear()
+        allCards = emptyList()
+        loadGeneration++
+        thumbGeneration++
+    }
+
     data class FavoriteUpdate(
         val ids: Set<String>,
         val cards: List<Card>,

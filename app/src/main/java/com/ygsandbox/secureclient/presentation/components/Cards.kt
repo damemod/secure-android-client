@@ -98,19 +98,22 @@ fun VideoCard(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
+            // Base placeholder is always drawn underneath. A decoded thumbnail
+            // covers it; a missing or failed file leaves it visible, so a broken
+            // image never shows as a blank poster (Coil 3 has no error slot to
+            // hook, so the layering itself is the fallback).
+            Icon(
+                imageVector = Icons.Filled.PlayCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(44.dp),
+            )
             if (thumbFile != null && thumbFile.exists()) {
                 AsyncImage(
                     model = thumbFile,
                     contentDescription = card.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.PlayCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(44.dp),
                 )
             }
             // An inline spinner confirms a tap while the detail request is in
@@ -200,13 +203,15 @@ fun VideoCard(
                     contentColor = if (isFavorite) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
-                    IconButton(onClick = onFavorite, modifier = Modifier.size(36.dp)) {
+                    // 48dp touch target meets the accessibility minimum; the
+                    // glyph stays small so it does not dominate the card footer.
+                    IconButton(onClick = onFavorite, modifier = Modifier.size(48.dp)) {
                         Icon(
                             imageVector = Icons.Filled.Favorite,
                             contentDescription = stringResource(
                                 if (isFavorite) R.string.remove_favorite else R.string.add_favorite,
                             ),
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }

@@ -1,0 +1,69 @@
+package com.ygsandbox.secureclient.presentation
+
+import com.ygsandbox.secureclient.domain.model.Detail
+
+/**
+ * Pure, cross-cutting state transitions. These rules used to be spread across
+ * ViewModel methods as ad-hoc `copy(...)` calls; every new filter or overlay
+ * field then had to be remembered in each place, and forgetting one leaked
+ * state across tabs (duration filter surviving a tab switch) or let a detail
+ * overlay outlive its navigation (bottom-nav tap changing the tab underneath a
+ * still-open detail). Centralising them makes the invariants hold by
+ * construction and keeps them independently testable. No network, storage or
+ * native capability is touched here — only immutable display state.
+ */
+object AppStateTransitions {
+    /** Switching destination drops everything scoped to the previous one:
+     * all list filters and any detail overlay. Detail is a layer above a
+     * destination, not a destination itself. */
+    fun destinationChanged(state: AppState, tab: Tab): AppState = state.copy(
+        tab = tab,
+        message = null,
+        selectedCategory = "",
+        selectedStatus = "",
+        selectedDuration = CardDurationFilter.ALL,
+        detail = null,
+        detailLoading = false,
+        openingCardId = null,
+    )
+
+    /** Detail opens as an optimistic placeholder while the real document loads. */
+    fun detailOpened(state: AppState, placeholder: Detail?, id: String): AppState = state.copy(
+        detail = placeholder,
+        detailLoading = true,
+        openingCardId = id,
+    )
+
+    fun detailResolved(state: AppState, detail: Detail): AppState = state.copy(
+        detail = detail,
+        detailLoading = false,
+        openingCardId = null,
+    )
+
+    /** Closing or failing a detail load returns to the list cleanly. */
+    fun detailClosed(state: AppState): AppState = state.copy(
+        detail = null,
+        detailLoading = false,
+        openingCardId = null,
+    )
+
+    /**
+     * Removing or replacing a source invalidates everything derived from it:
+     * the loaded cards, any open detail and local thumbnails. User-owned data
+     * (favorites, history, collection statuses) is deliberately kept — a
+     * removed source must not erase the user's saved items.
+     */
+    fun sourceCleared(state: AppState, activePluginId: String): AppState = state.copy(
+        activePluginId = activePluginId,
+        cards = emptyList(),
+        detail = null,
+        detailLoading = false,
+        openingCardId = null,
+        thumbnails = emptyMap(),
+        selectedCategory = "",
+        selectedDuration = CardDurationFilter.ALL,
+    )
+
+    /** Turning thumbnails off drops every cached image reference immediately. */
+    fun imagesDisabled(state: AppState): AppState = state.copy(thumbnails = emptyMap())
+}

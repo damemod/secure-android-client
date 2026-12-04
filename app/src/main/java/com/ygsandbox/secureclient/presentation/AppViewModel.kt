@@ -150,15 +150,10 @@ class AppViewModel(
 
     fun onTab(tab: Tab) {
         val previous = _state.value.tab
-        // Filters are scoped to the current list; leaving a tab must clear them
-        // or a category chosen on Saved would silently narrow Home with no chip
-        // visible to explain the truncated list.
-        _state.update {
-            it.copy(
-                tab = tab, message = null,
-                selectedCategory = "", selectedStatus = "",
-            )
-        }
+        // All destination-scoped state (filters + detail overlay) is dropped by
+        // one pure rule, so a new filter field cannot be forgotten here.
+        ++detailToken
+        _state.update { AppStateTransitions.destinationChanged(it, tab) }
         when (tab) {
             // Home always reloads page one on entry; a search page must not
             // leak into the home fetch.
@@ -294,10 +289,10 @@ class AppViewModel(
         val card = holder.card(id)
         val token = ++detailToken
         _state.update {
-            it.copy(
-                detail = card?.let { c -> Detail(id = c.id, title = c.title, poster = c.thumb) },
-                detailLoading = true,
-                openingCardId = id,
+            AppStateTransitions.detailOpened(
+                it,
+                card?.let { c -> Detail(id = c.id, title = c.title, poster = c.thumb) },
+                id,
             )
         }
         runIo(
@@ -310,24 +305,29 @@ class AppViewModel(
                     _state.update { it.copy(history = updated) }
                     writeIo(R.string.msg_save_history_failed) { repo.saveCards("history", updated) }
                 }
-                _state.update { it.copy(detail = detail, detailLoading = false, openingCardId = null) }
+                _state.update { AppStateTransitions.detailResolved(it, detail) }
             },
             // A placeholder is not a real detail; drop it on failure so the
             // user returns to the list instead of staring at a dead shell.
-            onError = {
+            onError = { e ->
                 if (token == detailToken) {
-                    _state.update { it.copy(detail = null, detailLoading = false, openingCardId = null) }
+                    _state.update { AppStateTransitions.detailClosed(it) }
+                    toast(friendlyError(e, R.string.msg_detail_failed))
                 }
             },
             // Only detailToken decides this request's fate. A list fetch that
             // advances the shared generation must not strand detailLoading.
             trackGeneration = false,
+            // Detail owns its own loading flag. A late response from a detail
+            // the user already closed must not clear a newer list request's
+            // spinner or post its error into the current screen.
+            ownsSharedLoading = false,
         )
     }
 
     fun closeDetail() {
         ++detailToken
-        _state.update { it.copy(detail = null, detailLoading = false, openingCardId = null) }
+        _state.update { AppStateTransitions.detailClosed(it) }
     }
 
     fun onFavorite(id: String) {
@@ -360,7 +360,10 @@ class AppViewModel(
     fun onShowImagesChanged(value: Boolean) {
         persistSettings(_state.value.settings.copy(showImages = value))
         if (!value) {
-            _state.update { it.copy(thumbnails = emptyMap()) }
+            // Advance the generation so in-flight thumbnail fetches are discarded;
+            // otherwise a late write repopulates images the user just switched off.
+            holder.nextThumbGeneration()
+            _state.update { AppStateTransitions.imagesDisabled(it) }
             writeIo(R.string.msg_clear_images_failed) { repo.clearThumbnails() }
         } else {
             loadThumbnails(_state.value.cards)
@@ -388,7 +391,9 @@ class AppViewModel(
                         ),
                     )
                 },
-                onFailure = { _state.update { it.copy(message = friendlyError(it, R.string.msg_cache_toggle_failed)) } },
+                onFailure = { e ->
+                    _state.update { s -> s.copy(message = friendlyError(e, R.string.msg_cache_toggle_failed)) }
+                },
             )
         }
     }
@@ -397,7 +402,9 @@ class AppViewModel(
         viewModelScope.launch(writeDispatcher) {
             runCatching { repo.clearDocumentCache() }.fold(
                 onSuccess = { _effects.tryEmit(Effect.Toast(UserMessage.Res(R.string.msg_cache_cleared))) },
-                onFailure = { _state.update { it.copy(message = friendlyError(it, R.string.msg_cache_clear_failed)) } },
+                onFailure = { e ->
+                    _state.update { s -> s.copy(message = friendlyError(e, R.string.msg_cache_clear_failed)) }
+                },
             )
         }
     }
@@ -413,7 +420,9 @@ class AppViewModel(
                         Effect.Toast(UserMessage.Res(if (value) R.string.msg_relay_shared_on else R.string.msg_relay_shared_off)),
                     )
                 },
-                onFailure = { _state.update { it.copy(message = friendlyError(it, R.string.msg_cache_toggle_failed)) } },
+                onFailure = { e ->
+                    _state.update { s -> s.copy(message = friendlyError(e, R.string.msg_cache_toggle_failed)) }
+                },
             )
         }
     }
@@ -553,12 +562,15 @@ class AppViewModel(
                         confirmedDomains = _state.value.settings.confirmedDomains.filterNot { it in oldDomains },
                     )
                     saveSettings(settings)
+                    // The replaced source's cards/detail/images are no longer
+                    // valid; drop them so a stale card cannot be opened under an
+                    // empty active source. Saved user data is retained.
+                    holder.clearCards()
                     _state.update {
-                        it.copy(
+                        AppStateTransitions.sourceCleared(it, "").copy(
                             plugins = plugins,
                             settings = settings,
                             pendingReimport = null,
-                            activePluginId = "",
                             message = UserMessage.Res(R.string.msg_source_replaced),
                         )
                     }
@@ -593,6 +605,11 @@ class AppViewModel(
             val settings = _state.value.settings.copy(
                 confirmedDomains = (_state.value.settings.confirmedDomains + allDomains).distinct(),
             )
+            // A freshly confirmed site plugin must become active when nothing is
+            // selected yet, otherwise refreshHome() returns early on an empty
+            // activePluginId and the first source looks silently broken.
+            val nextActive = if (!isFeature && _state.value.activePluginId.isBlank()) pluginId
+            else _state.value.activePluginId
             val result = runCatching {
                 repo.savePlugins(plugins)
                 saveSettings(settings)
@@ -603,6 +620,7 @@ class AppViewModel(
                         it.copy(
                             plugins = plugins,
                             settings = settings,
+                            activePluginId = nextActive,
                             message = if (isFeature) {
                                 UserMessage.Res(R.string.msg_feature_enabled)
                             } else {
@@ -662,8 +680,17 @@ class AppViewModel(
             }.onFailure { e ->
                 _state.update { it.copy(message = friendlyError(e, R.string.msg_remove_source_failed)) }
             }
-            _state.update { it.copy(plugins = plugins, settings = settings, activePluginId = active) }
-            applyFeatureToShownCards()
+            val removedActive = _state.value.activePluginId == pluginId
+            if (removedActive) holder.clearCards()
+            _state.update { current ->
+                val base = if (removedActive) {
+                    AppStateTransitions.sourceCleared(current, active)
+                } else {
+                    current.copy(activePluginId = active)
+                }
+                base.copy(plugins = plugins, settings = settings)
+            }
+            if (removedActive) refreshHome() else applyFeatureToShownCards()
         }
     }
 
@@ -870,7 +897,7 @@ class AppViewModel(
                     }
                 }.awaitAll()
             }
-            if (!holder.isCurrentThumb(generation)) return@launch
+            if (!holder.isCurrentThumb(generation) || !_state.value.settings.showImages) return@launch
             val additions = pairs.filter { it.second != null }
                 .take(200)
                 .associate { it.first to it.second!! }
@@ -890,18 +917,25 @@ class AppViewModel(
         @StringRes errorMessage: Int,
         onSuccess: (T) -> Unit,
         refreshing: Boolean = false,
-        onError: () -> Unit = {},
+        onError: (Throwable) -> Unit = {},
         // Detail loads own their lifecycle through detailToken. Sharing the
         // list generation made an unrelated list fetch cancel a detail load
         // before its callbacks ran, leaving detailLoading stuck forever.
         trackGeneration: Boolean = true,
+        // A detail load owns detailLoading, not the shared list spinner. If it
+        // also wrote isLoading/isRefreshing/message, a late response from a
+        // detail the user already closed would clear a newer list request's
+        // spinner or post a stale error on the current screen.
+        ownsSharedLoading: Boolean = true,
     ) {
         // Tag each request so a slow earlier response cannot overwrite a newer
         // one after the user switched tab, plugin or page.
         val generation = if (trackGeneration) holder.nextLoadGeneration() else -1
         viewModelScope.launch {
-            _state.update {
-                it.copy(isLoading = true, isRefreshing = refreshing, message = null)
+            if (ownsSharedLoading) {
+                _state.update {
+                    it.copy(isLoading = true, isRefreshing = refreshing, message = null)
+                }
             }
             val result = withContext(Dispatchers.IO) { runCatching(block) }
             if (trackGeneration && !holder.isCurrentLoad(generation)) {
@@ -913,16 +947,20 @@ class AppViewModel(
             }
             result.fold(
                 onSuccess = { value ->
-                    _state.update { it.copy(isLoading = false, isRefreshing = false) }
+                    if (ownsSharedLoading) {
+                        _state.update { it.copy(isLoading = false, isRefreshing = false) }
+                    }
                     onSuccess(value)
                 },
                 onFailure = { e ->
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            isRefreshing = false,
-                            message = friendlyError(e, errorMessage),
-                        )
+                    if (ownsSharedLoading) {
+                        _state.update {
+                            it.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                message = friendlyError(e, errorMessage),
+                            )
+                        }
                     }
                     onError()
                 },
