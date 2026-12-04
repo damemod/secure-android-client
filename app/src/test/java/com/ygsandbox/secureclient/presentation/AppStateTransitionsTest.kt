@@ -31,4 +31,30 @@ class AppStateTransitionsTest {
         assertEquals(1, updated.searchPage)
         assertEquals(original.searchHistory, updated.searchHistory)
     }
+
+    @Test
+    fun homeSearchOpensEmptyAndKeepsHomePageAndLocalHistory() {
+        val previous = AppState(
+            tab = Tab.Home,
+            homePage = 3,
+            searchPage = 6,
+            query = "previous search",
+            searchHistory = listOf("previous search"),
+            cards = listOf(Card(id = "home")),
+            isLoading = true,
+        )
+        val search = AppStateTransitions.searchReset(previous)
+        assertEquals(Tab.Search, search.tab)
+        assertEquals("", search.query)
+        assertEquals(1, search.searchPage)
+        assertEquals(3, search.homePage)
+        assertEquals(previous.searchHistory, search.searchHistory)
+        assertTrue(search.cards.isEmpty())
+        assertFalse(search.isLoading)
+
+        val cleared = AppStateTransitions.searchReset(search.copy(query = "current", isRefreshing = true))
+        assertEquals("", cleared.query)
+        assertFalse(cleared.isRefreshing)
+        assertEquals(search.homePage, cleared.homePage)
+    }
 }

@@ -43,9 +43,11 @@ path checks. The two meet through a narrow JNI surface (`NativeBridge.kt`).
 
 ## Features
 
-- Home / search / saved / history / offline tabs with pull-to-refresh.
+- Home search, saved items, history and offline library. Home has local filters
+  for title, category and duration; keyword blocking is managed in Settings.
 - Source (plugin) import from a local file, with domain confirmation and
-  checksum-protected re-import.
+  checksum-protected re-import. [Example plugins](docs/PLUGIN_SPEC.md#try-the-examples)
+  include local sorting and filtering rules.
 - Detail view with preferred-quality ordering, related items, favorite and
   watched state.
 - Streaming playback through an allowlist-checked data source, with speed,

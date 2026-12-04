@@ -61,8 +61,10 @@ pub fn validate_selector(sel: &str) -> Result<()> {
     let class = r"\.[a-z_][a-z0-9_-]{0,63}";
     let id = r"#[a-z_][a-z0-9_-]{0,63}";
     let attr = r"\[[a-z][a-z0-9-]{0,31}(=[a-z0-9_-]{1,64})?\]";
-    let compound_re = Regex::new(&format!("^({tag})?({class}|{id}|{attr})+$")).unwrap();
-    if !compound_re.is_match(sel) && !Regex::new(&format!("^{tag}$")).unwrap().is_match(sel) {
+    static GRAMMAR: OnceLock<Regex> = OnceLock::new();
+    let grammar = GRAMMAR
+        .get_or_init(|| Regex::new(&format!("^({tag}|({tag})?({class}|{id}|{attr})+)$")).unwrap());
+    if !grammar.is_match(sel) {
         return Err(CoreError::PluginInvalid(format!(
             "selector outside allowed subset: {sel}"
         )));
@@ -164,33 +166,7 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
                 if !endpoint_key_re().is_match(key) {
                     return Err(CoreError::PluginInvalid("unknown endpoint".into()));
                 }
-                if !tmpl.starts_with("https://") {
-                    return Err(CoreError::PluginInvalid("endpoint not https".into()));
-                }
-                // Every placeholder is one of the four allowed names; strip them
-                // and check the remaining literal host against declared domains.
-                let concrete = placeholder_re()
-                    .replace_all(tmpl, |caps: &regex::Captures| {
-                        let name = &caps[1];
-                        match name {
-                            "domain" => site.domains[0].clone(),
-                            _ => "placeholder".to_string(),
-                        }
-                    })
-                    .to_string();
-                let host = url::Url::parse(&concrete)
-                    .map_err(|e| CoreError::PluginInvalid(format!("endpoint url: {e}")))?
-                    .host_str()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if !site.domains.iter().any(|d| d == &host) {
-                    return Err(CoreError::PluginInvalid(format!(
-                        "endpoint host not declared: {host}"
-                    )));
-                }
-                if tmpl.len() > 512 {
-                    return Err(CoreError::PluginInvalid("endpoint too long".into()));
-                }
+                validate_endpoint(tmpl, &site.domains)?;
             }
             for (key, rule) in &site.selectors {
                 if key.is_empty() || key.len() > 64 {
@@ -214,6 +190,11 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
             }
         }
         PluginKind::Feature => {
+            if !declared_network.is_empty() || !declared_media.is_empty() {
+                return Err(CoreError::PluginInvalid(
+                    "feature plugins cannot declare network or media access".into(),
+                ));
+            }
             let feature = m
                 .feature
                 .as_ref()
@@ -242,6 +223,81 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+fn validate_endpoint(template: &str, domains: &[String]) -> Result<()> {
+    if template.len() > 512 {
+        return Err(CoreError::PluginInvalid("endpoint too long".into()));
+    }
+    let rest = template
+        .strip_prefix("https://")
+        .ok_or_else(|| CoreError::PluginInvalid("endpoint not https".into()))?;
+    if rest.contains('\\') || rest.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+        return Err(CoreError::PluginInvalid(
+            "invalid endpoint character".into(),
+        ));
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority.contains(['{', '}']) && authority != "{domain}"
+    {
+        return Err(CoreError::PluginInvalid(
+            "invalid endpoint authority".into(),
+        ));
+    }
+    let concrete = placeholder_re().replace_all(template, |caps: &regex::Captures| {
+        if &caps[1] == "domain" {
+            domains[0].as_str()
+        } else {
+            "placeholder"
+        }
+    });
+    if concrete.contains(['{', '}']) {
+        return Err(CoreError::PluginInvalid(
+            "unknown endpoint placeholder".into(),
+        ));
+    }
+    // Reuse the same HTTPS, host, credentials, port and fragment checks as fetch.
+    crate::net::assert_allowlisted(&concrete, domains)
+        .map(|_| ())
+        .map_err(|err| CoreError::PluginInvalid(format!("endpoint: {err}")))
+}
+
+fn validate_new_feature_config(m: &PluginManifest) -> Result<()> {
+    let Some(feature) = &m.feature else {
+        return Ok(());
+    };
+    let cfg = &feature.config;
+    let choice = |key, choices: &[&str], optional| match cfg.get(key) {
+        Some(value) => choices
+            .iter()
+            .any(|choice| value.eq_ignore_ascii_case(choice)),
+        None => optional,
+    };
+    let known_keys = |allowed: &[&str]| cfg.keys().all(|key| allowed.contains(&key.as_str()));
+    let valid = match feature.extension_point.as_str() {
+        "sort" => {
+            known_keys(&["by", "order"])
+                && choice("by", &["title", "duration"], false)
+                && choice("order", &["asc", "desc"], true)
+        }
+        "filter" => {
+            known_keys(&["key", "contains", "mode"])
+                && choice("key", &["title", "duration", "badges"], false)
+                && cfg.get("contains").is_some_and(|value| !value.is_empty())
+                && choice("mode", &["include", "exclude"], true)
+        }
+        // Reserved descriptors have no execution path.
+        _ => true,
+    };
+    if !valid {
+        return Err(CoreError::PluginInvalid(format!(
+            "invalid {} configuration",
+            feature.extension_point
+        )));
     }
     Ok(())
 }
@@ -275,6 +331,7 @@ pub fn import_manifest(raw: &[u8]) -> Result<InstalledPlugin> {
         }
     }
     validate_manifest(&manifest)?;
+    validate_new_feature_config(&manifest)?;
     // Hash the sanitized, canonical manifest, not the raw import text: reload
     // re-serializes the stored manifest, so both paths must hash the same bytes.
     let canonical = serde_json::to_vec(&manifest)?;
@@ -362,7 +419,7 @@ mod tests {
     fn feature_plugin_imports() {
         let raw = r#"{
           "schema":"1","id":"com.example.sort.v1","name":"Sort","version":"1.0.0",
-          "kind":"feature","feature":{"extension_point":"sort","label":"By date"}
+          "kind":"feature","feature":{"extension_point":"sort","label":"By title","config":{"by":"title"}}
         }"#;
         let plugin = import_manifest(raw.as_bytes()).unwrap();
         assert_eq!(plugin.manifest.kind, PluginKind::Feature);

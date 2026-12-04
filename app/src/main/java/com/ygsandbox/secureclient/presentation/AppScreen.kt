@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -53,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ygsandbox.secureclient.R
+import com.ygsandbox.secureclient.domain.usecase.BlockedContent
 import kotlinx.coroutines.flow.collectLatest
 
 private data class NavItem(val tab: Tab, val label: String, val icon: ImageVector)
@@ -104,6 +106,13 @@ fun AppScreen(
         vm.closeDetail()
     }
 
+    BackHandler(
+        enabled = !state.showOnboarding && localTarget == null && playerTarget == null &&
+            state.detail == null && state.tab == Tab.Search,
+    ) {
+        vm.onTab(Tab.Home)
+    }
+
     if (state.showOnboarding) {
         OnboardingScreen(onDone = vm::finishOnboarding, modifier = modifier)
         return
@@ -151,8 +160,11 @@ fun AppScreen(
                     }
                     Box(Modifier.widthIn(max = contentWidth).fillMaxSize()) {
                         if (detail != null) {
+                            val visibleDetail = remember(detail, state.settings.blockedTerms) {
+                                detail.copy(related = BlockedContent(state.settings.blockedTerms).visible(detail.related))
+                            }
                             DetailScreen(
-                                detail = detail,
+                                detail = visibleDetail,
                                 preferredQuality = state.settings.quality,
                                 isFavorite = detail.id in state.favoriteIds,
                                 isWatched = detail.id in state.watchedIds,
@@ -204,37 +216,21 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
     TopAppBar(
         title = { Text(title) },
         navigationIcon = {
-            if (state.detail != null) {
-                IconButton(onClick = vm::closeDetail) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+            if (state.detail != null || state.tab == Tab.Search) {
+                val isDetail = state.detail != null
+                IconButton(onClick = { if (isDetail) vm.closeDetail() else vm.onTab(Tab.Home) }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(if (isDetail) R.string.back else R.string.back_to_home),
+                    )
                 }
             }
         },
         actions = {
-            // History is a top-right shortcut on Home; it also lives in the
-            // settings hub and overflow for every other destination.
-            if (state.detail == null && state.tab == Tab.Home) {
-                // Density shortcut lives at the top-right of Home so card layout
-                // can be changed without a trip to Settings. The full control
-                // stays in Settings too; both write the same preference.
-                Box {
-                    IconButton(onClick = { densityExpanded = true }) {
-                        Icon(Icons.Filled.GridView, contentDescription = stringResource(R.string.card_density))
-                    }
-                    DropdownMenu(expanded = densityExpanded, onDismissRequest = { densityExpanded = false }) {
-                        listOf("compact" to R.string.density_compact, "cozy" to R.string.density_cozy, "roomy" to R.string.density_roomy)
-                            .forEach { (value, labelRes) ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(labelRes)) },
-                                    leadingIcon = {
-                                        if (state.layoutDensity == value) {
-                                            Icon(Icons.Filled.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = { densityExpanded = false; vm.onLayoutDensityChanged(value) },
-                                )
-                            }
-                    }
+            val isHome = state.detail == null && state.tab == Tab.Home
+            if (isHome) {
+                FilledTonalIconButton(onClick = vm::openSearch) {
+                    Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
                 }
                 IconButton(onClick = { vm.onTab(Tab.History) }) {
                     Icon(Icons.Filled.History, contentDescription = stringResource(R.string.nav_history))
@@ -249,14 +245,34 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
                         text = { Text(stringResource(R.string.nav_sources)) },
                         onClick = { expanded = false; vm.onTab(Tab.Plugins) },
                     )
-                    // Home already exposes History as a top-right shortcut; a
-                    // second copy here is a duplicate tap target. Other tabs
-                    // have no such shortcut, so they keep this entry.
-                    if (state.detail != null || state.tab != Tab.Home) {
+                    if (isHome) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.card_density)) },
+                            leadingIcon = { Icon(Icons.Filled.GridView, contentDescription = null) },
+                            onClick = { expanded = false; densityExpanded = true },
+                        )
+                    } else {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.nav_history)) },
                             onClick = { expanded = false; vm.onTab(Tab.History) },
                         )
+                    }
+                }
+                if (isHome) {
+                    DropdownMenu(expanded = densityExpanded, onDismissRequest = { densityExpanded = false }) {
+                        listOf(
+                            "compact" to R.string.density_compact,
+                            "cozy" to R.string.density_cozy,
+                            "roomy" to R.string.density_roomy,
+                        ).forEach { (value, label) ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(label)) },
+                                leadingIcon = {
+                                    if (state.layoutDensity == value) Icon(Icons.Filled.Check, contentDescription = null)
+                                },
+                                onClick = { densityExpanded = false; vm.onLayoutDensityChanged(value) },
+                            )
+                        }
                     }
                 }
             }
@@ -266,9 +282,9 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
 
 @Composable
 private fun PrimaryNavigation(tab: Tab, onTab: (Tab) -> Unit, wide: Boolean) {
+    val selectedTab = if (tab == Tab.Search) Tab.Home else tab
     val items = listOf(
         NavItem(Tab.Home, stringResource(R.string.nav_home), Icons.Filled.Home),
-        NavItem(Tab.Search, stringResource(R.string.nav_search), Icons.Filled.Search),
         NavItem(Tab.Favorites, stringResource(R.string.nav_saved), Icons.Filled.Star),
         NavItem(Tab.Downloads, stringResource(R.string.nav_offline), Icons.Filled.Download),
         NavItem(Tab.Settings, stringResource(R.string.settings), Icons.Filled.Settings),
@@ -278,9 +294,9 @@ private fun PrimaryNavigation(tab: Tab, onTab: (Tab) -> Unit, wide: Boolean) {
             Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState())) {
                 items.forEach { item ->
                     NavigationRailItem(
-                        selected = tab == item.tab,
+                        selected = selectedTab == item.tab,
                         onClick = { onTab(item.tab) },
-                        icon = { NavigationIcon(item.icon, tab == item.tab) },
+                        icon = { NavigationIcon(item.icon, selectedTab == item.tab) },
                         label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
                 }
@@ -290,9 +306,9 @@ private fun PrimaryNavigation(tab: Tab, onTab: (Tab) -> Unit, wide: Boolean) {
         NavigationBar {
             items.forEach { item ->
                 NavigationBarItem(
-                    selected = tab == item.tab,
+                    selected = selectedTab == item.tab,
                     onClick = { onTab(item.tab) },
-                    icon = { NavigationIcon(item.icon, tab == item.tab) },
+                    icon = { NavigationIcon(item.icon, selectedTab == item.tab) },
                     label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
             }

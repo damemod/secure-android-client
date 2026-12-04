@@ -1,0 +1,62 @@
+{
+  "schema": "1",
+  "id": "com.example.site-template",
+  "version": "1.0.0",
+  "kind": "site",
+  "name": "Site template",
+  "description": "Offline example with reserved hosts. Replace these with hosts you control.",
+  "permissions": [
+    "network:example.invalid",
+    "media:media.example.invalid"
+  ],
+  "site": {
+    "domains": [
+      "example.invalid"
+    ],
+    "media_hosts": [
+      "media.example.invalid"
+    ],
+    "endpoints": {
+      "home": "https://{domain}/",
+      "search": "https://{domain}/search?q={query}&page={page}",
+      "detail": "https://{domain}/watch?v={id}"
+    },
+    "selectors": {
+      "card": {
+        "selector": ".video-item",
+        "extract": "text",
+        "multiple": true
+      },
+      "cardTitle": {
+        "selector": ".title",
+        "extract": "text",
+        "multiple": false
+      },
+      "cardLink": {
+        "selector": "a",
+        "extract": "attr:href",
+        "multiple": false
+      },
+      "cardDuration": {
+        "selector": ".duration",
+        "extract": "text",
+        "multiple": false
+      },
+      "cardBadge": {
+        "selector": ".tag",
+        "extract": "text",
+        "multiple": true
+      },
+      "detailTitle": {
+        "selector": "h1",
+        "extract": "text",
+        "multiple": false
+      },
+      "playerSource": {
+        "selector": "source",
+        "extract": "attr:src",
+        "multiple": true
+      }
+    }
+  }
+}

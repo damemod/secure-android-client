@@ -31,6 +31,16 @@ object AppStateTransitions {
         openingCardId = null,
     )
 
+    /** Opening or clearing Home's search flow never resubmits a previous query. */
+    fun searchReset(state: AppState): AppState = destinationChanged(state, Tab.Search).copy(
+        query = "",
+        searchPage = 1,
+        cards = emptyList(),
+        thumbnails = emptyMap(),
+        isLoading = false,
+        isRefreshing = false,
+    )
+
     /** Detail opens as an optimistic placeholder while the real document loads. */
     fun detailOpened(state: AppState, placeholder: Detail?, id: String): AppState = state.copy(
         detail = placeholder,

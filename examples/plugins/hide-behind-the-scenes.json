@@ -1,0 +1,18 @@
+{
+  "schema": "1",
+  "id": "com.example.hide-behind-the-scenes",
+  "version": "1.0.0",
+  "kind": "feature",
+  "name": "Hide behind the scenes",
+  "description": "Hides cards with a matching badge from the current list.",
+  "permissions": [],
+  "feature": {
+    "extension_point": "filter",
+    "label": "Hide behind the scenes",
+    "config": {
+      "key": "badges",
+      "contains": "behind the scenes",
+      "mode": "exclude"
+    }
+  }
+}

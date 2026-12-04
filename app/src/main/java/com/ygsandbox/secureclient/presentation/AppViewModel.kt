@@ -15,6 +15,7 @@ import com.ygsandbox.secureclient.domain.store.LayoutPrefsStore
 import com.ygsandbox.secureclient.domain.store.OnboardingStore
 import com.ygsandbox.secureclient.domain.store.SearchHistoryStore
 import com.ygsandbox.secureclient.domain.usecase.ApplyFeaturePlugins
+import com.ygsandbox.secureclient.domain.usecase.BlockedContent
 import com.ygsandbox.secureclient.domain.usecase.BuildFetchOptions
 import com.ygsandbox.secureclient.domain.usecase.FilterWatched
 import com.ygsandbox.secureclient.domain.usecase.ImportPlugin
@@ -159,30 +160,37 @@ class AppViewModel(
 
     fun onTab(tab: Tab) {
         val previous = _state.value.tab
-        if (previous != tab) {
-            listingJob?.cancel()
-            thumbnailJob?.cancel()
-            holder.nextLoadGeneration()
-            holder.nextThumbGeneration()
-            holder.rememberCards(emptyList())
-        }
-        // All destination-scoped state (filters + detail overlay) is dropped by
-        // one pure rule, so a new filter field cannot be forgotten here.
+        if (previous != tab) invalidateListing()
         ++detailToken
         _state.update { AppStateTransitions.destinationChanged(it, tab) }
-        when (tab) {
-            // Home always reloads page one on entry; a search page must not
-            // leak into the home fetch.
-            Tab.Home -> {
-                _state.update { it.copy(homePage = 1) }
+        if (tab == Tab.Home) {
+            val current = _state.value
+            val plugin = current.activePlugin
+            if (previous == Tab.Search && plugin != null && current.homePage > 1) {
+                loadPage(plugin, current.homePage)
+            } else {
                 refreshHome()
             }
-            // Returning to Search restores its own page with the current query.
-            Tab.Search -> if (previous != Tab.Search && _state.value.query.isNotBlank()) {
-                submitSearch(_state.value.query, _state.value.searchPage)
-            }
-            else -> Unit
         }
+    }
+
+    fun openSearch() {
+        if (_state.value.tab != Tab.Home) return
+        clearSearch()
+    }
+
+    fun clearSearch() {
+        invalidateListing()
+        ++detailToken
+        _state.update(AppStateTransitions::searchReset)
+    }
+
+    private fun invalidateListing() {
+        listingJob?.cancel()
+        thumbnailJob?.cancel()
+        holder.nextLoadGeneration()
+        holder.nextThumbGeneration()
+        holder.rememberCards(emptyList())
     }
 
     /** Pull-to-refresh acts on the visible list: Home reloads page one, Search
@@ -255,20 +263,21 @@ class AppViewModel(
         )
     }
 
-    /** Only an explicit search records history. Re-entry paths (tab restore
-     * and pull-to-refresh) reuse an existing query and must not
-     * reorder it, so recordHistory stays false there. */
+    /** Only explicit entry of a query records history; refresh and pagination
+     * reuse it without changing the saved order. */
     fun submitSearch(
         query: String,
         page: Int = 1,
         bypassCache: Boolean = false,
         recordHistory: Boolean = false,
     ) {
+        val submitted = query.trim()
+        if (submitted.isEmpty()) return
         val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
-        _state.update { it.copy(query = query, searchPage = page, tab = Tab.Search) }
-        if (recordHistory && query.isNotBlank()) {
+        _state.update { it.copy(query = submitted, searchPage = page, tab = Tab.Search) }
+        if (recordHistory) {
             write {
-                runCatching { searchHistoryStore.record(query) }.fold(
+                runCatching { searchHistoryStore.record(submitted) }.fold(
                     onSuccess = { updated -> _state.update { it.copy(searchHistory = updated) } },
                     onFailure = { e -> _state.update { it.copy(message = friendlyError(e, R.string.msg_search_history_failed)) } },
                 )
@@ -276,7 +285,7 @@ class AppViewModel(
         }
         val options = buildFetchOptions(_state.value.settings)
         runIo(
-            block = { search(plugin, query, page, options, bypassCache) },
+            block = { search(plugin, submitted, page, options, bypassCache) },
             errorMessage = R.string.msg_search_failed,
             onSuccess = ::applyCards,
         )
@@ -309,10 +318,13 @@ class AppViewModel(
     }
 
     private fun loadPage(plugin: InstalledPlugin, page: Int) {
-        val options = buildFetchOptions(_state.value.settings)
-        if (_state.value.tab == Tab.Search) {
+        val current = _state.value
+        val options = buildFetchOptions(current.settings)
+        if (current.tab == Tab.Search) {
+            val query = current.query
+            if (query.isBlank()) return
             runIo(
-                block = { search(plugin, _state.value.query, page, options) },
+                block = { search(plugin, query, page, options) },
                 errorMessage = R.string.msg_search_failed,
                 onSuccess = ::applyCards,
             )
@@ -335,8 +347,14 @@ class AppViewModel(
         // null and a null placeholder would close the overlay instead of showing
         // a loading page. The tapped card is still in the current detail's
         // related list — reuse it to build a real optimistic placeholder.
+        val current = _state.value
         val card = holder.card(id)
-            ?: _state.value.detail?.related?.firstOrNull { it.id == id }
+            ?: current.detail?.related?.firstOrNull { it.id == id }
+            ?: current.favorites.firstOrNull { it.id == id }
+            ?: current.history.firstOrNull { it.id == id }
+        if (card != null && BlockedContent(current.settings.blockedTerms).matches(card.title, card.badges)) {
+            return toast(UserMessage.Res(R.string.content_blocked))
+        }
         val token = ++detailToken
         _state.update {
             AppStateTransitions.detailOpened(
@@ -350,6 +368,11 @@ class AppViewModel(
             errorMessage = R.string.msg_detail_failed,
             onSuccess = { detail ->
                 if (token != detailToken) return@runIo
+                if (BlockedContent(_state.value.settings.blockedTerms).matches(detail.title, detail.tags)) {
+                    closeDetail()
+                    toast(UserMessage.Res(R.string.content_blocked))
+                    return@runIo
+                }
                 holder.card(id)?.let { c ->
                     val updated = (_state.value.history.filterNot { it.id == id } + c).takeLast(50)
                     _state.update { it.copy(history = updated) }
@@ -396,8 +419,9 @@ class AppViewModel(
 
     fun onWatched(id: String, watchedFlag: Boolean) {
         val watched = holder.setWatched(id, watchedFlag)
-        val shown = filterWatched(holder.allCards(), watched, _state.value.settings.hideWatched)
-        _state.update { it.copy(watchedIds = watched, cards = shown) }
+        _state.update { current ->
+            current.copy(watchedIds = watched, cards = displayCards(holder.allCards(), current, watched))
+        }
         writeIo(R.string.msg_save_watch_failed) { markWatched(id, watchedFlag) }
     }
 
@@ -483,10 +507,25 @@ class AppViewModel(
 
     fun onAutoplayChanged(value: Boolean) = persistSettings { it.copy(autoplay = value) }
 
+    fun addBlockedTerm(raw: String) = updateBlockedTerms { BlockedContent.add(it, raw) }
+
+    fun removeBlockedTerm(term: String) = updateBlockedTerms { it.filterNot { value -> value == term } }
+
+    private fun updateBlockedTerms(update: (List<String>) -> List<String>) {
+        persistSettings(update = { settings ->
+            val updated = update(settings.blockedTerms)
+            if (updated == settings.blockedTerms) null else settings.copy(blockedTerms = updated)
+        }) {
+            // Editing a local rule must not dispatch any requests. Stop
+            // queued thumbnails; visible unblocked images remain usable.
+            thumbnailJob?.cancel()
+            holder.nextThumbGeneration()
+        }
+    }
+
     fun onHideWatchedChanged(value: Boolean) {
         persistSettings(update = { it.copy(hideWatched = value) }) {
-            val shown = filterWatched(holder.allCards(), holder.watched(), value)
-            _state.update { it.copy(cards = shown) }
+            applyFeatureToShownCards()
         }
     }
 
@@ -714,9 +753,7 @@ class AppViewModel(
     /** Re-apply enabled feature plugins to the already-shown cards without a
      * network fetch, so toggling a sort/filter takes effect immediately. */
     private fun applyFeatureToShownCards() {
-        val featured = applyFeaturePlugins(holder.allCards(), _state.value.plugins)
-        val shown = filterWatched(featured, holder.watched(), _state.value.settings.hideWatched)
-        _state.update { it.copy(cards = shown) }
+        _state.update { current -> current.copy(cards = displayCards(holder.allCards(), current)) }
     }
 
     fun removePlugin(pluginId: String) {
@@ -786,6 +823,7 @@ class AppViewModel(
             val plugins = _state.value.plugins.map { if (it.manifest.id == pluginId) updated else it }
             runCatching { repo.savePlugins(plugins) }.onFailure { e ->
                 _state.update { it.copy(message = friendlyError(e, R.string.msg_save_source_failed)) }
+                return@write
             }
             _state.update { it.copy(plugins = plugins) }
             applyFeatureToShownCards()
@@ -884,6 +922,9 @@ class AppViewModel(
      * network host is involved, so no allowlist is needed here. Path resolution
      * touches the filesystem through JNI, so keep it off the main thread. */
     fun playDownloaded(title: String) {
+        if (BlockedContent(_state.value.settings.blockedTerms).matches(title)) {
+            return toast(UserMessage.Res(R.string.content_blocked))
+        }
         val record = _state.value.downloads.firstOrNull { it.title == title }
             ?: return toast(UserMessage.Res(R.string.msg_offline_missing))
         viewModelScope.launch {
@@ -961,12 +1002,14 @@ class AppViewModel(
         }
     }
 
+    private fun displayCards(cards: List<Card>, state: AppState, watched: Set<String> = holder.watched()): List<Card> =
+        filterWatched(applyFeaturePlugins(cards, state.plugins), watched, state.settings.hideWatched)
+
     private fun applyCards(cards: List<Card>) {
         holder.rememberCards(cards)
         // Feature plugins (sort/filter) transform the fetched list before the
         // "hide watched" preference is applied. They are declarative-only.
-        val featured = applyFeaturePlugins(cards, _state.value.plugins)
-        val shown = filterWatched(featured, holder.watched(), _state.value.settings.hideWatched)
+        val shown = displayCards(cards, _state.value)
         // Derive categories from what is actually shown: hidden watched cards
         // must not leave a selectable chip whose filter then empties the list.
         val categories = CardCategories.collect(shown)
@@ -1020,7 +1063,7 @@ class AppViewModel(
         val baseDomain = allowed.first()
         val generation = holder.nextThumbGeneration()
         thumbnailJob?.cancel()
-        val candidates = cards.asSequence()
+        val candidates = BlockedContent(_state.value.settings.blockedTerms).visible(cards).asSequence()
             .mapNotNull { card ->
                 resolveThumbUrl(card.thumb, baseDomain).takeIf { it.isNotEmpty() }?.let { card.id to it }
             }.take(200).toList()

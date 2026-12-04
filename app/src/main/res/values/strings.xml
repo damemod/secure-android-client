@@ -94,6 +94,7 @@
     <string name="remove_feature">Remove feature</string>
     <string name="confirm_domains">Confirm %1$d domains</string>
     <string name="feature_label">Feature · %1$s</string>
+    <string name="feature_local_scope">Changes the current browse and search lists. No network access.</string>
     <string name="sites">Sites: %1$s</string>
     <string name="media">Media: %1$s</string>
     <string name="source_kind">Source</string>
@@ -247,4 +248,20 @@
     <string name="source_remove_confirm_title">Remove this plugin?</string>
     <string name="source_remove_confirm_body">“%1$s” will be removed from this device.</string>
     <string name="onboarding_step">Step %1$d of %2$d</string>
+    <string name="back_to_home">Back to Home</string>
+    <string name="search_no_results">No titles matched. Try a different search.</string>
+    <string name="filter_unknown_duration">Unknown duration</string>
+    <string name="filter_order">Order</string>
+    <string name="filter_order_original">Source order</string>
+    <string name="filter_order_title">Title A–Z</string>
+    <string name="filter_order_shortest">Shortest first</string>
+    <string name="filter_title_in_page">Match title on this page</string>
+    <string name="content_blocking">Content blocking</string>
+    <string name="content_blocking_hint">Hide matching titles or tags on this device. Rules are literal keywords and do not delete saved items.</string>
+    <string name="block_keyword">Keyword</string>
+    <string name="block_keywords_count">Blocked keywords: %1$d of %2$d</string>
+    <string name="block_add">Add keyword</string>
+    <string name="block_remove">Remove rule for %1$s</string>
+    <string name="content_blocked">Hidden by your rules</string>
+    <string name="content_blocked_list_hint">Your local blocking rules hide all items in this view.</string>
 </resources>

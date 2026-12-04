@@ -45,6 +45,7 @@ data class Settings(
     val eyeComfort: Boolean = false,
     val showImages: Boolean = false,
     val connectionMode: String = "direct",
+    val blockedTerms: List<String> = emptyList(),
 )
 
 /** One item in the offline library. No remote URL: playback derives the

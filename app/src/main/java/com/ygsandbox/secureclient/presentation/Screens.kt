@@ -68,10 +68,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +83,7 @@ import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.model.Card
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
+import com.ygsandbox.secureclient.domain.usecase.BlockedContent
 import com.ygsandbox.secureclient.presentation.components.SkeletonGrid
 import com.ygsandbox.secureclient.presentation.components.TactileButton
 import com.ygsandbox.secureclient.presentation.components.TactileIconButton
@@ -113,6 +118,9 @@ private fun CardList(
 ) {
     var statusCardId by remember { mutableStateOf<String?>(null) }
     var filtersOpen by remember { mutableStateOf(false) }
+    var blockingOpen by remember { mutableStateOf(false) }
+    var titleFilter by remember(state.activePluginId, state.page, state.query) { mutableStateOf("") }
+    var order by remember(state.activePluginId) { mutableStateOf(ListingOrder.Original) }
     val loading = state.isLoading && showLoading
     // Grid density is a pure UI preference. Wider minSize means fewer, larger
     // cards; it never changes what data is fetched or authorized.
@@ -121,45 +129,32 @@ private fun CardList(
         "roomy" -> 210.dp
         else -> 160.dp
     }
-    // Derive categories from the list this composable actually shows. A global
-    // category list populated by a network fetch is empty on a cold Saved tab
-    // and would show another screen's categories after navigation.
-    val categories = remember(cards) { CardCategories.collect(cards) }
-    // A category chosen earlier may no longer exist once the status filter
-    // narrows `cards`. Fall back to showing everything instead of letting an
-    // invisible chip silently hide the remaining items.
-    val effectiveCategory = if (state.selectedCategory.isBlank() ||
-        state.selectedCategory in categories
-    ) {
-        state.selectedCategory
-    } else {
-        ""
+    val visible = remember(cards, state.settings.blockedTerms) {
+        BlockedContent(state.settings.blockedTerms).visible(cards)
     }
-    // Category and duration filters both narrow already-loaded cards only.
-    // No refetch and no host check is involved. Screens that hide the chip row
-    // (Saved, History) must also ignore a filter picked on the listing screen,
-    // otherwise the selection silently leaks in with no visible way to reset.
-    val categoryFiltered = remember(cards, showCategories, effectiveCategory) {
-        if (!showCategories || effectiveCategory.isBlank()) cards
-        else cards.filter { CardCategories.matches(it, effectiveCategory) }
+    val categories = remember(visible) { CardCategories.collect(visible) }
+    val effectiveCategory = state.selectedCategory.takeIf { it in categories }.orEmpty()
+    val durationOptions = remember(visible) { CardDurationFilter.collect(visible) }
+    val effectiveDuration = state.selectedDuration.takeIf { selected -> durationOptions.any { it.id == selected } }
+        ?: CardDurationFilter.ALL
+    val shown = remember(visible, showCategories, effectiveCategory, effectiveDuration, titleFilter, order) {
+        if (showCategories) filterListing(visible, effectiveCategory, effectiveDuration, titleFilter, order)
+        else visible
     }
-    // Buckets are derived from the current list, so a source with no long
-    // videos never offers an empty "long" chip.
-    val durationOptions = remember(cards) { CardDurationFilter.collect(cards) }
-    val effectiveDuration = if (durationOptions.any { it.id == state.selectedDuration }) {
-        state.selectedDuration
-    } else {
-        CardDurationFilter.ALL
-    }
-    val shown = remember(categoryFiltered, showCategories, effectiveDuration) {
-        if (!showCategories || effectiveDuration == CardDurationFilter.ALL) categoryFiltered
-        else categoryFiltered.filter { CardDurationFilter.matches(it, effectiveDuration) }
-    }
-    val filterCount = (if (effectiveCategory.isBlank()) 0 else 1) +
-        (if (effectiveDuration == CardDurationFilter.ALL) 0 else 1)
+    val filterCount = listOf(
+        effectiveCategory.isNotBlank(), effectiveDuration != CardDurationFilter.ALL,
+        titleFilter.isNotBlank(), order != ListingOrder.Original,
+    ).count { it }
     val clearFilters = {
+        titleFilter = ""
+        order = ListingOrder.Original
         vm.onCategorySelected("")
         vm.onDurationSelected(CardDurationFilter.ALL)
+    }
+    if (blockingOpen) {
+        BlockedContentDialog(state.settings.blockedTerms, vm::addBlockedTerm, vm::removeBlockedTerm) {
+            blockingOpen = false
+        }
     }
     Column(Modifier.fillMaxSize()) {
     if (showCategories && cards.isNotEmpty()) {
@@ -174,17 +169,15 @@ private fun CardList(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (categories.isNotEmpty() || durationOptions.size > 1) {
-                FilterChip(
+            FilterChip(
                     selected = filterCount > 0,
                     onClick = { filtersOpen = true },
                     label = { Text(
                         if (filterCount == 0) stringResource(R.string.browse_filters)
                         else stringResource(R.string.browse_filters_count, filterCount),
                     ) },
-                    leadingIcon = { Icon(Icons.Filled.FilterList, contentDescription = null) },
-                )
-            }
+                leadingIcon = { Icon(Icons.Filled.FilterList, contentDescription = null) },
+            )
         }
     }
     if (showCategories && filtersOpen) {
@@ -195,6 +188,20 @@ private fun CardList(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.browse_filters), style = MaterialTheme.typography.headlineSmall)
+                OutlinedTextField(
+                    value = titleFilter,
+                    onValueChange = { titleFilter = it.take(128) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.filter_title_in_page)) },
+                    singleLine = true,
+                )
+                Text(stringResource(R.string.filter_order), style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ListingOrder.entries.forEach { choice ->
+                        FilterChip(selected = order == choice, onClick = { order = choice },
+                            label = { Text(stringResource(choice.label)) })
+                    }
+                }
                 if (categories.isNotEmpty()) {
                     Text(stringResource(R.string.browse_category), style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -224,6 +231,9 @@ private fun CardList(
                         }
                     }
                 }
+                TextButton(onClick = { filtersOpen = false; blockingOpen = true }) {
+                    Text(stringResource(R.string.content_blocking))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = clearFilters, enabled = filterCount > 0) {
                         Text(stringResource(R.string.clear_filters))
@@ -241,15 +251,17 @@ private fun CardList(
         // state that is immediately replaced by cards.
         if (shown.isEmpty() && loading) {
             SkeletonGrid(minCardWidth = minCardWidth)
-        } else if (shown.isEmpty() && !loading) {
-            // Distinguish "source returned nothing" from "filters hid everything":
-            // the latter gets a one-tap reset instead of a misleading add-source.
-            val filtered = cards.isNotEmpty() && (
-                effectiveCategory.isNotBlank() || effectiveDuration != CardDurationFilter.ALL
-                )
+        } else if (shown.isEmpty() && cards.isNotEmpty() && visible.isEmpty()) {
+            EmptyState(
+                onAddSource = { blockingOpen = true },
+                title = R.string.content_blocked,
+                body = R.string.content_blocked_list_hint,
+                action = R.string.content_blocking,
+            )
+        } else if (shown.isEmpty()) {
             EmptyState(
                 onAddSource = { vm.onTab(Tab.Plugins) },
-                filtered = filtered,
+                filtered = showCategories && visible.isNotEmpty() && filterCount > 0,
                 onClearFilters = clearFilters,
             )
         } else {
@@ -301,6 +313,9 @@ private fun CardList(
                     .align(Alignment.TopCenter),
             )
         }
+    }
+    if (showPager && shown.isEmpty() && (cards.isNotEmpty() || state.page > 1)) {
+        Pager(page = state.page, onPrev = vm::previousPage, onNext = vm::nextPage)
     }
     statusCardId?.let { id ->
         AlertDialog(
@@ -419,43 +434,46 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         if (state.tab == Tab.Search) {
             var text by remember(state.activePluginId) { mutableStateOf(state.query) }
+            val requester = remember { FocusRequester() }
+            val canSearch = state.activePlugin != null
+            LaunchedEffect(canSearch) {
+                if (canSearch && state.query.isBlank()) requester.requestFocus()
+            }
             val submit: () -> Unit = {
-                if (text.isNotBlank()) {
+                if (canSearch && text.isNotBlank()) {
                     focus.clearFocus()
-                    vm.submitSearch(text.trim(), recordHistory = true)
+                    vm.submitSearch(text, recordHistory = true)
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    placeholder = { Text(stringResource(R.string.search_titles)) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = if (text.isEmpty()) null else {
-                        {
-                            IconButton(onClick = { text = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear_filters))
-                            }
+            OutlinedTextField(
+                value = text,
+                enabled = canSearch,
+                onValueChange = { text = it },
+                label = { Text(stringResource(R.string.search_titles)) },
+                leadingIcon = {
+                    IconButton(onClick = submit, enabled = canSearch && text.isNotBlank()) {
+                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
+                    }
+                },
+                trailingIcon = if (text.isNotEmpty() || state.query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = {
+                            text = ""
+                            vm.clearSearch()
+                            requester.requestFocus()
+                        }, enabled = canSearch) {
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear_search))
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Text,
-                        imeAction = ImeAction.Search,
-                    ),
-                    keyboardActions = KeyboardActions(onSearch = { submit() }),
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                FilledTonalButton(onClick = submit, enabled = text.isNotBlank()) {
-                    Text(stringResource(R.string.search))
-                }
-            }
-            if (text.isBlank() && state.searchHistory.isNotEmpty()) {
+                    }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(24.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submit() }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    .focusRequester(requester),
+            )
+            if (canSearch && text.isBlank() && state.searchHistory.isNotEmpty()) {
                 LazyRow(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -494,10 +512,11 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                 )
             }
         }
-        if (state.tab == Tab.Search && state.query.isBlank() && !state.isLoading && state.activePlugin != null) {
+        if (state.tab == Tab.Search && state.cards.isEmpty() && !state.isLoading && state.activePlugin != null) {
+            val hint = if (state.query.isBlank()) R.string.search_start_hint else R.string.search_no_results
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    stringResource(R.string.search_start_hint),
+                    stringResource(hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -565,8 +584,12 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
             },
         )
     }
-    val shown = remember(state.downloads, query, sort) {
-        DownloadPresentation.transform(state.downloads, query, sort)
+    val visible = remember(state.downloads, state.settings.blockedTerms) {
+        val rules = BlockedContent(state.settings.blockedTerms)
+        state.downloads.filterNot { rules.matches(it.title) }
+    }
+    val shown = remember(visible, query, sort) {
+        DownloadPresentation.transform(visible, query, sort)
     }
     Column(Modifier.fillMaxSize()) {
         if (state.downloads.isEmpty()) {
@@ -575,6 +598,13 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
                 title = R.string.offline_no_downloads,
                 body = R.string.offline_no_downloads_hint,
                 action = R.string.nav_home,
+            )
+        } else if (visible.isEmpty()) {
+            EmptyState(
+                onAddSource = { vm.onTab(Tab.Settings) },
+                title = R.string.content_blocked,
+                body = R.string.content_blocked_list_hint,
+                action = R.string.settings,
             )
         } else {
             OutlinedTextField(
@@ -952,13 +982,21 @@ fun PluginScreen(state: AppState, vm: AppViewModel) {
                     if (isFeature) {
                         // Feature plugins have no domains; they are toggled on/off
                         // and applied on top of whatever cards the site source shows.
-                        Spacer(Modifier.height(12.dp))
+                        if (plugin.manifest.feature?.extensionPoint.let { it == "sort" || it == "filter" }) {
+                            Text(
+                                stringResource(R.string.feature_local_scope),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                        val enabledLabel = stringResource(R.string.enabled)
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(enabledLabel, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                             Switch(
                                 checked = plugin.enabled,
                                 onCheckedChange = { vm.toggleFeature(plugin.manifest.id) },
+                                modifier = Modifier.semantics { contentDescription = enabledLabel },
                             )
-                            Text(stringResource(R.string.enabled), style = MaterialTheme.typography.labelLarge)
                         }
                     } else {
                         Spacer(Modifier.height(6.dp))
@@ -1119,7 +1157,19 @@ fun SettingsScreen(
     onLanguageChanged: (String) -> Unit = {},
 ) {
     val s = state.settings
+    var blockingOpen by remember { mutableStateOf(false) }
+    if (blockingOpen) {
+        BlockedContentDialog(s.blockedTerms, vm::addBlockedTerm, vm::removeBlockedTerm) { blockingOpen = false }
+    }
     LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            SettingsGroup(stringResource(R.string.content_blocking)) {
+                Text(stringResource(R.string.content_blocking_hint), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { blockingOpen = true }) {
+                    Text(stringResource(R.string.block_keywords_count, s.blockedTerms.size, BlockedContent.MAX_TERMS))
+                }
+            }
+        }
         item {
             SettingsGroup(stringResource(R.string.language)) {
                 val languages = listOf("system" to R.string.language_system, "en" to R.string.language_en, "zh" to R.string.language_zh)

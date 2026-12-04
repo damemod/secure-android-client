@@ -30,8 +30,9 @@ Deferred work tracked here so it survives session restarts. Order reflects prior
   filters are cleared on tab change so a hidden filter cannot silently narrow
   another list.
 - Adaptive navigation: the offline library is a primary destination. A side
-  rail replaces the bottom bar on wide screens. Only the active destination is
-  composed; spring feedback and localized card actions remain.
+  rail replaces the bottom bar on wide screens. Search starts from Home's
+  toolbar and submits only when the user acts. Returning from Search retains
+  Home's page. Only the active destination is composed.
 - Offline download loop, domain/download hardening, persistence refactor.
 - Plugin lifecycle: file import, serialised writes, checksum re-import confirm,
   feature-plugin enable, re-import dialog.

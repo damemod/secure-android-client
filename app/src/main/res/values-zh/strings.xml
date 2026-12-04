@@ -94,6 +94,7 @@
     <string name="remove_feature">移除功能</string>
     <string name="confirm_domains">确认 %1$d 个域名</string>
     <string name="feature_label">功能 · %1$s</string>
+    <string name="feature_local_scope">仅调整当前浏览和搜索列表，不访问网络。</string>
     <string name="sites">站点：%1$s</string>
     <string name="media">媒体：%1$s</string>
     <string name="source_kind">来源</string>
@@ -247,4 +248,20 @@
     <string name="source_remove_confirm_title">移除此插件？</string>
     <string name="source_remove_confirm_body">“%1$s”将从此设备移除。</string>
     <string name="onboarding_step">第 %1$d 步，共 %2$d 步</string>
+    <string name="back_to_home">返回首页</string>
+    <string name="search_no_results">没有找到匹配的标题，请换个关键词。</string>
+    <string name="filter_unknown_duration">时长未知</string>
+    <string name="filter_order">排序</string>
+    <string name="filter_order_original">来源顺序</string>
+    <string name="filter_order_title">按标题</string>
+    <string name="filter_order_shortest">时长从短到长</string>
+    <string name="filter_title_in_page">筛选本页标题</string>
+    <string name="content_blocking">内容屏蔽</string>
+    <string name="content_blocking_hint">在此设备隐藏标题或标签匹配的内容。关键词按字面匹配，不会删除已保存的内容。</string>
+    <string name="block_keyword">关键词</string>
+    <string name="block_keywords_count">屏蔽词：%1$d / %2$d</string>
+    <string name="block_add">添加关键词</string>
+    <string name="block_remove">移除“%1$s”的规则</string>
+    <string name="content_blocked">已按规则隐藏</string>
+    <string name="content_blocked_list_hint">本地屏蔽规则隐藏了此处的所有内容。</string>
 </resources>

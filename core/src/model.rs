@@ -52,6 +52,8 @@ pub struct Settings {
     pub show_images: bool,
     /// Transport selection: "direct", "relay", or "auto" (direct then relay).
     pub connection_mode: String,
+    /// User-managed literal keywords, used only for local presentation.
+    pub blocked_terms: Vec<String>,
 }
 
 fn default_palette() -> String {
@@ -73,6 +75,7 @@ impl Default for Settings {
             eye_comfort: false,
             show_images: false,
             connection_mode: "direct".into(),
+            blocked_terms: Vec::new(),
         }
     }
 }

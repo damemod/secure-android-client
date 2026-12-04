@@ -33,6 +33,7 @@ fn sparse_settings_preserve_explicit_values_and_default_omitted_fields() {
     assert_eq!(settings.theme_mode, "system");
     assert_eq!(settings.palette, "dynamic");
     assert!(!settings.eye_comfort);
+    assert!(settings.blocked_terms.is_empty());
 }
 
 #[test]
@@ -84,4 +85,13 @@ fn relay_url_appends_target_when_only_similarly_named_parameters_exist() {
             (Borrowed("url"), Borrowed(target)),
         ]
     );
+}
+
+#[test]
+fn blocked_terms_are_preserved_in_local_settings() {
+    let settings: Settings =
+        serde_json::from_value(json!({"blocked_terms": ["spoilers", "幕后"]})).unwrap();
+    let restored =
+        serde_json::from_slice::<Settings>(&serde_json::to_vec(&settings).unwrap()).unwrap();
+    assert_eq!(restored.blocked_terms, ["spoilers", "幕后"]);
 }
