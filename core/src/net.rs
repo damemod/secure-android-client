@@ -5,11 +5,15 @@
 
 use crate::error::{CoreError, Result};
 use crate::sanitize::{allowlisted_host, is_ip_literal};
-use std::io::Read;
+use std::error::Error;
+use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::sync::OnceLock;
+use std::time::Duration;
 
 const DOCUMENT_READ_CAP: u64 = 8 * 1024 * 1024;
+const STANDARD_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+const MEDIA_RANGE_TIMEOUT: Duration = Duration::from_secs(60);
 
 const AGENT: &str = concat!(
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ",
@@ -103,6 +107,16 @@ fn public_resolver(netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
     Ok(resolved)
 }
 
+fn transport_builder(timeout: Duration) -> ureq::AgentBuilder {
+    ureq::AgentBuilder::new()
+        .try_proxy_from_env(false)
+        .timeout_connect(Duration::from_secs(10))
+        // A read timeout alone resets during each read. Use a request deadline
+        // so the response headers and body share the same time budget.
+        .timeout(timeout)
+        .redirects(0)
+}
+
 fn agent() -> &'static ureq::Agent {
     // One connection pool per process. Rebuilding the Agent for every request
     // discarded keep-alive connections and forced a fresh TLS handshake per
@@ -111,15 +125,9 @@ fn agent() -> &'static ureq::Agent {
     // time, so a rebinding DNS answer cannot redirect it to internal services.
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .try_proxy_from_env(false)
-            .timeout_connect(std::time::Duration::from_secs(10))
-            .timeout_read(std::time::Duration::from_secs(20))
+        transport_builder(STANDARD_REQUEST_TIMEOUT)
             .https_only(true)
             .resolver(public_resolver)
-            // Never follow a redirect: the target host was not in the allowlist
-            // check performed by assert_allowed().
-            .redirects(0)
             .build()
     })
 }
@@ -139,14 +147,52 @@ fn relay_resolver(netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
 fn relay_agent() -> &'static ureq::Agent {
     static RELAY_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     RELAY_AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .try_proxy_from_env(false)
-            .timeout_connect(std::time::Duration::from_secs(10))
-            .timeout_read(std::time::Duration::from_secs(20))
+        transport_builder(STANDARD_REQUEST_TIMEOUT)
             .resolver(relay_resolver)
-            .redirects(0)
             .build()
     })
+}
+
+fn io_failure_reason(error: &io::Error) -> Option<&'static str> {
+    match error.kind() {
+        io::ErrorKind::HostUnreachable | io::ErrorKind::NetworkUnreachable => {
+            Some("No route to host")
+        }
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Some("timed out"),
+        io::ErrorKind::ConnectionRefused
+        | io::ErrorKind::ConnectionReset
+        | io::ErrorKind::ConnectionAborted
+        | io::ErrorKind::NotConnected => Some("connection failed"),
+        _ => None,
+    }
+}
+
+fn transport_failure_reason(kind: ureq::ErrorKind, source: Option<&io::Error>) -> &'static str {
+    source.and_then(io_failure_reason).unwrap_or(match kind {
+        ureq::ErrorKind::Dns => "DNS resolution failed",
+        ureq::ErrorKind::ConnectionFailed => "connection failed",
+        ureq::ErrorKind::Io => "I/O error",
+        _ => "transport error",
+    })
+}
+
+fn request_error(operation: &str, error: ureq::Error) -> CoreError {
+    // ureq's Display output includes the request URL, which for relay
+    // requests can expose both relay parameters and the encoded target URL.
+    let reason = match error {
+        ureq::Error::Status(status, _) => format!("HTTP {status}"),
+        ureq::Error::Transport(error) => transport_failure_reason(
+            error.kind(),
+            error.source().and_then(|e| e.downcast_ref::<io::Error>()),
+        )
+        .into(),
+    };
+    CoreError::Network(format!("{operation}: {reason}"))
+}
+
+fn read_error(operation: &str, error: io::Error) -> CoreError {
+    let reason = io_failure_reason(&error).unwrap_or("I/O error");
+    CoreError::Network(format!("{operation}: {reason}"))
 }
 
 /// Fetch an allowlisted document through a user-controlled relay. The relay is
@@ -159,7 +205,7 @@ fn fetch_relay_text(relay_base: &str, target: &str) -> Result<String> {
         .set("User-Agent", AGENT)
         .set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
         .call()
-        .map_err(|e| CoreError::Network(format!("relay GET failed: {e}")))?;
+        .map_err(|e| request_error("relay GET failed", e))?;
     if response.status() != 200 {
         return Err(CoreError::Network(
             "expected complete document response".into(),
@@ -208,7 +254,7 @@ pub fn fetch_text(url: &str, allowed: &[String]) -> Result<String> {
         .set("Sec-Fetch-Mode", "navigate")
         .set("Sec-Fetch-Site", "none")
         .call()
-        .map_err(|e| CoreError::Network(format!("GET failed: {e}")))?;
+        .map_err(|e| request_error("GET failed", e))?;
     if response.status() != 200 {
         return Err(CoreError::Network(
             "expected complete document response".into(),
@@ -222,7 +268,7 @@ fn read_document(reader: impl Read, cap: u64) -> Result<String> {
     reader
         .take(cap + 1)
         .read_to_end(&mut body)
-        .map_err(|e| CoreError::Network(format!("document read failed: {e}")))?;
+        .map_err(|e| read_error("document read failed", e))?;
     if body.len() as u64 > cap {
         return Err(CoreError::Network("document exceeds size limit".into()));
     }
@@ -253,7 +299,7 @@ pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
         .set("Range", "bytes=0-0")
         .set("Accept-Encoding", "identity")
         .call()
-        .map_err(|e| CoreError::Network(format!("meta GET failed: {e}")))?;
+        .map_err(|e| request_error("meta GET failed", e))?;
     let status = response.status();
     let content_type = response
         .header("Content-Type")
@@ -354,6 +400,7 @@ fn fetch_media_range(
     // surface it as a status instead of an error the player treats as fatal.
     let request = agent()
         .get(url)
+        .timeout(MEDIA_RANGE_TIMEOUT)
         .set("User-Agent", AGENT)
         .set(
             "Accept",
@@ -388,7 +435,7 @@ fn fetch_media_range(
                 .map(str::to_owned);
             return Ok((416, Vec::new(), total, etag));
         }
-        Err(e) => return Err(CoreError::Network(format!("range GET failed: {e}"))),
+        Err(e) => return Err(request_error("range GET failed", e)),
     };
     let status = response.status();
     let range = response.header("Content-Range").map(str::to_owned);
@@ -426,7 +473,7 @@ fn read_media_body(
     reader
         .take(cap)
         .read_to_end(&mut body)
-        .map_err(|e| CoreError::Network(format!("range read failed: {e}")))?;
+        .map_err(|e| read_error("range read failed", e))?;
     let total = if status == 206 {
         let length = body.len() as u64;
         range
@@ -451,7 +498,16 @@ pub fn fetch_image(url: &str, allowed: &[String], max_bytes: u64) -> Result<(Str
         .set("Sec-Fetch-Mode", "no-cors")
         .set("Sec-Fetch-Site", "cross-site")
         .call()
-        .map_err(|e| CoreError::Network(format!("image GET failed: {e}")))?;
+        .map_err(|e| request_error("image GET failed", e))?;
+    read_image_response(response, max_bytes)
+}
+
+fn read_image_response(response: ureq::Response, max_bytes: u64) -> Result<(String, Vec<u8>)> {
+    if response.status() != 200 {
+        return Err(CoreError::Network(
+            "expected complete image response".into(),
+        ));
+    }
     let content_type = response
         .header("Content-Type")
         .unwrap_or("")
@@ -459,9 +515,9 @@ pub fn fetch_image(url: &str, allowed: &[String], max_bytes: u64) -> Result<(Str
     let mut body = Vec::new();
     response
         .into_reader()
-        .take(max_bytes + 1)
+        .take(max_bytes.saturating_add(1))
         .read_to_end(&mut body)
-        .map_err(|e| CoreError::Network(format!("image read failed: {e}")))?;
+        .map_err(|e| read_error("image read failed", e))?;
     if body.len() as u64 > max_bytes {
         return Err(CoreError::Network("image too large".into()));
     }
@@ -519,6 +575,81 @@ mod tests {
     fn oversized_document_is_rejected_instead_of_returning_a_prefix() {
         assert_eq!(read_document(&b"page"[..], 4).unwrap(), "page");
         assert!(read_document(&b"pages"[..], 4).is_err());
+    }
+
+    #[test]
+    fn response_body_uses_the_request_deadline() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/document", listener.local_addr().unwrap());
+        let (finished, wait_for_client) = mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")
+                    .unwrap();
+                // The test fixture won't produce the body until the client is
+                // done waiting. Cap the server wait so regressions end quickly.
+                let _ = wait_for_client.recv_timeout(Duration::from_secs(4));
+            });
+            let response = transport_builder(Duration::from_millis(750))
+                .build()
+                .get(&url)
+                .call()
+                .unwrap();
+            let error = read_document(response.into_reader(), DOCUMENT_READ_CAP).unwrap_err();
+            finished.send(()).unwrap();
+            assert_eq!(
+                error.to_string(),
+                "network: document read failed: timed out"
+            );
+        });
+    }
+
+    #[test]
+    fn network_errors_keep_status_and_category_without_raw_details() {
+        let response = ureq::Response::new(503, "private server reason", "private body").unwrap();
+        let error = request_error("relay GET failed", response.into());
+        assert_eq!(error.to_string(), "network: relay GET failed: HTTP 503");
+
+        let ref_with_query = "https://media.example.invalid/video?private-query";
+        let error = request_error(
+            "range GET failed",
+            io::Error::new(io::ErrorKind::ConnectionReset, ref_with_query).into(),
+        );
+        assert_eq!(
+            error.to_string(),
+            "network: range GET failed: connection failed"
+        );
+
+        // rustls reports certificate failures as InvalidData; ureq supplies
+        // the more specific transport category during the TLS handshake.
+        let tls_source = io::Error::new(io::ErrorKind::InvalidData, ref_with_query);
+        assert_eq!(
+            transport_failure_reason(ureq::ErrorKind::ConnectionFailed, Some(&tls_source)),
+            "connection failed"
+        );
+        let timeout = io::Error::from(io::ErrorKind::TimedOut);
+        assert_eq!(
+            transport_failure_reason(ureq::ErrorKind::ConnectionFailed, Some(&timeout)),
+            "timed out"
+        );
+    }
+
+    #[test]
+    fn thumbnail_requires_a_complete_response_within_its_byte_cap() {
+        let response = |status, body| ureq::Response::new(status, "fixture", body).unwrap();
+        assert_eq!(
+            read_image_response(response(200, "image"), 5).unwrap().1,
+            b"image"
+        );
+        assert!(read_image_response(response(200, "image"), 4).is_err());
+        assert!(read_image_response(response(206, "image"), 5).is_err());
+        assert!(read_image_response(response(302, "image"), 5).is_err());
     }
 
     #[test]

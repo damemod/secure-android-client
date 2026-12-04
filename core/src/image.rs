@@ -72,9 +72,7 @@ fn fetch_thumbnail_with(
     // allowed extensions. Return the local path without another network call,
     // TLS handshake or JNI round trip. Re-check the allowlist first so a cached
     // hit never bypasses a domain the user has since unconfirmed.
-    if !net::is_allowed_url(&url, allowed) {
-        return Err(CoreError::HostNotAllowed(url));
-    }
+    net::assert_allowlisted(&url, allowed)?;
     let generation = *THUMBNAIL_GENERATION
         .lock()
         .map_err(|_| CoreError::Storage("thumbnail lock unavailable".into()))?;
