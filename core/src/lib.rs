@@ -2,6 +2,7 @@ pub mod bridge;
 pub mod download;
 pub mod error;
 pub mod image;
+mod json_parse;
 pub mod model;
 pub mod net;
 pub mod parse;

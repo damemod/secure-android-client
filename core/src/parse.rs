@@ -4,7 +4,7 @@
 
 use crate::error::{CoreError, Result};
 use crate::model::{Card, Detail, PluginManifest, SelectorRule, Source};
-use crate::sanitize::clean_text;
+use crate::sanitize::{clean_text, clean_text_fragments};
 use scraper::{ElementRef, Html, Selector};
 use std::collections::HashMap;
 
@@ -63,7 +63,7 @@ fn apply_rule(element: &ElementRef, rule: &SelectorRule, sel: &Selector) -> Resu
     let mut out = Vec::new();
     for node in element.select(sel) {
         let value = if rule.extract == "text" {
-            clean_text(&node.text().collect::<String>(), 300)
+            clean_text_fragments(node.text(), 300)
         } else if let Some(attr) = rule.extract.strip_prefix("attr:") {
             clean_text(node.value().attr(attr).unwrap_or(""), 1024)
         } else {
@@ -112,6 +112,13 @@ fn card_from(element: &ElementRef, m: &PluginManifest, rules: &RuleSet) -> Resul
         .and_then(|(rule, sel)| apply_rule(element, &rule, sel).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
+    let author = rules
+        .rule_and_selector(m, "cardAuthor")
+        .ok()
+        .and_then(|(r, sel)| apply_rule(element, &r, sel).ok())
+        .and_then(|values| values.into_iter().next())
+        .map(|value| clean_text(&value, 100))
+        .unwrap_or_default();
     let id = extract_video_id(&link).unwrap_or_else(|| clean_text(&title, 64));
     let mut badges = Vec::new();
     if let Ok((rule, sel)) = rules.rule_and_selector(m, "cardBadge") {
@@ -125,6 +132,9 @@ fn card_from(element: &ElementRef, m: &PluginManifest, rules: &RuleSet) -> Resul
         thumb,
         duration,
         badges,
+        author,
+        source_id: String::new(),
+        source_checksum: String::new(),
     })
 }
 
@@ -146,6 +156,13 @@ pub fn extract_video_id(link: &str) -> Option<String> {
 }
 
 pub fn parse_listing(html: &str, m: &PluginManifest) -> Result<Vec<Card>> {
+    if let Some(site) = &m.site {
+        match site.document_format.as_str() {
+            "json" => return crate::json_parse::listing(html, site),
+            "html" => {}
+            _ => return Err(CoreError::Parse("unknown document format".into())),
+        }
+    }
     let doc = Html::parse_document(html);
     let rules = RuleSet::new(m)?;
     let card_sel = rules.selector("card")?;
@@ -166,6 +183,13 @@ pub fn parse_listing(html: &str, m: &PluginManifest) -> Result<Vec<Card>> {
 }
 
 pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
+    if let Some(site) = &m.site {
+        match site.document_format.as_str() {
+            "json" => return crate::json_parse::detail(html, site),
+            "html" => {}
+            _ => return Err(CoreError::Parse("unknown document format".into())),
+        }
+    }
     let doc = Html::parse_document(html);
     let rules = RuleSet::new(m)?;
     let title = {
@@ -227,6 +251,13 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
         .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
+    let author = rules
+        .rule_and_selector(m, "detailAuthor")
+        .ok()
+        .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel).ok())
+        .and_then(|values| values.into_iter().next())
+        .map(|value| clean_text(&value, 100))
+        .unwrap_or_default();
     let mut tags = Vec::new();
     if let Ok((r, sel)) = rules.rule_and_selector(m, "detailTag") {
         if let Ok(values) = apply_rule(&doc.root_element(), &r, sel) {
@@ -248,6 +279,9 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
                         thumb: String::new(),
                         duration: String::new(),
                         badges: Vec::new(),
+                        author: String::new(),
+                        source_id: String::new(),
+                        source_checksum: String::new(),
                     });
                 }
             }
@@ -271,6 +305,7 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
         description,
         sources,
         tags,
+        author,
         related,
     })
 }
@@ -340,6 +375,58 @@ mod tests {
         assert_eq!(d.sources[0].quality, 1080);
         assert_eq!(d.sources[1].quality, 720);
         assert!(!d.sources.iter().any(|s| s.url.contains("tracker.invalid")));
+    }
+
+    #[test]
+    fn optional_author_and_tags_are_plain_text_and_old_manifests_still_parse() {
+        let html = r#"<div class="video-item"><a href="watch?v=id"><span class="name">A</span></a><span class="creator">Alice</span></div><h1>A</h1><span class="creator">Alice</span><span class="tag">Science</span>"#;
+        let old = manifest();
+        assert_eq!(parse_listing(html, &old).unwrap()[0].author, "");
+        assert_eq!(parse_detail(html, &old).unwrap().author, "");
+        let mut with_metadata = manifest();
+        let selectors = &mut with_metadata.site.as_mut().unwrap().selectors;
+        for (key, selector, multiple) in [
+            ("cardAuthor", ".creator", false),
+            ("detailAuthor", ".creator", false),
+            ("detailTag", ".tag", true),
+        ] {
+            selectors.insert(
+                key.to_string(),
+                SelectorRule {
+                    selector: selector.to_string(),
+                    extract: "text".to_string(),
+                    multiple,
+                },
+            );
+        }
+        assert_eq!(
+            parse_listing(html, &with_metadata).unwrap()[0].author,
+            "Alice"
+        );
+        let detail = parse_detail(html, &with_metadata).unwrap();
+        assert_eq!(detail.author, "Alice");
+        assert_eq!(detail.tags, ["Science"]);
+    }
+
+    #[test]
+    fn related_titles_can_share_their_truncated_id() {
+        let mut source = manifest();
+        source.site.as_mut().unwrap().selectors.insert(
+            "relatedCard".to_owned(),
+            SelectorRule {
+                selector: ".related".to_owned(),
+                extract: "text".to_owned(),
+                multiple: true,
+            },
+        );
+        let prefix = "x".repeat(64);
+        let html = format!(
+            r#"<h1>Main</h1><div class="related">{prefix}A</div><div class="related">{prefix}B</div>"#
+        );
+        let related = parse_detail(&html, &source).unwrap().related;
+        assert_eq!(related.len(), 2);
+        assert_ne!(related[0].title, related[1].title);
+        assert_eq!(related[0].id, related[1].id);
     }
 
     #[test]

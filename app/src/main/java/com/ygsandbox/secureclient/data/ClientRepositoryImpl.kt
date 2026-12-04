@@ -8,6 +8,7 @@ import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
+import com.ygsandbox.secureclient.domain.store.DocumentCacheStore
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
@@ -20,12 +21,15 @@ import java.net.URLEncoder
 class ClientRepositoryImpl(
     private val root: String,
     private val native: NativeBridge = NativeBridge,
+    private val docCache: DocumentCacheStore? = null,
 ) : ClientRepository {
 
     private val json = Json {
         namingStrategy = JsonNamingStrategy.SnakeCase
         ignoreUnknownKeys = true
         explicitNulls = false
+        // Keep plugin manifests structurally complete when crossing into serde.
+        encodeDefaults = true
     }
 
     override fun loadSettings(): Settings = native.storageLoadSettings(root)
@@ -52,12 +56,44 @@ class ClientRepositoryImpl(
         return allowed
     }
 
+    /** Fetch markup, reusing an app-private cache entry when enabled. A cache
+     * hit performs no network request, so there is no allowlist to re-check;
+     * the entry is bound to the exact url + allowlist + manifest checksum that
+     * produced it. Any actual fetch still goes through the native core, which
+     * independently re-checks the confirmed domains on every request. The
+     * cache key includes the user-selected transport and relay sharing policy. */
+    private fun loadHtml(
+        url: String,
+        allowed: List<String>,
+        options: FetchOptions,
+        parserId: String,
+        bypassCache: Boolean = false,
+    ): String {
+        val cache = docCache
+        val generation = cache?.currentGeneration()
+        if (cache == null || generation == null || !cache.isEnabled()) {
+            return native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
+        }
+        val key = cache.key(url, allowed, options, parserId)
+        if (!bypassCache) {
+            cache.get(key)?.let { return it }
+        }
+        // A pull-to-refresh skips the hit but still writes the fresh response
+        // back under the same key, so the next offline open sees current data.
+        // Capture the purge boundary before fetching: if a clear/disable wins
+        // the race, put() drops the result instead of reviving a purged page.
+        val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
+        cache.put(key, html, generation)
+        return html
+    }
+
     override fun fetchListing(
         plugin: InstalledPlugin,
         endpoint: String,
         query: String,
         page: Int,
         options: FetchOptions,
+        bypassCache: Boolean,
     ): List<Card> {
         val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
         val template = requireNotNull(site.endpoints[endpoint]) { "unknown endpoint: $endpoint" }
@@ -71,7 +107,7 @@ class ClientRepositoryImpl(
             .replace("{query}", encodedQuery)
             .replace("{page}", page.toString())
             .replace("{id}", "")
-        val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
+        val html = loadHtml(url, allowed, options, plugin.checksum, bypassCache)
         return native.parseListingDecoded(html, json.encodeToString(plugin.manifest))
     }
 
@@ -90,7 +126,7 @@ class ClientRepositoryImpl(
             .replace("{id}", encodedId)
             .replace("{query}", "")
             .replace("{page}", "1")
-        val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
+        val html = loadHtml(url, allowed, options, plugin.checksum)
         return native.parseDetailDecoded(html, json.encodeToString(plugin.manifest))
     }
 
@@ -125,4 +161,10 @@ class ClientRepositoryImpl(
         native.fetchThumbnailDecoded(root, url, allowed)
 
     override fun clearThumbnails() = native.clearThumbnailsDecoded(root)
+
+    override fun isDocumentCacheEnabled(): Boolean = docCache?.isEnabled() ?: false
+    override fun setDocumentCacheEnabled(value: Boolean) { docCache?.setEnabled(value) }
+    override fun clearDocumentCache() { docCache?.clear() }
+    override fun isRelayCacheShared(): Boolean = docCache?.isRelayCacheShared() ?: false
+    override fun setRelayCacheShared(value: Boolean) { docCache?.setRelayCacheShared(value) }
 }

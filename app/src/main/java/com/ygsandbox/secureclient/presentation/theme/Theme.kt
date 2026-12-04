@@ -1,7 +1,6 @@
 package com.ygsandbox.secureclient.presentation.theme
 
 import android.content.Context
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -182,9 +181,9 @@ private val EyeLight = lightColorScheme(
 )
 
 private fun colorSchemeFor(palette: String, dark: Boolean, context: Context): ColorScheme {
-    // Dynamic color is preserved: it follows the wallpaper on Android 12+ and
-    // gracefully falls back to the indigo base on older devices.
-    if (palette == PALETTE_DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    // Dynamic color follows the wallpaper. minSdk 31 guarantees the platform
+    // supports it, so no version gate or fallback branch is needed.
+    if (palette == PALETTE_DYNAMIC) {
         return if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
     val base = if (dark) DarkBase else LightBase

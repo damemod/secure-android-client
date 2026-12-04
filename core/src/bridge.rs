@@ -1,7 +1,7 @@
-//! Optional local relay. The default path is direct https from the app. A
-//! relay is only used when the user explicitly supplies a URL that is either
-//! loopback (an app-owned service) or an https host they control. Public CORS
-//! relays are rejected by construction: a relay sees every requested URL.
+//! Optional relay. The default path is direct https from the app. A relay is
+//! only used when the user explicitly supplies a URL; transport and credential
+//! rules still apply. A relay sees every requested URL, so the trust decision
+//! is left to the user.
 
 use crate::error::{CoreError, Result};
 use crate::sanitize::valid_host;
@@ -37,20 +37,10 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
             if !valid_host(&host) {
                 return Err(CoreError::PluginInvalid("invalid bridge host".into()));
             }
-            // Exact host or subdomain only: substring matching lets a relay
-            // domain survive as a label of an unrelated host.
-            for known in [
-                "allorigins.win",
-                "corsproxy.io",
-                "cors.eu.org",
-                "cors-anywhere.dev",
-            ] {
-                if host == known || host.ends_with(&format!(".{known}")) {
-                    return Err(CoreError::PluginInvalid(
-                        "public relay is not a bridge".into(),
-                    ));
-                }
-            }
+            // A relay is user-chosen infrastructure. Transport and credential
+            // floors above are the hard safety rules; which third party to
+            // trust with request visibility is the user's decision, so no
+            // host blocklist is enforced here.
         }
         _ => {
             return Err(CoreError::PluginInvalid(
@@ -64,14 +54,39 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
 /// Attach a target URL as a percent-encoded `url` query parameter to a
 /// validated relay base. The relay is a transport only: callers must validate
 /// the target against the host allowlist independently before using this.
+///
+/// Query edits go through the parsed `Url` so a fragment (`#...`) is never
+/// mistaken for query text: with a base such as `.../fetch?url=#tab`,
+/// `#tab` is a fragment and a later `format=json` after it is not a query
+/// parameter to preserve. String-level splitting would fold that fragment
+/// into the outgoing query and change its meaning.
 pub fn build_relay_url(base: &str, target: &str) -> Result<String> {
-    let base = validate_bridge_url(base)?;
-    let encoded: String = url::form_urlencoded::byte_serialize(target.as_bytes()).collect();
-    if base.contains('?') {
-        Ok(format!("{base}&url={encoded}"))
-    } else {
-        Ok(format!("{base}?url={encoded}"))
+    let validated = validate_bridge_url(base)?;
+    let mut url =
+        Url::parse(&validated).map_err(|e| CoreError::PluginInvalid(format!("bridge url: {e}")))?;
+    let existing: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+    let mut replaced = false;
+    {
+        let mut query = url.query_pairs_mut();
+        query.clear();
+        for (key, value) in existing {
+            if key == "url" {
+                // A preset often ends in `?url=` with an empty value. Replace
+                // that parameter in place and drop duplicates. Appending a
+                // second `url=` makes upstream proxies fetch nothing.
+                if !replaced {
+                    query.append_pair("url", target);
+                    replaced = true;
+                }
+            } else {
+                query.append_pair(&key, &value);
+            }
+        }
+        if !replaced {
+            query.append_pair("url", target);
+        }
     }
+    Ok(url.to_string())
 }
 
 #[cfg(test)]
@@ -86,12 +101,17 @@ mod tests {
     }
 
     #[test]
-    fn public_cors_relays_are_rejected() {
-        assert!(validate_bridge_url("https://api.allorigins.win/raw?url=").is_err());
-        assert!(validate_bridge_url("https://corsproxy.io/?url=").is_err());
-        assert!(validate_bridge_url("https://cors.eu.org/").is_err());
-        assert!(validate_bridge_url("https://api.allorigins.win.evil.invalid/").is_ok());
-        assert!(validate_bridge_url("https://sub.api.allorigins.win/").is_err());
+    fn public_relays_are_user_choice() {
+        // Third-party relays are accepted: the user decides which endpoint
+        // to trust with request visibility. Transport/credential rules still
+        // apply regardless of host.
+        assert!(validate_bridge_url("https://api.allorigins.win/raw?url=").is_ok());
+        assert!(validate_bridge_url("https://corsproxy.io/?url=").is_ok());
+        assert!(validate_bridge_url("https://cors.eu.org/").is_ok());
+        assert!(validate_bridge_url("https://sub.api.allorigins.win/").is_ok());
+        // Non-https and credentials remain rejected for every host.
+        assert!(validate_bridge_url("http://relay.example.invalid/").is_err());
+        assert!(validate_bridge_url("https://user:pw@relay.example.invalid/").is_err());
     }
 
     #[test]
@@ -99,6 +119,23 @@ mod tests {
         assert!(validate_bridge_url("http://relay.example.invalid/").is_err());
         assert!(validate_bridge_url("https://user:pw@relay.example.invalid/").is_err());
         assert!(validate_bridge_url("https://relay.example.invalid/").is_ok());
+    }
+
+    #[test]
+    fn relay_base_with_existing_url_param_is_replaced_not_appended() {
+        // A preset relay base already ends in `?url=`. The target must replace
+        // that parameter, not produce a second `url=` that upstream ignores.
+        let built = build_relay_url(
+            "https://api.allorigins.win/raw?url=",
+            "https://example.invalid/watch?v=a",
+        )
+        .unwrap();
+        let count = built.matches("url=").count();
+        assert_eq!(count, 1, "expected one url= param, got {count}: {built}");
+        assert!(
+            built.contains("url=https%3A%2F%2Fexample.invalid%2Fwatch"),
+            "{built}"
+        );
     }
 
     #[test]
@@ -115,5 +152,24 @@ mod tests {
         )
         .unwrap();
         assert!(with_query.contains("?k=1&url="));
+    }
+
+    #[test]
+    fn relay_url_keeps_fragment_out_of_query() {
+        // A `#` starts a fragment, so everything after it is not query text.
+        // String-level splitting would fold `#tab&format=json` into the query
+        // and lose the fragment; parsing via Url preserves the boundary.
+        let built = build_relay_url(
+            "https://relay.example.invalid/fetch?url=#tab&format=json",
+            "https://example.invalid/watch",
+        )
+        .unwrap();
+        assert_eq!(built.matches("url=").count(), 1, "{built}");
+        assert!(
+            built.contains("url=https%3A%2F%2Fexample.invalid%2Fwatch"),
+            "{built}"
+        );
+        assert!(built.contains("#tab&format=json"), "{built}");
+        assert!(!built.contains("&format=json#"), "{built}");
     }
 }

@@ -1,0 +1,17 @@
+{
+  "schema": "1",
+  "id": "com.example.duration-sort",
+  "version": "1.0.0",
+  "kind": "feature",
+  "name": "Shortest videos first",
+  "description": "Sorts by video length; titles without a duration stay last.",
+  "permissions": [],
+  "feature": {
+    "extension_point": "sort",
+    "label": "Shortest first",
+    "config": {
+      "by": "duration",
+      "order": "asc"
+    }
+  }
+}

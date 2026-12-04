@@ -20,12 +20,17 @@ interface ClientRepository {
     /** Only [options.confirmedDomains] may be contacted; the plugin's
      * declarations alone never grant network access. The connection mode and
      * relay select the transport but never widen the allowlist. */
+    /** [bypassCache] skips the cached document for pull-to-refresh: the user
+     * asked for the server's latest page. The fresh response is still written
+     * back to the same cache key so later offline opens stay current. Host
+     * authorization is identical in both paths — cache never widens it. */
     fun fetchListing(
         plugin: InstalledPlugin,
         endpoint: String,
         query: String,
         page: Int,
         options: FetchOptions,
+        bypassCache: Boolean = false,
     ): List<Card>
 
     fun fetchDetail(plugin: InstalledPlugin, id: String, options: FetchOptions): Detail
@@ -61,4 +66,16 @@ interface ClientRepository {
     /** Fetch an allowlisted thumbnail into app-private storage; returns a relative path. */
     fun fetchThumbnail(url: String, allowed: List<String>): String
     fun clearThumbnails()
+
+    /** Offline document cache. Covers both direct and relay fetches; disabling
+     * clears stored pages. It never affects playback/download allowlist checks. */
+    fun isDocumentCacheEnabled(): Boolean
+    fun setDocumentCacheEnabled(value: Boolean)
+    fun clearDocumentCache()
+
+    /** User choice: may relay-supplied pages be reused over Direct? Default
+     * false (isolated). Enabling changes the cache key scheme and clears old
+     * entries. It never changes host authorization — that stays in the core. */
+    fun isRelayCacheShared(): Boolean
+    fun setRelayCacheShared(value: Boolean)
 }

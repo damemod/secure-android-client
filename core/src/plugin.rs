@@ -61,8 +61,10 @@ pub fn validate_selector(sel: &str) -> Result<()> {
     let class = r"\.[a-z_][a-z0-9_-]{0,63}";
     let id = r"#[a-z_][a-z0-9_-]{0,63}";
     let attr = r"\[[a-z][a-z0-9-]{0,31}(=[a-z0-9_-]{1,64})?\]";
-    let compound_re = Regex::new(&format!("^({tag})?({class}|{id}|{attr})+$")).unwrap();
-    if !compound_re.is_match(sel) && !Regex::new(&format!("^{tag}$")).unwrap().is_match(sel) {
+    static GRAMMAR: OnceLock<Regex> = OnceLock::new();
+    let grammar = GRAMMAR
+        .get_or_init(|| Regex::new(&format!("^({tag}|({tag})?({class}|{id}|{attr})+)$")).unwrap());
+    if !grammar.is_match(sel) {
         return Err(CoreError::PluginInvalid(format!(
             "selector outside allowed subset: {sel}"
         )));
@@ -82,6 +84,26 @@ fn validate_extract(extract: &str) -> Result<()> {
     Err(CoreError::PluginInvalid(format!(
         "invalid extract: {extract}"
     )))
+}
+
+/// A bounded JSON Pointer addresses data only; it cannot execute expressions.
+fn validate_json_pointer(pointer: &str) -> Result<()> {
+    if pointer.len() > 160
+        || (!pointer.is_empty() && !pointer.starts_with('/'))
+        || pointer.bytes().filter(|&b| b == b'/').count() > 16
+        || pointer.chars().any(char::is_control)
+    {
+        return Err(CoreError::PluginInvalid("invalid JSON pointer".into()));
+    }
+    let mut bytes = pointer.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'~' && !matches!(bytes.next(), Some(b'0' | b'1')) {
+            return Err(CoreError::PluginInvalid(
+                "invalid JSON pointer escape".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Validate a manifest before any part of it reaches the runtime.
@@ -129,6 +151,9 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
                     "site plugin has feature spec".into(),
                 ));
             }
+            if !["html", "json"].contains(&site.document_format.as_str()) {
+                return Err(CoreError::PluginInvalid("unknown document format".into()));
+            }
             if site.domains.is_empty() || site.domains.len() > 8 {
                 return Err(CoreError::PluginInvalid("domain count".into()));
             }
@@ -164,48 +189,43 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
                 if !endpoint_key_re().is_match(key) {
                     return Err(CoreError::PluginInvalid("unknown endpoint".into()));
                 }
-                if !tmpl.starts_with("https://") {
-                    return Err(CoreError::PluginInvalid("endpoint not https".into()));
-                }
-                // Every placeholder is one of the four allowed names; strip them
-                // and check the remaining literal host against declared domains.
-                let concrete = placeholder_re()
-                    .replace_all(tmpl, |caps: &regex::Captures| {
-                        let name = &caps[1];
-                        match name {
-                            "domain" => site.domains[0].clone(),
-                            _ => "placeholder".to_string(),
-                        }
-                    })
-                    .to_string();
-                let host = url::Url::parse(&concrete)
-                    .map_err(|e| CoreError::PluginInvalid(format!("endpoint url: {e}")))?
-                    .host_str()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if !site.domains.iter().any(|d| d == &host) {
-                    return Err(CoreError::PluginInvalid(format!(
-                        "endpoint host not declared: {host}"
-                    )));
-                }
-                if tmpl.len() > 512 {
-                    return Err(CoreError::PluginInvalid("endpoint too long".into()));
-                }
+                validate_endpoint(tmpl, &site.domains)?;
             }
             for (key, rule) in &site.selectors {
                 if key.is_empty() || key.len() > 64 {
                     return Err(CoreError::PluginInvalid("selector key".into()));
                 }
-                validate_selector(&rule.selector)?;
-                validate_extract(&rule.extract)?;
+                if site.document_format == "json" {
+                    validate_json_pointer(&rule.selector)?;
+                    if rule.extract != "text" {
+                        return Err(CoreError::PluginInvalid(
+                            "JSON extraction must be text".into(),
+                        ));
+                    }
+                } else {
+                    validate_selector(&rule.selector)?;
+                    validate_extract(&rule.extract)?;
+                }
             }
-            for required in [
-                "card",
-                "cardTitle",
-                "cardLink",
-                "detailTitle",
-                "playerSource",
-            ] {
+            let required: &[&str] = if site.document_format == "json" {
+                &[
+                    "card",
+                    "cardTitle",
+                    "cardId",
+                    "detailTitle",
+                    "playerSource",
+                    "playerUrl",
+                ]
+            } else {
+                &[
+                    "card",
+                    "cardTitle",
+                    "cardLink",
+                    "detailTitle",
+                    "playerSource",
+                ]
+            };
+            for &required in required {
                 if !site.selectors.contains_key(required) {
                     return Err(CoreError::PluginInvalid(format!(
                         "missing required selector: {required}"
@@ -214,6 +234,11 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
             }
         }
         PluginKind::Feature => {
+            if !declared_network.is_empty() || !declared_media.is_empty() {
+                return Err(CoreError::PluginInvalid(
+                    "feature plugins cannot declare network or media access".into(),
+                ));
+            }
             let feature = m
                 .feature
                 .as_ref()
@@ -223,7 +248,15 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
                     "feature plugin has site spec".into(),
                 ));
             }
-            if !["sort", "filter", "theme", "metadata"].contains(&feature.extension_point.as_str())
+            if ![
+                "sort",
+                "filter",
+                "duration_range",
+                "home_shortcut",
+                "theme",
+                "metadata",
+            ]
+            .contains(&feature.extension_point.as_str())
             {
                 return Err(CoreError::PluginInvalid("unknown extension point".into()));
             }
@@ -246,6 +279,106 @@ pub fn validate_manifest(m: &PluginManifest) -> Result<()> {
     Ok(())
 }
 
+fn validate_endpoint(template: &str, domains: &[String]) -> Result<()> {
+    if template.len() > 512 {
+        return Err(CoreError::PluginInvalid("endpoint too long".into()));
+    }
+    let rest = template
+        .strip_prefix("https://")
+        .ok_or_else(|| CoreError::PluginInvalid("endpoint not https".into()))?;
+    if rest.contains('\\') || rest.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+        return Err(CoreError::PluginInvalid(
+            "invalid endpoint character".into(),
+        ));
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority.contains(['{', '}']) && authority != "{domain}"
+    {
+        return Err(CoreError::PluginInvalid(
+            "invalid endpoint authority".into(),
+        ));
+    }
+    let concrete = placeholder_re().replace_all(template, |caps: &regex::Captures| {
+        if &caps[1] == "domain" {
+            domains[0].as_str()
+        } else {
+            "placeholder"
+        }
+    });
+    if concrete.contains(['{', '}']) {
+        return Err(CoreError::PluginInvalid(
+            "unknown endpoint placeholder".into(),
+        ));
+    }
+    // Reuse the same HTTPS, host, credentials, port and fragment checks as fetch.
+    crate::net::assert_allowlisted(&concrete, domains)
+        .map(|_| ())
+        .map_err(|err| CoreError::PluginInvalid(format!("endpoint: {err}")))
+}
+
+fn validate_new_feature_config(m: &PluginManifest) -> Result<()> {
+    let Some(feature) = &m.feature else {
+        return Ok(());
+    };
+    let cfg = &feature.config;
+    let choice = |key, choices: &[&str], optional| match cfg.get(key) {
+        Some(value) => choices
+            .iter()
+            .any(|choice| value.eq_ignore_ascii_case(choice)),
+        None => optional,
+    };
+    let known_keys = |allowed: &[&str]| cfg.keys().all(|key| allowed.contains(&key.as_str()));
+    let valid = match feature.extension_point.as_str() {
+        "sort" => {
+            known_keys(&["by", "order"])
+                && choice("by", &["title", "duration", "author"], false)
+                && choice("order", &["asc", "desc"], true)
+        }
+        "filter" => {
+            known_keys(&["key", "contains", "mode"])
+                && choice("key", &["title", "duration", "badges", "author"], false)
+                && cfg.get("contains").is_some_and(|value| !value.is_empty())
+                && choice("mode", &["include", "exclude"], true)
+        }
+        "duration_range" => {
+            let parse_bound = |key: &str| {
+                cfg.get(key).and_then(|value| {
+                    (value.len() <= 10
+                        && !value.is_empty()
+                        && value.bytes().all(|b| b.is_ascii_digit()))
+                    .then(|| value.parse::<u32>().ok())
+                    .flatten()
+                })
+            };
+            let min = parse_bound("min-seconds");
+            let max = parse_bound("max-seconds");
+            known_keys(&["min-seconds", "max-seconds", "include-unknown"])
+                && (min.is_some() || max.is_some())
+                && (!cfg.contains_key("min-seconds") || min.is_some())
+                && (!cfg.contains_key("max-seconds") || max.is_some())
+                && min.unwrap_or(0) <= max.unwrap_or(u32::MAX)
+                && choice("include-unknown", &["true", "false"], true)
+        }
+        "home_shortcut" => {
+            known_keys(&["query"])
+                && cfg
+                    .get("query")
+                    .is_some_and(|value| !value.trim().is_empty() && value.chars().count() <= 40)
+        }
+        // Reserved descriptors have no execution path.
+        _ => true,
+    };
+    if !valid {
+        return Err(CoreError::PluginInvalid(format!(
+            "invalid {} configuration",
+            feature.extension_point
+        )));
+    }
+    Ok(())
+}
+
 /// Compute a checksum over manifest bytes. Callers must pass the canonical
 /// serialization of the sanitized, validated manifest so import and reload
 /// hash identical bytes; hashing raw import text would differ on whitespace.
@@ -257,6 +390,11 @@ pub fn checksum(raw: &[u8]) -> String {
 
 /// Parse and validate in one step. Returns the manifest plus checksum.
 pub fn import_manifest(raw: &[u8]) -> Result<InstalledPlugin> {
+    if raw.len() > 256 * 1024 {
+        return Err(CoreError::PluginInvalid(
+            "manifest exceeds size limit".into(),
+        ));
+    }
     let mut manifest: PluginManifest = serde_json::from_slice(raw)?;
     // Sanitize every field that can reach the UI before it crosses JNI. A
     // plugin-controlled name with bidi/zero-width controls could otherwise
@@ -270,6 +408,7 @@ pub fn import_manifest(raw: &[u8]) -> Result<InstalledPlugin> {
         }
     }
     validate_manifest(&manifest)?;
+    validate_new_feature_config(&manifest)?;
     // Hash the sanitized, canonical manifest, not the raw import text: reload
     // re-serializes the stored manifest, so both paths must hash the same bytes.
     let canonical = serde_json::to_vec(&manifest)?;
@@ -308,12 +447,37 @@ mod tests {
     }
 
     #[test]
+    fn manifest_size_limit_applies_before_parsing() {
+        let mut raw = site_json("example.invalid").into_bytes();
+        raw.resize(256 * 1024, b' ');
+        assert!(import_manifest(&raw).is_ok());
+        raw.push(b' ');
+        assert!(matches!(
+            import_manifest(&raw),
+            Err(CoreError::PluginInvalid(_))
+        ));
+    }
+
+    #[test]
     fn valid_site_plugin_imports() {
         let plugin = import_manifest(site_json("example.invalid").as_bytes()).unwrap();
         assert_eq!(plugin.manifest.kind, PluginKind::Site);
         assert!(!plugin.domain_confirmed);
         assert!(!plugin.enabled);
         assert_eq!(plugin.checksum.len(), 64);
+    }
+
+    #[test]
+    fn explicit_html_format_keeps_the_existing_canonical_checksum() {
+        let implicit = site_json("example.invalid");
+        let explicit = implicit.replace(
+            "\"domains\":[",
+            "\"document_format\":\"html\",\"domains\":[",
+        );
+        assert_eq!(
+            import_manifest(implicit.as_bytes()).unwrap().checksum,
+            import_manifest(explicit.as_bytes()).unwrap().checksum,
+        );
     }
 
     #[test]
@@ -345,10 +509,68 @@ mod tests {
     fn feature_plugin_imports() {
         let raw = r#"{
           "schema":"1","id":"com.example.sort.v1","name":"Sort","version":"1.0.0",
-          "kind":"feature","feature":{"extension_point":"sort","label":"By date"}
+          "kind":"feature","feature":{"extension_point":"sort","label":"By title","config":{"by":"title"}}
         }"#;
         let plugin = import_manifest(raw.as_bytes()).unwrap();
         assert_eq!(plugin.manifest.kind, PluginKind::Feature);
+    }
+
+    #[test]
+    fn local_author_and_duration_range_rules_are_strictly_validated() {
+        let manifest = |point: &str, config: serde_json::Value| {
+            serde_json::json!({
+                "schema": "1", "id": "com.example.rule", "name": "Rule",
+                "version": "1.0.0", "kind": "feature", "permissions": [],
+                "feature": {"extension_point": point, "label": "Rule", "config": config}
+            })
+        };
+        for (point, config) in [
+            ("sort", serde_json::json!({"by":"author"})),
+            (
+                "filter",
+                serde_json::json!({"key":"author", "contains":"Alice"}),
+            ),
+            (
+                "duration_range",
+                serde_json::json!({"min-seconds":"600", "max-seconds":"1800"}),
+            ),
+            (
+                "duration_range",
+                serde_json::json!({"max-seconds":"4294967295", "include-unknown":"true"}),
+            ),
+            ("home_shortcut", serde_json::json!({"query":"science"})),
+        ] {
+            assert!(
+                import_manifest(&serde_json::to_vec(&manifest(point, config)).unwrap()).is_ok()
+            );
+        }
+        for config in [
+            serde_json::json!({}),
+            serde_json::json!({"min-seconds":"1801", "max-seconds":"1800"}),
+            serde_json::json!({"min-seconds":"4294967296"}),
+            serde_json::json!({"min-seconds":"+1"}),
+            serde_json::json!({"min-seconds":"1", "include-unknown":"maybe"}),
+            serde_json::json!({"min-seconds":"1", "unexpected":"x"}),
+        ] {
+            assert!(import_manifest(
+                &serde_json::to_vec(&manifest("duration_range", config)).unwrap()
+            )
+            .is_err());
+        }
+        for config in [
+            serde_json::json!({}),
+            serde_json::json!({"query":" "}),
+            serde_json::json!({"query":"x".repeat(41)}),
+            serde_json::json!({"query":"safe", "url":"https://other.invalid"}),
+        ] {
+            assert!(import_manifest(
+                &serde_json::to_vec(&manifest("home_shortcut", config)).unwrap()
+            )
+            .is_err());
+        }
+        let mut shortcut = manifest("home_shortcut", serde_json::json!({"query":"science"}));
+        shortcut["permissions"] = serde_json::json!(["network:example.invalid"]);
+        assert!(import_manifest(&serde_json::to_vec(&shortcut).unwrap()).is_err());
     }
 
     #[test]

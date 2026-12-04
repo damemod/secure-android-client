@@ -1,0 +1,14 @@
+{
+  "schema": "1",
+  "id": "com.example.duration-range",
+  "version": "1.0.0",
+  "kind": "feature",
+  "name": "Videos from 10 to 30 minutes",
+  "description": "Keeps videos within the configured duration range.",
+  "permissions": [],
+  "feature": {
+    "extension_point": "duration_range",
+    "label": "10–30 minutes",
+    "config": { "min-seconds": "600", "max-seconds": "1800", "include-unknown": "false" }
+  }
+}

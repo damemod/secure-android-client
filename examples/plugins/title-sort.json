@@ -1,0 +1,16 @@
+{
+  "schema": "1",
+  "id": "com.example.title-sort",
+  "version": "1.0.0",
+  "kind": "feature",
+  "name": "Title order",
+  "description": "Sorts the current page by title.",
+  "permissions": [],
+  "feature": {
+    "extension_point": "sort",
+    "label": "Title order",
+    "config": {
+      "by": "title"
+    }
+  }
+}

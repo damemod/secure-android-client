@@ -17,6 +17,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
@@ -103,6 +105,7 @@ fun TactileIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val accessibilityLabel = contentDescription
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -112,7 +115,8 @@ fun TactileIconButton(
     )
     IconButton(
         onClick = onClick,
-        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+        modifier = modifier.semantics { this.contentDescription = accessibilityLabel }
+            .graphicsLayer { scaleX = scale; scaleY = scale },
         enabled = enabled,
         interactionSource = interaction,
         content = content,

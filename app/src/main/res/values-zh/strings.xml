@@ -1,0 +1,312 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saved_source_unavailable">原来源已更改或不可用。请恢复原来源，或在已确认的来源中重新查找此内容。</string>
+    <!-- 导航 -->
+    <string name="nav_home">首页</string>
+    <string name="nav_search">搜索</string>
+    <string name="nav_saved">收藏</string>
+    <string name="nav_history">历史</string>
+    <string name="nav_offline">离线</string>
+    <string name="nav_settings">设置</string>
+    <string name="nav_details">详情</string>
+    <string name="nav_sources">来源</string>
+    <string name="nav_more">更多</string>
+    <string name="back">返回</string>
+
+    <!-- 列表 -->
+    <string name="empty_title">这里还什么都没有</string>
+    <string name="empty_body">添加一个来源，开始建立你的媒体库。</string>
+    <string name="add_source">添加来源</string>
+    <string name="no_source_selected">未选择来源</string>
+    <string name="source_label">来源：%1$s</string>
+    <string name="previous">上一页</string>
+    <string name="next">下一页</string>
+    <string name="page">第 %1$d 页</string>
+    <string name="search_titles">搜索标题</string>
+    <string name="search">搜索</string>
+
+    <!-- 设置 -->
+    <string name="settings">设置</string>
+    <string name="appearance">外观</string>
+    <string name="theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="color_palette">配色</string>
+    <string name="eye_comfort">护眼（暖色）</string>
+    <string name="show_thumbnails">显示缩略图（本地）</string>
+    <string name="playback_privacy">播放与隐私</string>
+    <string name="autoplay">自动播放</string>
+    <string name="hide_watched">隐藏已看</string>
+    <string name="preferred_quality">偏好画质</string>
+    <string name="connection">连接</string>
+    <string name="mode">模式</string>
+    <string name="mode_direct">直连</string>
+    <string name="mode_relay">中继</string>
+    <string name="mode_auto">自动</string>
+    <string name="relay_url">中继地址（可选）</string>
+    <string name="save_relay">保存中继</string>
+    <string name="open_relay">开放中继</string>
+    <string name="relay_hint">第三方中继可以看到你的请求。请选择自己的端点，并在其条款与适用法律范围内使用。域名确认对每个请求仍然生效。</string>
+    <string name="auto_hint">自动：先直连，再尝试中继。每个请求仍须通过已确认域名检查。</string>
+    <string name="language">语言</string>
+    <string name="language_system">跟随系统</string>
+    <string name="language_en">English</string>
+    <string name="language_zh">简体中文</string>
+
+    <!-- 详情 -->
+    <string name="save">收藏</string>
+    <string name="saved">已收藏</string>
+    <string name="watched">已看</string>
+    <string name="related">相关推荐</string>
+    <string name="source_quality">%1$s · %2$dp</string>
+    <string name="download">下载</string>
+
+    <!-- 离线 -->
+    <string name="offline_library">离线库</string>
+    <string name="play_offline">离线播放</string>
+    <string name="remove_offline">移除离线项</string>
+    <string name="quality_size">%1$dp · %2$s</string>
+    <string name="unknown_size">大小未知</string>
+    <string name="size_b">%1$d B</string>
+    <string name="size_kb">%1$d KB</string>
+    <string name="size_mb">%1$d MB</string>
+
+    <!-- 播放器 -->
+    <string name="fullscreen">全屏</string>
+    <string name="exit_fullscreen">退出全屏</string>
+    <string name="mute">静音</string>
+    <string name="unmute">取消静音</string>
+    <string name="brightness">亮度</string>
+    <string name="lock_controls">锁定控制</string>
+    <string name="speed">%1$sx</string>
+    <string name="player_options">播放选项</string>
+    <string name="playback_speed">播放速度</string>
+
+    <!-- 插件 -->
+    <string name="import_source">导入来源</string>
+    <string name="paste_manifest">粘贴插件清单</string>
+    <string name="choose_file">从设备选择文件</string>
+    <string name="pick_hint">或者从设备存储中选择 JSON 文件。</string>
+    <string name="declarative_hint">仅支持声明式 JSON，不执行任何代码。</string>
+    <string name="enabled">已启用</string>
+    <string name="use_source">使用此来源</string>
+    <string name="remove_source">移除来源</string>
+    <string name="remove_feature">移除功能</string>
+    <string name="confirm_domains">确认 %1$d 个域名</string>
+    <string name="feature_label">功能 · %1$s</string>
+    <string name="feature_local_scope">仅调整当前浏览和搜索列表，不访问网络。</string>
+    <string name="sites">站点：%1$s</string>
+    <string name="media">媒体：%1$s</string>
+    <string name="source_kind">来源</string>
+    <string name="common_none">无</string>
+
+    <!-- 重新导入对话框 -->
+    <string name="replace_title">替换来源？</string>
+    <string name="replace_body">已安装标识为“%1$s”的来源，但内容不同。替换会清除其已确认域名。确认前请检查新的清单。</string>
+    <string name="replace">替换</string>
+    <string name="cancel">取消</string>
+
+    <!-- 提示消息 -->
+    <string name="msg_load_failed">加载失败</string>
+    <string name="msg_no_enabled_plugin">没有已启用的来源</string>
+    <string name="msg_search_failed">搜索失败</string>
+    <string name="msg_detail_failed">详情加载失败</string>
+    <string name="msg_save_history_failed">保存历史失败</string>
+    <string name="msg_saved_favorites">已加入收藏</string>
+    <string name="msg_removed_favorites">已取消收藏</string>
+    <string name="msg_save_favorites_failed">保存收藏失败</string>
+    <string name="msg_save_watch_failed">保存观看状态失败</string>
+    <string name="msg_clear_images_failed">清除图片失败</string>
+    <string name="msg_invalid_relay">中继地址无效</string>
+    <string name="msg_save_settings_failed">保存设置失败</string>
+    <string name="msg_empty_file">所选文件为空</string>
+    <string name="msg_read_file_failed">无法读取所选文件</string>
+    <string name="msg_paste_manifest">请先粘贴插件清单</string>
+    <string name="msg_import_failed">导入失败</string>
+    <string name="msg_imported_confirm_domains">来源已导入，使用前请确认其域名</string>
+    <string name="msg_duplicate_source_id">来源标识已存在且内容不同，请确认覆盖</string>
+    <string name="msg_replace_failed">替换失败</string>
+    <string name="msg_source_replaced">来源已替换，请重新确认其域名</string>
+    <string name="msg_remove_source_failed">移除来源失败</string>
+    <string name="msg_confirm_failed">确认失败</string>
+    <string name="msg_feature_enabled">功能已启用</string>
+    <string name="msg_domains_confirmed">已确认域名：%1$s</string>
+    <string name="msg_save_source_failed">保存来源失败</string>
+    <string name="msg_no_media_host_stream">此来源没有已确认的媒体域名</string>
+    <string name="msg_no_media_host_download">没有已确认的媒体域名可供下载</string>
+    <string name="msg_saved_offline">已保存到离线库</string>
+    <string name="msg_download_failed">下载失败</string>
+    <string name="msg_remove_failed">移除失败</string>
+    <string name="msg_offline_missing">离线文件不存在</string>
+    <string name="err_network_unreachable">网络不可达</string>
+    <string name="err_connection_failed">连接失败</string>
+
+    <!-- 分类 -->
+    <string name="categories">分类</string>
+    <string name="all_categories">全部</string>
+
+    <!-- 收藏状态（仅本地） -->
+    <string name="status_all">全部</string>
+    <string name="status_watching">在看</string>
+    <string name="status_planned">想看</string>
+    <string name="status_finished">看过</string>
+    <string name="status_shelved">搁置</string>
+    <string name="status_set">设置状态</string>
+    <string name="add_favorite">加入收藏</string>
+    <string name="remove_favorite">取消收藏</string>
+    <string name="history_shortcut">历史</string>
+    <string name="offline_shortcut">离线库</string>
+
+    <!-- 首启向导 -->
+    <string name="onboarding_welcome_title">隐私优先</string>
+    <string name="onboarding_welcome_body">本客户端不执行来源代码，不发送遥测数据，所有数据仅保存在本机。</string>
+    <string name="onboarding_import_title">添加来源</string>
+    <string name="onboarding_import_body">导入声明式清单，其中不会执行任何代码。</string>
+    <string name="onboarding_confirm_title">确认域名</string>
+    <string name="onboarding_confirm_body">来源访问网络前，逐项确认它声明的域名。</string>
+    <string name="onboarding_done_title">准备就绪</string>
+    <string name="onboarding_done_body">你可以随时更改来源和设置。</string>
+    <string name="onboarding_next">下一步</string>
+    <string name="onboarding_skip">跳过</string>
+    <string name="onboarding_start">开始使用</string>
+
+    <!-- 配色名称 -->
+    <string name="palette_dynamic">动态</string>
+    <string name="palette_indigo">靛蓝</string>
+    <string name="palette_ocean">海洋</string>
+    <string name="palette_forest">森林</string>
+    <string name="palette_rose">玫瑰</string>
+    <string name="palette_amber">琥珀</string>
+    <string name="palette_slate">石板</string>
+
+    <!-- 排版密度与离线文档缓存 -->
+    <string name="card_density">卡片密度</string>
+    <string name="density_compact">紧凑</string>
+    <string name="density_cozy">适中</string>
+    <string name="density_roomy">宽松</string>
+    <string name="cache_group">离线缓存</string>
+    <string name="cache_enabled">缓存页面供离线查看</string>
+    <string name="cache_hint">保存你已打开的页面（含详情）供离线查看，直连和中继均可命中。</string>
+    <string name="relay_cache_shared">直连时复用中继缓存</string>
+    <string name="relay_cache_shared_hint">关闭：中继抓取的页面与直连隔离。开启：这些页面也可在直连下打开。更换中继仍会隔离。更改此项会清空缓存。</string>
+    <string name="cache_clear">清除已缓存页面</string>
+    <string name="msg_cache_on">离线缓存已开启</string>
+    <string name="msg_cache_off">离线缓存已关闭</string>
+    <string name="msg_cache_cleared">已缓存页面已清除</string>
+    <string name="msg_cache_toggle_failed">无法更改缓存设置</string>
+    <string name="msg_cache_clear_failed">无法清除已缓存页面</string>
+    <string name="msg_relay_shared_on">中继页面现可在直连下复用</string>
+    <string name="msg_relay_shared_off">中继页面已重新与直连隔离</string>
+
+    <!-- 自适应时长过滤 -->
+    <string name="filter_all">全部时长</string>
+    <string name="filter_short">10 分钟以下</string>
+    <string name="filter_medium">10–30 分钟</string>
+    <string name="filter_long">30 分钟以上</string>
+    <string name="related_empty">该来源没有可用的相关推荐。</string>
+
+    <!-- 加载与过滤空态反馈 -->
+    <string name="loading">加载中…</string>
+    <string name="filtered_empty_title">没有匹配项</string>
+    <string name="filtered_empty_body">当前过滤条件隐藏了全部条目。</string>
+    <string name="clear_filters">清除过滤</string>
+
+    <string name="clear_search">清除搜索</string>
+
+    <!-- 搜索历史 -->
+    <string name="clear_search_history">清除历史</string>
+    <string name="msg_search_history_failed">更新搜索历史失败</string>
+
+    <!-- 离线库搜索与排序 -->
+    <string name="offline_search_hint">搜索已保存的标题</string>
+    <string name="offline_sort_label">排序</string>
+    <string name="offline_sort_recent">最近添加</string>
+    <string name="offline_sort_title">标题</string>
+    <string name="offline_sort_quality">画质</string>
+    <string name="offline_empty_search">没有匹配的已保存标题。</string>
+    <string name="browse_result_count">本页 %1$d 项</string>
+    <string name="browse_filters">筛选</string>
+    <string name="browse_filters_count">筛选（%1$d）</string>
+    <string name="browse_category">分类</string>
+    <string name="browse_duration">时长</string>
+    <string name="browse_filters_done">完成</string>
+    <string name="offline_no_downloads">暂无离线下载</string>
+    <string name="offline_no_downloads_hint">打开内容详情并选择下载，即可在无网络时观看。</string>
+    <string name="offline_remove_confirmation">要从此设备移除“%1$s”吗？</string>
+    <string name="offline_remove_confirm">移除</string>
+    <string name="player_unlock">解锁控件</string>
+    <string name="player_failed">无法播放此内容</string>
+    <string name="player_retry">重试播放</string>
+    <string name="player_selected_speed">当前倍速</string>
+    <string name="player_reset_brightness">使用系统亮度</string>
+    <string name="search_start_hint">输入标题，在当前来源中搜索。</string>
+    <string name="import_paste_option">改用粘贴 JSON</string>
+    <string name="import_hide_editor">隐藏 JSON 编辑器</string>
+    <string name="source_review_access">检查来源访问权限</string>
+    <string name="source_access_explanation">请只批准你信任的浏览和播放主机。</string>
+    <string name="source_allow_access">允许这些主机</string>
+    <string name="source_remove_confirm_title">移除此插件？</string>
+    <string name="source_remove_confirm_body">“%1$s”将从此设备移除。</string>
+    <string name="onboarding_step">第 %1$d 步，共 %2$d 步</string>
+    <string name="back_to_home">返回首页</string>
+    <string name="search_no_results">没有找到匹配的标题，请换个关键词。</string>
+    <string name="filter_unknown_duration">时长未知</string>
+    <string name="filter_order">排序</string>
+    <string name="filter_order_original">来源顺序</string>
+    <string name="filter_order_title">按标题</string>
+    <string name="filter_order_shortest">时长从短到长</string>
+    <string name="filter_title_in_page">筛选本页标题</string>
+    <string name="content_blocking">内容屏蔽</string>
+    <string name="content_blocking_hint">在此设备隐藏标题或标签匹配的内容。关键词按字面匹配，不会删除已保存的内容。</string>
+    <string name="block_keyword">关键词</string>
+    <string name="block_keywords_count">屏蔽词：%1$d / %2$d</string>
+    <string name="block_add">添加关键词</string>
+    <string name="block_remove">移除“%1$s”的规则</string>
+    <string name="content_blocked">已按规则隐藏</string>
+    <string name="content_blocked_list_hint">本地屏蔽规则隐藏了此处的所有内容。</string>
+    <string name="nav_subscriptions">订阅</string>
+    <string name="subscriptions_hint">订阅保存在此设备。打开订阅会搜索原来源，结果取决于来源。</string>
+    <string name="subscriptions_empty">在详情页点击标签或作者即可订阅。</string>
+    <string name="subscription_source_unavailable">原来源不可用或不支持搜索。</string>
+    <string name="subscription_author">作者 · %1$s</string>
+    <string name="subscription_tag">标签 · %1$s</string>
+    <string name="subscription_remove">取消订阅</string>
+    <string name="metadata_action_hint">搜索当前来源、添加本地订阅或屏蔽匹配内容。</string>
+    <string name="metadata_search">搜索来源</string>
+    <string name="subscribe">订阅</string>
+    <string name="subscribed">已订阅</string>
+    <string name="metadata_block">屏蔽</string>
+    <string name="metadata_author_value">作者：%1$s</string>
+    <string name="blocked_tags">已屏蔽的标签</string>
+    <string name="blocked_authors">已屏蔽的作者</string>
+    <string name="metadata_author_label">作者</string>
+    <string name="metadata_tag_label">标签</string>
+    <string name="subscription_limit_hint">无法添加订阅，请检查名称或订阅数量上限。</string>
+    <string name="block_limit_hint">已屏蔽，或无法添加此规则。</string>
+    <string name="subscriptions_filter">在本设备筛选订阅</string>
+    <string name="subscriptions_all">全部</string>
+    <string name="subscriptions_no_matches">没有符合筛选条件的订阅。</string>
+    <string name="blocked_keywords_title">已屏蔽的关键词</string>
+    <string name="progress_enable">开启本地续播</string>
+    <string name="progress_disable">关闭续播并清除进度</string>
+    <string name="progress_clear">清除已保存的进度</string>
+    <string name="progress_cleared">已清除进度。开启续播期间会继续记录新的进度。</string>
+    <string name="sleep_timer">定时暂停</string>
+    <string name="sleep_minutes">%1$d 分钟后暂停</string>
+    <string name="sleep_selected">已选定时</string>
+    <string name="sleep_cancel">取消定时暂停</string>
+    <string name="player_options_timer_on">播放器选项，定时暂停已开启</string>
+    <string name="player_related">相关内容</string>
+    <string name="player_related_hint">来自当前来源。点击标题搜索，当前播放将停止。</string>
+    <string name="player_related_search">搜索来源</string>
+    <string name="sleep_off">关闭</string>
+    <string name="sleep_short_minutes">%1$d 分钟</string>
+    <string name="progress_label">继续播放</string>
+    <string name="progress_privacy_hint">进度保存在本设备，关闭后将清除。</string>
+    <string name="home_shortcuts">快捷搜索</string>
+    <string name="home_shortcut_query">搜索：%1$s</string>
+    <string name="home_shortcut_unavailable">请选择已确认且支持搜索的来源。</string>
+    <string name="home_shortcut_scope">添加首页快捷入口，点击后才搜索当前来源。</string>
+    <string name="msg_plugin_already_installed">此插件已安装。</string>
+</resources>

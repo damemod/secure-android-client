@@ -42,11 +42,21 @@ where
     }
 }
 
-fn reply<T: serde::Serialize>(env: &mut JNIEnv, value: crate::Result<T>) -> jstring {
-    let text = guarded(|| encode(&value));
-    env.new_string(text)
-        .map(|s| s.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+fn protected<T: serde::Serialize>(work: impl FnOnce() -> crate::Result<T>) -> String {
+    guarded(|| encode(&work()))
+}
+
+fn reply<T: serde::Serialize>(
+    env: &mut JNIEnv,
+    work: impl FnOnce(&mut JNIEnv) -> crate::Result<T>,
+) -> jstring {
+    let text = protected(|| work(env));
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        env.new_string(text)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 
 fn json_arg<T: serde::de::DeserializeOwned>(env: &mut JNIEnv, value: JString) -> crate::Result<T> {
@@ -60,8 +70,9 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_importP
     _class: JClass,
     raw: JString,
 ) -> jstring {
-    let result = arg(&mut env, raw).and_then(|s| crate::plugin::import_manifest(s.as_bytes()));
-    reply(&mut env, result)
+    reply(&mut env, |env| {
+        arg(env, raw).and_then(|s| crate::plugin::import_manifest(s.as_bytes()))
+    })
 }
 
 #[no_mangle]
@@ -71,12 +82,11 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseLi
     html: JString,
     plugin: JString,
 ) -> jstring {
-    let result = (|| -> crate::Result<Vec<crate::model::Card>> {
-        let html = arg(&mut env, html)?;
-        let manifest: crate::model::PluginManifest = json_arg(&mut env, plugin)?;
+    reply(&mut env, |env| {
+        let html = arg(env, html)?;
+        let manifest: crate::model::PluginManifest = json_arg(env, plugin)?;
         crate::parse::parse_listing(&html, &manifest)
-    })();
-    reply(&mut env, result)
+    })
 }
 
 #[no_mangle]
@@ -86,12 +96,11 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseDe
     html: JString,
     plugin: JString,
 ) -> jstring {
-    let result = (|| -> crate::Result<crate::model::Detail> {
-        let html = arg(&mut env, html)?;
-        let manifest: crate::model::PluginManifest = json_arg(&mut env, plugin)?;
+    reply(&mut env, |env| {
+        let html = arg(env, html)?;
+        let manifest: crate::model::PluginManifest = json_arg(env, plugin)?;
         crate::parse::parse_detail(&html, &manifest)
-    })();
-    reply(&mut env, result)
+    })
 }
 
 #[no_mangle]
@@ -100,8 +109,9 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_validat
     _class: JClass,
     raw: JString,
 ) -> jstring {
-    let result = arg(&mut env, raw).and_then(|s| crate::bridge::validate_bridge_url(&s));
-    reply(&mut env, result)
+    reply(&mut env, |env| {
+        arg(env, raw).and_then(|s| crate::bridge::validate_bridge_url(&s))
+    })
 }
 
 #[no_mangle]
@@ -113,14 +123,13 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchDo
     mode: JString,
     relay: JString,
 ) -> jstring {
-    let result = (|| -> crate::Result<String> {
-        let url = arg(&mut env, url)?;
-        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
-        let mode = arg(&mut env, mode)?;
-        let relay = arg(&mut env, relay)?;
+    reply(&mut env, |env| {
+        let url = arg(env, url)?;
+        let allowed: Vec<String> = json_arg(env, allowed)?;
+        let mode = arg(env, mode)?;
+        let relay = arg(env, relay)?;
         crate::net::fetch_text_mode(&url, &allowed, &mode, &relay)
-    })();
-    reply(&mut env, result)
+    })
 }
 
 #[no_mangle]
@@ -132,14 +141,13 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeD
     url: JString,
     allowed: JString,
 ) -> jstring {
-    let result = (|| -> crate::Result<u64> {
-        let root = arg(&mut env, root)?;
-        let title = arg(&mut env, title)?;
-        let url = arg(&mut env, url)?;
-        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+    reply(&mut env, |env| {
+        let root = arg(env, root)?;
+        let title = arg(env, title)?;
+        let url = arg(env, url)?;
+        let allowed: Vec<String> = json_arg(env, allowed)?;
         crate::download::resume_download(std::path::Path::new(&root), &title, &url, &allowed)
-    })();
-    reply(&mut env, result)
+    })
 }
 
 /// Probe a media URL for its total length and content type without reading
@@ -157,17 +165,16 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_mediaMe
         length: u64,
         content_type: String,
     }
-    let result = (|| -> crate::Result<Meta> {
-        let url = arg(&mut env, url)?;
-        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+    reply(&mut env, |env| {
+        let url = arg(env, url)?;
+        let allowed: Vec<String> = json_arg(env, allowed)?;
         crate::net::assert_allowlisted(&url, &allowed)?;
         let (length, content_type) = crate::net::media_meta(&url, &allowed)?;
         Ok(Meta {
             length,
             content_type,
         })
-    })();
-    reply(&mut env, result)
+    })
 }
 
 /// Fetch one byte range of an allowlisted media URL for the local streaming
@@ -195,21 +202,21 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_streamR
         use base64::Engine;
         base64::engine::general_purpose::STANDARD.encode(bytes)
     }
-    let result = (|| -> crate::Result<RangeReply> {
-        let url = arg(&mut env, url)?;
-        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+    reply(&mut env, |env| {
+        let url = arg(env, url)?;
+        let allowed: Vec<String> = json_arg(env, allowed)?;
         if start < 0 || end < start {
             return Err(crate::CoreError::Network("invalid range".into()));
         }
-        let (status, bytes) = crate::net::fetch_range(&url, &allowed, start as u64, end as u64)?;
+        let (status, bytes, _total, _etag) =
+            crate::net::fetch_range(&url, &allowed, start as u64, end as u64)?;
         Ok(RangeReply {
             status,
             body: b64(&bytes),
             content_type: "video/mp4".into(),
             content_length: bytes.len() as u64,
         })
-    })();
-    reply(&mut env, result)
+    })
 }
 
 #[no_mangle]
@@ -220,13 +227,12 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchTh
     url: JString,
     allowed: JString,
 ) -> jstring {
-    let result = (|| -> crate::Result<String> {
-        let root = arg(&mut env, root)?;
-        let url = arg(&mut env, url)?;
-        let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+    reply(&mut env, |env| {
+        let root = arg(env, root)?;
+        let url = arg(env, url)?;
+        let allowed: Vec<String> = json_arg(env, allowed)?;
         crate::image::fetch_thumbnail(std::path::Path::new(&root), &url, &allowed)
-    })();
-    reply(&mut env, result)
+    })
 }
 
 #[no_mangle]
@@ -236,15 +242,14 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_mediaPa
     root: JString,
     title: JString,
 ) -> jstring {
-    let result = (|| -> crate::Result<String> {
-        let root = arg(&mut env, root)?;
-        let title = arg(&mut env, title)?;
+    reply(&mut env, |env| {
+        let root = arg(env, root)?;
+        let title = arg(env, title)?;
         let path = crate::download::media_path(std::path::Path::new(&root), &title)?;
         path.to_str()
             .map(|s| s.to_string())
             .ok_or_else(|| crate::CoreError::Storage("path not utf8".into()))
-    })();
-    reply(&mut env, result)
+    })
 }
 
 #[no_mangle]
@@ -253,11 +258,10 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_clearTh
     _class: JClass,
     root: JString,
 ) -> jstring {
-    let result = (|| -> crate::Result<()> {
-        let root = arg(&mut env, root)?;
+    reply(&mut env, |env| {
+        let root = arg(env, root)?;
         crate::image::clear_thumbnails(std::path::Path::new(&root))
-    })();
-    reply(&mut env, result)
+    })
 }
 
 #[derive(serde::Deserialize)]
@@ -282,6 +286,8 @@ struct CardStore {
 struct UpsertDownload {
     title: String,
     #[serde(default)]
+    storage_key: String,
+    #[serde(default)]
     quality: u32,
     #[serde(default)]
     total: u64,
@@ -297,10 +303,10 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
     root: JString,
     payload: JString,
 ) -> jstring {
-    let result = (|| -> crate::Result<serde_json::Value> {
-        let op = arg(&mut env, op)?;
-        let root = std::path::PathBuf::from(arg(&mut env, root)?);
-        let payload = arg(&mut env, payload)?;
+    reply(&mut env, |env| {
+        let op = arg(env, op)?;
+        let root = std::path::PathBuf::from(arg(env, root)?);
+        let payload = arg(env, payload)?;
         match op.as_str() {
             "loadSettings" => Ok(serde_json::to_value(crate::storage::load_settings(&root)?)?),
             "saveSettings" => {
@@ -356,6 +362,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
                     &root,
                     crate::model::DownloadRecord {
                         title: a.title,
+                        storage_key: a.storage_key,
                         quality: a.quality,
                         total: a.total,
                         created_at: a.created_at,
@@ -372,6 +379,33 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
                 "unknown storage op: {other}"
             ))),
         }
-    })();
-    reply(&mut env, result)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn protected_work_preserves_success_errors_and_hides_panic_payloads() {
+        let success = protected(|| Ok::<_, crate::CoreError>("data"));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&success).unwrap(),
+            serde_json::json!({"ok": true, "data": "data"})
+        );
+
+        let failure =
+            protected(|| Err::<(), _>(crate::CoreError::CapabilityDenied("denied".into())));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&failure).unwrap(),
+            serde_json::json!({"ok": false, "error": "capability denied: denied"})
+        );
+
+        let panic = protected(|| -> crate::Result<()> { panic!("private panic payload") });
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&panic).unwrap(),
+            serde_json::json!({"ok": false, "error": "native error"})
+        );
+        assert!(!panic.contains("private panic payload"));
+    }
 }

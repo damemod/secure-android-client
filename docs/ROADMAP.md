@@ -5,48 +5,46 @@ Deferred work tracked here so it survives session restarts. Order reflects prior
 
 ## Pending
 
-### Localization (i18n) — requested in session 2026-12-03
-Current state: **not implemented**. `app/src/main/res` has only `values/` with no
-`strings.xml`; every UI string is hard-coded English in Compose sources (e.g.
-`Screens.kt`: `"Nothing here yet"`, `"Add source"`, `"Previous"`, `"Next"`,
-`"Search titles"`, `"Saved"`, `"History"`, `"Offline library"`).
-
-Scope:
-1. Extract all user-facing literals from `presentation/Screens.kt`,
-   `presentation/PlayerScreen.kt`, `presentation/AppScreen.kt`,
-   `presentation/components/*`, and ViewModel message/effect strings into
-   `res/values/strings.xml` via `stringResource(...)`; parameterize interpolations
-   (`"Page $page"` -> `<string name="page">Page %1$d</string>`).
-2. Add `res/values-zh/strings.xml` with the full Chinese translation.
-3. Add an in-app language switcher in Settings (`系统 / 简体中文 / English`),
-   persisted in `Settings`, applied with `AppCompatDelegate.setApplicationLocales`
-   (or `LocaleManagerCompat`); recreate Activity on change.
-4. Keep strings technology-neutral (no site names/URLs/adult terms), consistent
-   with the repository's commit/docs policy.
-5. Verify both locales render without truncation on narrow screens.
-
-### First-batch design contract items (deferred from design docs)
-1. Remove `io.coil-kt.coil3:coil-network-okhttp` dependency from
-   `app/build.gradle.kts`: image loading only uses local `File`, so the network
-   component is unnecessary attack surface.
-2. Consume `settings.quality` in the detail screen: currently the quality
-   buttons only set selection state; `playSource` never filters sources by it.
-   Wire quality -> source selection.
-3. Add `PullToRefreshBox` to the home screen; `AppViewModel.refreshHome()` exists.
-
-### Player controls
-ExoPlayer default `useController=true` currently. Add speed/volume/brightness/
-lock/quality controls using pure ExoPlayer APIs (no new dependencies).
-
-### First-run onboarding (4 steps)
-Welcome -> import source -> confirm domains -> done. Reuse the existing file
-import and domain-confirmation flows.
+- Merge PR #2 and address review feedback (CodeRabbit is enabled on the PR);
+  PR #1 is already merged to `main`.
 
 ## Done
+- Localization (i18n): all user-facing literals in `presentation/` are resource
+  backed through `stringResource(...)`; interpolations are parameterized. Both
+  `res/values/strings.xml` and `res/values-zh/strings.xml` carry the same key set.
+  The Settings language switcher (`system` / `English` / `简体中文`) persists to
+  app-private storage and applies via `LocaleHelper` in `attachBaseContext` plus
+  Activity recreation; no AppCompat dependency was added. ViewModel messages
+  cross the UI boundary as `UserMessage` resource ids and resolve only in UI.
+- First-run onboarding (4 steps): welcome -> import hint -> domain confirmation
+  -> done, with horizontal slide/fade page transitions. The completion flag is
+  stored in app-private SharedPreferences and shown only on first launch.
+- ViewModel decomposition: `AppViewModel` is an orchestrator; display snapshots
+  and generation counters moved to `ListingStateHolder`, request policy to
+  `BuildFetchOptions`, and the confirmed-media-host intersection to the pure
+  `ResolveAllowedHosts` function. Native core still re-checks every request.
+- Local-only card categories (badge aggregation, no network), adaptive duration
+  filters (<10 / 10–30 / ≥30 min, chips shown only for buckets present in the
+  list), and per-item collection status (watching / planned / finished / shelved,
+  app-private SharedPreferences) on the saved list. Status/category/duration
+  filters are cleared on tab change so a hidden filter cannot silently narrow
+  another list.
+- Adaptive navigation: the offline library is a primary destination. A side
+  rail replaces the bottom bar on wide screens. Search starts from Home's
+  toolbar and submits only when the user acts. Returning from Search retains
+  Home's page. Only the active destination is composed.
 - Offline download loop, domain/download hardening, persistence refactor.
 - Plugin lifecycle: file import, serialised writes, checksum re-import confirm,
   feature-plugin enable, re-import dialog.
 - Visual redesign: palettes (dynamic preserved), tactile buttons, card grid.
-- Security gates: CodeQL (java-kotlin) + cargo-audit + MobSF workflows.
+- Security gates: CodeQL (java-kotlin, manual build) + cargo-audit + MobSF workflows.
 - CI build fixes: unsized write_json, download cap test, Theme.kt syntax,
-  missing Compose imports.
+  missing Compose imports, build-mode:none for compiled Kotlin.
+- First-batch design items: removed coil-network-okhttp; detail screen orders
+  sources by preferred quality; home has PullToRefreshBox.
+- Player controls: speed, volume, brightness, lock, fullscreen/rotation; rotation
+  no longer recreates the Activity.
+- Usability: refresh keeps the previous list visible with a thin progress bar;
+  prefetch 2 MiB per read and 8 MiB download chunks for high-latency links.
+- Caching: bounded memory/disk caches with eviction and staleness guards; see
+  [docs/CACHING.md](CACHING.md).

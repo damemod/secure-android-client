@@ -5,6 +5,7 @@ import android.util.Base64
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -20,82 +21,71 @@ class SecureMediaDataSource(
     private val url: String,
     private val allowed: List<String>,
 ) : DataSource {
+    companion object {
+        private const val PREFETCH_BYTES = 2 * 1024 * 1024
+        // The native range call buffers the whole requested window before it
+        // returns. A 2 MiB first request stalls startup on slow links, so the
+        // first read (and every seek, which reopens the source) asks for just
+        // enough to fill ExoPlayer's initial buffers, then prefetches the rest.
+        private const val INITIAL_RANGE_BYTES = 64 * 1024
+    }
 
-    private var cursor = 0L
-    private var contentLength = C.LENGTH_UNSET.toLong()
+
+    private var window: PlaybackReadWindow? = null
     private var sourceUri: Uri? = null
-    private var pending: ByteArray = ByteArray(0)
+    private var pending = ByteArray(0)
     private var pendingOffset = 0
+    private var primed = false
 
     override fun open(dataSpec: DataSpec): Long {
-        cursor = dataSpec.position
+        close()
+        val mediaLength = readNative { NativeBridge.mediaMetaDecoded(url, allowed) }.length.takeIf { it > 0 }
+        if (mediaLength != null && dataSpec.position > mediaLength) {
+            throw DataSourceException(androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
+        }
         sourceUri = dataSpec.uri
-        pending = ByteArray(0)
-        pendingOffset = 0
-        val meta = NativeBridge.mediaMetaDecoded(url, allowed)
-        contentLength = if (meta.length > 0) meta.length else C.LENGTH_UNSET.toLong()
-        if (contentLength != C.LENGTH_UNSET.toLong() && cursor >= contentLength) {
-            throw IOException("playback position beyond media length")
-        }
-        return if (contentLength != C.LENGTH_UNSET.toLong()) {
-            contentLength - cursor
-        } else {
-            C.LENGTH_UNSET.toLong()
-        }
+        val requested = dataSpec.length.takeIf { it != C.LENGTH_UNSET.toLong() }
+        val readWindow = PlaybackReadWindow(dataSpec.position, requested, mediaLength)
+        window = readWindow
+        return readWindow.openLength() ?: C.LENGTH_UNSET.toLong()
     }
 
     override fun read(buffer: ByteArray, offset: Int, readLength: Int): Int {
         if (readLength == 0) return 0
+        val readWindow = window ?: return C.RESULT_END_OF_INPUT
+        val allowedLength = readWindow.limit(readLength)
+        if (allowedLength == 0) return C.RESULT_END_OF_INPUT
 
-        if (pendingOffset < pending.size) {
-            val n = minOf(readLength, pending.size - pendingOffset)
-            System.arraycopy(pending, pendingOffset, buffer, offset, n)
-            pendingOffset += n
-            cursor += n
-            return n
-        }
-
-        if (contentLength != C.LENGTH_UNSET.toLong() && cursor >= contentLength) {
-            return C.RESULT_END_OF_INPUT
-        }
-
-        val requestedEnd = if (contentLength != C.LENGTH_UNSET.toLong()) {
-            minOf(cursor + readLength - 1, contentLength - 1)
-        } else {
-            cursor + readLength - 1
-        }
-        val reply = NativeBridge.streamRangeDecoded(url, allowed, cursor, requestedEnd)
-        when (reply.status) {
-            416 -> return C.RESULT_END_OF_INPUT
-            206 -> {
-                val bytes = Base64.decode(reply.body, Base64.DEFAULT)
-                if (bytes.isEmpty()) return C.RESULT_END_OF_INPUT
-                val n = minOf(readLength, bytes.size)
-                System.arraycopy(bytes, 0, buffer, offset, n)
-                cursor += n
-                if (n < bytes.size) {
-                    pending = bytes
-                    pendingOffset = n
-                }
-                return n
+        if (pendingOffset >= pending.size) {
+            val bytes = readWindow.limit(if (primed) PREFETCH_BYTES else INITIAL_RANGE_BYTES)
+            val reply = readNative {
+                NativeBridge.streamRangeDecoded(url, allowed, readWindow.position, readWindow.endFor(bytes))
             }
-            200 -> {
-                // Origin ignored Range: body starts at zero. Skip to the
-                // requested cursor so seeking still lands on the right byte.
-                val all = Base64.decode(reply.body, Base64.DEFAULT)
-                val skip = cursor.coerceAtMost(all.size.toLong()).toInt()
-                if (skip >= all.size) return C.RESULT_END_OF_INPUT
-                pending = all
-                pendingOffset = skip
-                cursor = skip.toLong()
-                val n = minOf(readLength, pending.size - pendingOffset)
-                System.arraycopy(pending, pendingOffset, buffer, offset, n)
-                pendingOffset += n
-                cursor += n
-                return n
+            primed = true
+            if (reply.status == 416) return C.RESULT_END_OF_INPUT
+            if (reply.status != 200 && reply.status != 206) {
+                throw IOException("range request failed with status ${reply.status}")
             }
-            else -> throw IOException("range request failed with status ${reply.status}")
+            pending = Base64.decode(reply.body, Base64.DEFAULT)
+            // A full 200 starts at zero even when a Range was requested.
+            pendingOffset = if (reply.status == 200) {
+                minOf(readWindow.position, pending.size.toLong()).toInt()
+            } else 0
         }
+        val count = minOf(allowedLength, pending.size - pendingOffset)
+        if (count == 0) return C.RESULT_END_OF_INPUT
+        System.arraycopy(pending, pendingOffset, buffer, offset, count)
+        pendingOffset += count
+        readWindow.advance(count)
+        return count
+    }
+
+    // Media3 handles I/O failures and can retry them. Keep raw native errors,
+    // which may contain private URLs, out of Media3's logs and UI.
+    private inline fun <T> readNative(block: () -> T): T = try {
+        block()
+    } catch (_: NativeBridge.CoreException) {
+        throw IOException("Media source request failed")
     }
 
     override fun getUri(): Uri? = sourceUri
@@ -105,6 +95,9 @@ class SecureMediaDataSource(
     override fun addTransferListener(transferListener: TransferListener) = Unit
 
     override fun close() {
+        sourceUri = null
+        window = null
+        primed = false
         pending = ByteArray(0)
         pendingOffset = 0
     }

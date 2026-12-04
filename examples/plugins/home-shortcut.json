@@ -1,0 +1,14 @@
+{
+  "schema": "1",
+  "id": "com.example.home-shortcut",
+  "version": "1.0.0",
+  "kind": "feature",
+  "name": "Science shortcut",
+  "description": "Adds a quick search for the current source.",
+  "permissions": [],
+  "feature": {
+    "extension_point": "home_shortcut",
+    "label": "Explore science",
+    "config": { "query": "science" }
+  }
+}

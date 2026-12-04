@@ -1,0 +1,312 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saved_source_unavailable">The original source has changed or is unavailable. Restore it, or find the item again from the confirmed source.</string>
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_saved">Saved</string>
+    <string name="nav_history">History</string>
+    <string name="nav_offline">Offline</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_details">Details</string>
+    <string name="nav_sources">Sources</string>
+    <string name="nav_more">More</string>
+    <string name="back">Back</string>
+
+    <!-- Listing -->
+    <string name="empty_title">Nothing here yet</string>
+    <string name="empty_body">Add a source to start building your library.</string>
+    <string name="add_source">Add source</string>
+    <string name="no_source_selected">No source selected</string>
+    <string name="source_label">Source: %1$s</string>
+    <string name="previous">Previous</string>
+    <string name="next">Next</string>
+    <string name="page">Page %1$d</string>
+    <string name="search_titles">Search titles</string>
+    <string name="search">Search</string>
+
+    <!-- Settings -->
+    <string name="settings">Settings</string>
+    <string name="appearance">Appearance</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">system</string>
+    <string name="theme_light">light</string>
+    <string name="theme_dark">dark</string>
+    <string name="color_palette">Color palette</string>
+    <string name="eye_comfort">Eye comfort (warm palette)</string>
+    <string name="show_thumbnails">Show thumbnails (local)</string>
+    <string name="playback_privacy">Playback &amp; privacy</string>
+    <string name="autoplay">Autoplay</string>
+    <string name="hide_watched">Hide watched</string>
+    <string name="preferred_quality">Preferred quality</string>
+    <string name="connection">Connection</string>
+    <string name="mode">Mode</string>
+    <string name="mode_direct">direct</string>
+    <string name="mode_relay">relay</string>
+    <string name="mode_auto">auto</string>
+    <string name="relay_url">Relay URL (optional)</string>
+    <string name="save_relay">Save relay</string>
+    <string name="open_relay">Open relay</string>
+    <string name="relay_hint">Third-party relays can see your requests. Pick your own endpoint and use it under its terms and applicable law. Domain confirmation still applies to every request.</string>
+    <string name="auto_hint">Auto: try direct, then relay. Every request is still checked against confirmed domains.</string>
+    <string name="language">Language</string>
+    <string name="language_system">System</string>
+    <string name="language_en">English</string>
+    <string name="language_zh">简体中文</string>
+
+    <!-- Detail -->
+    <string name="save">Save</string>
+    <string name="saved">Saved</string>
+    <string name="watched">Watched</string>
+    <string name="related">Related</string>
+    <string name="source_quality">%1$s · %2$dp</string>
+    <string name="download">Download</string>
+
+    <!-- Offline -->
+    <string name="offline_library">Offline library</string>
+    <string name="play_offline">Play offline</string>
+    <string name="remove_offline">Remove offline item</string>
+    <string name="quality_size">%1$dp · %2$s</string>
+    <string name="unknown_size">unknown size</string>
+    <string name="size_b">%1$d B</string>
+    <string name="size_kb">%1$d KB</string>
+    <string name="size_mb">%1$d MB</string>
+
+    <!-- Player -->
+    <string name="fullscreen">Fullscreen</string>
+    <string name="exit_fullscreen">Exit fullscreen</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="brightness">Brightness</string>
+    <string name="lock_controls">Lock controls</string>
+    <string name="speed">%1$sx</string>
+    <string name="player_options">Player options</string>
+    <string name="playback_speed">Playback speed</string>
+
+    <!-- Plugins -->
+    <string name="import_source">Import source</string>
+    <string name="paste_manifest">Paste plugin manifest</string>
+    <string name="choose_file">Choose file from device</string>
+    <string name="pick_hint">Or pick a JSON file from your device storage.</string>
+    <string name="declarative_hint">Declarative JSON only. No code is executed.</string>
+    <string name="enabled">Enabled</string>
+    <string name="use_source">Use this source</string>
+    <string name="remove_source">Remove source</string>
+    <string name="remove_feature">Remove feature</string>
+    <string name="confirm_domains">Confirm %1$d domains</string>
+    <string name="feature_label">Feature · %1$s</string>
+    <string name="feature_local_scope">Changes the current browse and search lists. No network access.</string>
+    <string name="sites">Sites: %1$s</string>
+    <string name="media">Media: %1$s</string>
+    <string name="source_kind">Source</string>
+    <string name="common_none">none</string>
+
+    <!-- Re-import dialog -->
+    <string name="replace_title">Replace source?</string>
+    <string name="replace_body">A source with id \"%1$s\" is already installed but has different content. Replacing it will clear its confirmed domains. Review the new manifest before confirming.</string>
+    <string name="replace">Replace</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Messages -->
+    <string name="msg_load_failed">Load failed</string>
+    <string name="msg_no_enabled_plugin">No enabled source</string>
+    <string name="msg_search_failed">Search failed</string>
+    <string name="msg_detail_failed">Detail failed</string>
+    <string name="msg_save_history_failed">Save history failed</string>
+    <string name="msg_saved_favorites">Saved to favorites</string>
+    <string name="msg_removed_favorites">Removed from favorites</string>
+    <string name="msg_save_favorites_failed">Save favorites failed</string>
+    <string name="msg_save_watch_failed">Save watch state failed</string>
+    <string name="msg_clear_images_failed">Clear images failed</string>
+    <string name="msg_invalid_relay">Invalid relay URL</string>
+    <string name="msg_save_settings_failed">Save settings failed</string>
+    <string name="msg_empty_file">Selected file is empty</string>
+    <string name="msg_read_file_failed">Could not read selected file</string>
+    <string name="msg_paste_manifest">Paste a plugin manifest first</string>
+    <string name="msg_import_failed">Import failed</string>
+    <string name="msg_imported_confirm_domains">Source imported; confirm its domains before use</string>
+    <string name="msg_duplicate_source_id">Source id already exists with different content; confirm overwrite</string>
+    <string name="msg_replace_failed">Replace failed</string>
+    <string name="msg_source_replaced">Source replaced; confirm its domains again</string>
+    <string name="msg_remove_source_failed">Remove source failed</string>
+    <string name="msg_confirm_failed">Confirm failed</string>
+    <string name="msg_feature_enabled">Feature enabled</string>
+    <string name="msg_domains_confirmed">Domains confirmed: %1$s</string>
+    <string name="msg_save_source_failed">Save source failed</string>
+    <string name="msg_no_media_host_stream">No confirmed media host for this source</string>
+    <string name="msg_no_media_host_download">No confirmed media host for download</string>
+    <string name="msg_saved_offline">Saved offline</string>
+    <string name="msg_download_failed">Download failed</string>
+    <string name="msg_remove_failed">Remove failed</string>
+    <string name="msg_offline_missing">Offline file missing</string>
+    <string name="err_network_unreachable">Network unreachable</string>
+    <string name="err_connection_failed">Connection failed</string>
+
+    <!-- Categories -->
+    <string name="categories">Categories</string>
+    <string name="all_categories">All</string>
+
+    <!-- Collection status (local only) -->
+    <string name="status_all">All</string>
+    <string name="status_watching">Watching</string>
+    <string name="status_planned">Planned</string>
+    <string name="status_finished">Finished</string>
+    <string name="status_shelved">Shelved</string>
+    <string name="status_set">Set status</string>
+    <string name="add_favorite">Add favorite</string>
+    <string name="remove_favorite">Remove favorite</string>
+    <string name="history_shortcut">History</string>
+    <string name="offline_shortcut">Offline</string>
+
+    <!-- First-run onboarding -->
+    <string name="onboarding_welcome_title">Private by design</string>
+    <string name="onboarding_welcome_body">This client executes no source code, sends no telemetry, and keeps all data on this device.</string>
+    <string name="onboarding_import_title">Add a source</string>
+    <string name="onboarding_import_body">Import a declarative manifest. No code runs from it.</string>
+    <string name="onboarding_confirm_title">Confirm domains</string>
+    <string name="onboarding_confirm_body">Review every domain a source declares before it can reach the network.</string>
+    <string name="onboarding_done_title">Ready</string>
+    <string name="onboarding_done_body">You can change sources and settings at any time.</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_start">Get started</string>
+
+    <!-- Palette names -->
+    <string name="palette_dynamic">Dynamic</string>
+    <string name="palette_indigo">Indigo</string>
+    <string name="palette_ocean">Ocean</string>
+    <string name="palette_forest">Forest</string>
+    <string name="palette_rose">Rose</string>
+    <string name="palette_amber">Amber</string>
+    <string name="palette_slate">Slate</string>
+
+    <!-- Layout density and offline document cache -->
+    <string name="card_density">Card density</string>
+    <string name="density_compact">Compact</string>
+    <string name="density_cozy">Cozy</string>
+    <string name="density_roomy">Roomy</string>
+    <string name="cache_group">Offline cache</string>
+    <string name="cache_enabled">Cache pages for offline</string>
+    <string name="cache_hint">Stores pages you have already opened, including details, for offline viewing. Works for both direct and relay fetches.</string>
+    <string name="relay_cache_shared">Reuse relay pages over direct</string>
+    <string name="relay_cache_shared_hint">Off: pages fetched through a relay are isolated from direct. On: those pages may also be opened over direct. Changing the relay still isolates them. Changing this clears the cache.</string>
+    <string name="cache_clear">Clear cached pages</string>
+    <string name="msg_cache_on">Offline cache enabled</string>
+    <string name="msg_cache_off">Offline cache disabled</string>
+    <string name="msg_cache_cleared">Cached pages cleared</string>
+    <string name="msg_cache_toggle_failed">Could not change cache setting</string>
+    <string name="msg_cache_clear_failed">Could not clear cached pages</string>
+    <string name="msg_relay_shared_on">Relay pages can now be reused over direct</string>
+    <string name="msg_relay_shared_off">Relay pages are isolated from direct again</string>
+
+    <!-- Adaptive duration filter -->
+    <string name="filter_all">All lengths</string>
+    <string name="filter_short">Under 10 min</string>
+    <string name="filter_medium">10–30 min</string>
+    <string name="filter_long">Over 30 min</string>
+    <string name="related_empty">No related titles available for this source.</string>
+
+    <!-- Loading and filtered-empty feedback -->
+    <string name="loading">Loading…</string>
+    <string name="filtered_empty_title">No matches</string>
+    <string name="filtered_empty_body">The current filters hide every item.</string>
+    <string name="clear_filters">Clear filters</string>
+
+    <string name="clear_search">Clear search</string>
+
+    <!-- Search history -->
+    <string name="clear_search_history">Clear history</string>
+    <string name="msg_search_history_failed">Could not update search history</string>
+
+    <!-- Offline library search and sort -->
+    <string name="offline_search_hint">Search saved titles</string>
+    <string name="offline_sort_label">Sort</string>
+    <string name="offline_sort_recent">Recently added</string>
+    <string name="offline_sort_title">Title</string>
+    <string name="offline_sort_quality">Quality</string>
+    <string name="offline_empty_search">No saved titles match this search.</string>
+    <string name="browse_result_count">%1$d on this page</string>
+    <string name="browse_filters">Filters</string>
+    <string name="browse_filters_count">Filters (%1$d)</string>
+    <string name="browse_category">Category</string>
+    <string name="browse_duration">Duration</string>
+    <string name="browse_filters_done">Done</string>
+    <string name="offline_no_downloads">No offline downloads</string>
+    <string name="offline_no_downloads_hint">Open a title and choose Download to watch it without a connection.</string>
+    <string name="offline_remove_confirmation">Remove “%1$s” from this device?</string>
+    <string name="offline_remove_confirm">Remove</string>
+    <string name="player_unlock">Unlock controls</string>
+    <string name="player_failed">This title could not be played</string>
+    <string name="player_retry">Retry playback</string>
+    <string name="player_selected_speed">Selected speed</string>
+    <string name="player_reset_brightness">Use system brightness</string>
+    <string name="search_start_hint">Enter a title to search this source.</string>
+    <string name="import_paste_option">Paste JSON instead</string>
+    <string name="import_hide_editor">Hide JSON editor</string>
+    <string name="source_review_access">Review source access</string>
+    <string name="source_access_explanation">Only approve hosts you trust for browsing or playback.</string>
+    <string name="source_allow_access">Allow these hosts</string>
+    <string name="source_remove_confirm_title">Remove this plugin?</string>
+    <string name="source_remove_confirm_body">“%1$s” will be removed from this device.</string>
+    <string name="onboarding_step">Step %1$d of %2$d</string>
+    <string name="back_to_home">Back to Home</string>
+    <string name="search_no_results">No titles matched. Try a different search.</string>
+    <string name="filter_unknown_duration">Unknown duration</string>
+    <string name="filter_order">Order</string>
+    <string name="filter_order_original">Source order</string>
+    <string name="filter_order_title">Title A–Z</string>
+    <string name="filter_order_shortest">Shortest first</string>
+    <string name="filter_title_in_page">Match title on this page</string>
+    <string name="content_blocking">Content blocking</string>
+    <string name="content_blocking_hint">Hide matching titles or tags on this device. Rules are literal keywords and do not delete saved items.</string>
+    <string name="block_keyword">Keyword</string>
+    <string name="block_keywords_count">Blocked keywords: %1$d of %2$d</string>
+    <string name="block_add">Add keyword</string>
+    <string name="block_remove">Remove rule for %1$s</string>
+    <string name="content_blocked">Hidden by your rules</string>
+    <string name="content_blocked_list_hint">Your local blocking rules hide all items in this view.</string>
+    <string name="nav_subscriptions">Subscriptions</string>
+    <string name="subscriptions_hint">Saved on this device. Opening an item searches its original source; results depend on that source.</string>
+    <string name="subscriptions_empty">Tap a tag or author in a detail page to subscribe.</string>
+    <string name="subscription_source_unavailable">The original source is unavailable or does not support search.</string>
+    <string name="subscription_author">Author · %1$s</string>
+    <string name="subscription_tag">Tag · %1$s</string>
+    <string name="subscription_remove">Unsubscribe</string>
+    <string name="metadata_action_hint">Search this source, save a local subscription, or hide matching content.</string>
+    <string name="metadata_search">Search source</string>
+    <string name="subscribe">Subscribe</string>
+    <string name="subscribed">Subscribed</string>
+    <string name="metadata_block">Block</string>
+    <string name="metadata_author_value">Author: %1$s</string>
+    <string name="blocked_tags">Blocked tags</string>
+    <string name="blocked_authors">Blocked authors</string>
+    <string name="metadata_author_label">Author</string>
+    <string name="metadata_tag_label">Tag</string>
+    <string name="subscription_limit_hint">Cannot add this subscription. Check the name or subscription limit.</string>
+    <string name="block_limit_hint">Already blocked, or this rule cannot be added.</string>
+    <string name="subscriptions_filter">Filter subscriptions on this device</string>
+    <string name="subscriptions_all">All</string>
+    <string name="subscriptions_no_matches">No subscriptions match these filters.</string>
+    <string name="blocked_keywords_title">Blocked keywords</string>
+    <string name="progress_enable">Enable local resume</string>
+    <string name="progress_disable">Disable resume and erase positions</string>
+    <string name="progress_clear">Clear saved positions</string>
+    <string name="progress_cleared">Saved positions cleared. Playback will record new progress while enabled.</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_minutes">Pause after %1$d minutes</string>
+    <string name="sleep_selected">Selected timer</string>
+    <string name="sleep_cancel">Cancel sleep timer</string>
+    <string name="player_options_timer_on">Player options, sleep timer active</string>
+    <string name="player_related">Related titles</string>
+    <string name="player_related_hint">From this source. Tap a title to search; playback will stop.</string>
+    <string name="player_related_search">Search source</string>
+    <string name="sleep_off">Off</string>
+    <string name="sleep_short_minutes">%1$d min</string>
+    <string name="progress_label">Resume playback</string>
+    <string name="progress_privacy_hint">Positions stay on this device. Turning this off erases them.</string>
+    <string name="home_shortcuts">Quick searches</string>
+    <string name="home_shortcut_query">Search: %1$s</string>
+    <string name="home_shortcut_unavailable">Select a confirmed source that supports search.</string>
+    <string name="home_shortcut_scope">Adds a Home shortcut. It searches the selected source only when tapped.</string>
+    <string name="msg_plugin_already_installed">This plugin is already installed.</string>
+</resources>

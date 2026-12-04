@@ -9,6 +9,8 @@ use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::sync::OnceLock;
 
+const DOCUMENT_READ_CAP: u64 = 8 * 1024 * 1024;
+
 const AGENT: &str = concat!(
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ",
     "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
@@ -41,32 +43,39 @@ fn assert_allowed(url: &str, allowed: &[String]) -> Result<String> {
 fn is_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => {
-            let o = v.octets();
+            let [a, b, c, _] = v.octets();
             !(v.is_private()
                 || v.is_loopback()
                 || v.is_link_local()
-                || v.is_unspecified()
-                || v.is_multicast()
-                || o[0] == 0
-                || o[0] >= 224 // multicast + reserved
-                || (o[0] == 100 && (64..=127).contains(&o[1]))) // CGNAT 100.64/10
+                || a == 0
+                || a >= 224
+                || (a == 100 && (64..=127).contains(&b))
+                || matches!(
+                    (a, b, c),
+                    (192, 0, 0 | 2) | (192, 88, 99) | (198, 51, 100) | (203, 0, 113)
+                )
+                || (a == 198 && (18..=19).contains(&b)))
         }
         IpAddr::V6(v) => {
-            let o = v.octets();
-            // IPv4-mapped (::ffff:a.b.c.d) and legacy IPv4-compatible
-            // (::a.b.c.d) forms both embed a v4 address; neither may slip
-            // past the v4 policy (e.g. ::7f00:1 is loopback).
-            if o[..10].iter().all(|b| *b == 0) && o[10] == 0xff && o[11] == 0xff {
-                return is_public_ip(IpAddr::V4(Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+            let octets = v.octets();
+            let segments = v.segments();
+            // Keep IPv4-mapped sockets and the well-known public NAT64 prefix
+            // usable only when the embedded IPv4 destination is also public.
+            if let Some(mapped) = v.to_ipv4_mapped() {
+                return is_public_ip(IpAddr::V4(mapped));
             }
-            if o[..12].iter().all(|b| *b == 0) && o[12..16].iter().any(|b| *b != 0) {
-                return is_public_ip(IpAddr::V4(Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+            if segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return is_public_ip(IpAddr::V4(Ipv4Addr::new(
+                    octets[12], octets[13], octets[14], octets[15],
+                )));
             }
-            !(v.is_loopback()
-                || v.is_unspecified()
-                || v.is_unicast_link_local()
-                || v.is_multicast()
-                || (o[0] & 0xfe) == 0xfc) // unique local fc00::/7
+            // Accept global unicast; exclude protocol assignments, transition
+            // ranges, and documentation networks within that space.
+            segments[0] & 0xe000 == 0x2000
+                && !(segments[0] == 0x2001 && segments[1] < 0x0200)
+                && segments[..2] != [0x2001, 0x0db8]
+                && segments[0] != 0x2002
+                && !(segments[0] == 0x3fff && segments[1] < 0x1000)
         }
     }
 }
@@ -103,8 +112,10 @@ fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
         ureq::AgentBuilder::new()
+            .try_proxy_from_env(false)
             .timeout_connect(std::time::Duration::from_secs(10))
             .timeout_read(std::time::Duration::from_secs(20))
+            .https_only(true)
             .resolver(public_resolver)
             // Never follow a redirect: the target host was not in the allowlist
             // check performed by assert_allowed().
@@ -129,6 +140,7 @@ fn relay_agent() -> &'static ureq::Agent {
     static RELAY_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     RELAY_AGENT.get_or_init(|| {
         ureq::AgentBuilder::new()
+            .try_proxy_from_env(false)
             .timeout_connect(std::time::Duration::from_secs(10))
             .timeout_read(std::time::Duration::from_secs(20))
             .resolver(relay_resolver)
@@ -140,7 +152,7 @@ fn relay_agent() -> &'static ureq::Agent {
 /// Fetch an allowlisted document through a user-controlled relay. The relay is
 /// a transport only: the caller validates the target against the allowlist
 /// separately, so routing through a relay never widens what can be reached.
-pub fn fetch_relay_text(relay_base: &str, target: &str) -> Result<String> {
+fn fetch_relay_text(relay_base: &str, target: &str) -> Result<String> {
     let relay_url = crate::bridge::build_relay_url(relay_base, target)?;
     let response = relay_agent()
         .get(&relay_url)
@@ -148,13 +160,12 @@ pub fn fetch_relay_text(relay_base: &str, target: &str) -> Result<String> {
         .set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
         .call()
         .map_err(|e| CoreError::Network(format!("relay GET failed: {e}")))?;
-    let mut body = Vec::new();
-    response
-        .into_reader()
-        .take(8 * 1024 * 1024)
-        .read_to_end(&mut body)
-        .map_err(|e| CoreError::Network(format!("relay body read failed: {e}")))?;
-    String::from_utf8(body).map_err(|e| CoreError::Parse(format!("utf8: {e}")))
+    if response.status() != 200 {
+        return Err(CoreError::Network(
+            "expected complete document response".into(),
+        ));
+    }
+    read_document(response.into_reader(), DOCUMENT_READ_CAP)
 }
 
 /// Fetch an allowlisted document using the configured connection mode:
@@ -198,12 +209,23 @@ pub fn fetch_text(url: &str, allowed: &[String]) -> Result<String> {
         .set("Sec-Fetch-Site", "none")
         .call()
         .map_err(|e| CoreError::Network(format!("GET failed: {e}")))?;
+    if response.status() != 200 {
+        return Err(CoreError::Network(
+            "expected complete document response".into(),
+        ));
+    }
+    read_document(response.into_reader(), DOCUMENT_READ_CAP)
+}
+
+fn read_document(reader: impl Read, cap: u64) -> Result<String> {
     let mut body = Vec::new();
-    response
-        .into_reader()
-        .take(8 * 1024 * 1024)
+    reader
+        .take(cap + 1)
         .read_to_end(&mut body)
-        .map_err(|e| CoreError::Network(format!("body read failed: {e}")))?;
+        .map_err(|e| CoreError::Network(format!("document read failed: {e}")))?;
+    if body.len() as u64 > cap {
+        return Err(CoreError::Network("document exceeds size limit".into()));
+    }
     String::from_utf8(body).map_err(|e| CoreError::Parse(format!("utf8: {e}")))
 }
 
@@ -229,6 +251,7 @@ pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
         .set("Sec-Fetch-Mode", "no-cors")
         .set("Sec-Fetch-Site", "cross-site")
         .set("Range", "bytes=0-0")
+        .set("Accept-Encoding", "identity")
         .call()
         .map_err(|e| CoreError::Network(format!("meta GET failed: {e}")))?;
     let status = response.status();
@@ -240,39 +263,87 @@ pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
         .unwrap_or("video/mp4")
         .trim()
         .to_ascii_lowercase();
-    // Content-Range may end in "/*" (total unknown); treat that as unknown
-    // rather than parsing "1" from Content-Length of the 1-byte probe. Any
-    // non-2xx response is also unusable for length.
-    let from_range = response
-        .header("Content-Range")
-        .and_then(|cr| cr.rsplit('/').next())
-        .and_then(|total| total.parse::<u64>().ok());
-    let length = if (200..300).contains(&status) {
-        from_range
-            .or_else(|| {
-                response
-                    .header("Content-Length")
-                    .and_then(|v| v.parse::<u64>().ok())
-            })
-            .unwrap_or(0)
-    } else {
-        0
-    };
+    let length = media_probe_length(
+        status,
+        response.header("Content-Range"),
+        response.header("Content-Length"),
+    );
     // Drain the one-byte body so the socket can be reused by the shared agent.
     let mut sink = Vec::new();
     let _ = response.into_reader().take(2).read_to_end(&mut sink);
     Ok((length, content_type))
 }
 
+fn media_probe_length(status: u16, range: Option<&str>, content_length: Option<&str>) -> u64 {
+    match status {
+        206 => range
+            .and_then(|value| partial_total(value, 0, 0, 1))
+            .unwrap_or(0),
+        200 => content_length
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
 /// Fetch one byte range of an allowlisted https resource. Returns
-/// (http_status, bytes); a 200 means the origin ignored the Range header and
-/// the caller must restart the file from zero.
-pub fn fetch_range(
+/// (http_status, bytes, total). A 200 means the origin ignored the Range
+/// header and the caller must restart the file from zero. `total` is the
+/// Fetch a playback range. JNI uses status and body; download-specific
+/// completeness checks belong to the separate download caller.
+pub fn fetch_range(url: &str, allowed: &[String], start: u64, end: u64) -> Result<DownloadRange> {
+    fetch_media_range(url, allowed, start, end, false)
+}
+
+pub type DownloadRange = (u16, Vec<u8>, u64, Option<String>);
+
+pub(crate) fn fetch_download_range(
+    url: &str,
+    allowed: &[String],
+    start: u64,
+    end: u64,
+) -> Result<DownloadRange> {
+    fetch_media_range(url, allowed, start, end, true)
+}
+
+pub(crate) fn strong_etag(value: &str) -> bool {
+    value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .is_some_and(|v| {
+            v.bytes()
+                .all(|b| b == 0x21 || (0x23..=0x7e).contains(&b) || b >= 0x80)
+        })
+}
+
+fn partial_total(value: &str, start: u64, requested_end: u64, len: u64) -> Option<u64> {
+    let (interval, total) = value.strip_prefix("bytes ")?.split_once('/')?;
+    let (first, last) = interval.split_once('-')?;
+    let (first, last) = (first.parse::<u64>().ok()?, last.parse::<u64>().ok()?);
+    if first != start || last > requested_end || last.checked_sub(first)?.checked_add(1)? != len {
+        return None;
+    }
+    if total == "*" {
+        return Some(0);
+    }
+    let total = total.parse::<u64>().ok()?;
+    (last < total).then_some(total)
+}
+
+fn reported_total(value: Option<&str>) -> u64 {
+    value
+        .and_then(|v| v.rsplit('/').next())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+}
+
+fn fetch_media_range(
     url: &str,
     allowed: &[String],
     start: u64,
     end_inclusive: u64,
-) -> Result<(u16, Vec<u8>)> {
+    download: bool,
+) -> Result<DownloadRange> {
     assert_allowed(url, allowed)?;
     if end_inclusive < start {
         return Err(CoreError::Network("invalid range".into()));
@@ -281,7 +352,7 @@ pub fn fetch_range(
     // ureq reports >=400 as Err(Status(code, response)). A 416 means the
     // requested range starts at/after EOF and is a normal playback ending, so
     // surface it as a status instead of an error the player treats as fatal.
-    let response = match agent()
+    let request = agent()
         .get(url)
         .set("User-Agent", AGENT)
         .set(
@@ -293,20 +364,79 @@ pub fn fetch_range(
         .set("Sec-Fetch-Mode", "no-cors")
         .set("Sec-Fetch-Site", "cross-site")
         .set("Range", header.as_str())
-        .call()
-    {
+        .set("Accept-Encoding", "identity");
+    let response = match request.call() {
         Ok(r) => r,
-        Err(ureq::Error::Status(416, _response)) => return Ok((416, Vec::new())),
+        Err(ureq::Error::Status(416, response)) => {
+            let total = if download {
+                match response.header("Content-Range") {
+                    None | Some("bytes */*") => 0,
+                    Some(value) => value
+                        .strip_prefix("bytes */")
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .filter(|&total| total <= start && (total > 0 || start == 0))
+                        .ok_or_else(|| {
+                            CoreError::Network("invalid unsatisfied Content-Range".into())
+                        })?,
+                }
+            } else {
+                reported_total(response.header("Content-Range"))
+            };
+            let etag = response
+                .header("ETag")
+                .filter(|v| !download || strong_etag(v))
+                .map(str::to_owned);
+            return Ok((416, Vec::new(), total, etag));
+        }
         Err(e) => return Err(CoreError::Network(format!("range GET failed: {e}"))),
     };
     let status = response.status();
+    let range = response.header("Content-Range").map(str::to_owned);
+    let etag = response
+        .header("ETag")
+        .filter(|v| !download || strong_etag(v))
+        .map(str::to_owned);
+    let (total, body) = read_media_body(
+        status,
+        range.as_deref(),
+        start,
+        end_inclusive,
+        response.into_reader(),
+    )?;
+    Ok((status, body, total, etag))
+}
+
+fn read_media_body(
+    status: u16,
+    range: Option<&str>,
+    start: u64,
+    end: u64,
+    reader: impl Read,
+) -> Result<(u64, Vec<u8>)> {
     let mut body = Vec::new();
-    response
-        .into_reader()
-        .take(RANGE_READ_CAP)
+    let partial_budget = end
+        .saturating_sub(start)
+        .saturating_add(1)
+        .min(RANGE_READ_CAP);
+    let cap = if status == 206 {
+        partial_budget + 1
+    } else {
+        RANGE_READ_CAP
+    };
+    reader
+        .take(cap)
         .read_to_end(&mut body)
         .map_err(|e| CoreError::Network(format!("range read failed: {e}")))?;
-    Ok((status, body))
+    let total = if status == 206 {
+        let length = body.len() as u64;
+        range
+            .filter(|_| length <= partial_budget)
+            .and_then(|value| partial_total(value, start, end, length))
+            .ok_or_else(|| CoreError::Network("invalid partial Content-Range".into()))?
+    } else {
+        reported_total(range)
+    };
+    Ok((total, body))
 }
 
 /// Fetch one allowlisted image with strict size and content-type handling.
@@ -361,6 +491,70 @@ mod tests {
 
     fn allow() -> Vec<String> {
         vec!["example.invalid".to_string()]
+    }
+
+    #[test]
+    fn playback_and_download_body_validation_enforces_range_budget() {
+        let (total, received) =
+            read_media_body(206, Some("bytes 10-12/20"), 10, 12, &b"abc"[..]).unwrap();
+        assert_eq!(total, 20);
+        assert_eq!(received, b"abc");
+        assert!(read_media_body(206, Some("bytes 11-13/20"), 10, 12, &b"abc"[..]).is_err());
+        assert!(read_media_body(206, Some("bytes 10-12/20"), 10, 12, &b"abcd"[..]).is_err());
+        assert!(read_media_body(206, None, 10, 12, &b"abc"[..]).is_err());
+    }
+
+    #[test]
+    fn media_probe_uses_content_length_only_for_a_full_response() {
+        assert_eq!(media_probe_length(206, Some("bytes 0-0/*"), Some("1")), 0);
+        assert_eq!(media_probe_length(206, None, Some("1")), 0);
+        assert_eq!(
+            media_probe_length(206, Some("bytes 0-0/400"), Some("1")),
+            400
+        );
+        assert_eq!(media_probe_length(200, None, Some("400")), 400);
+    }
+
+    #[test]
+    fn oversized_document_is_rejected_instead_of_returning_a_prefix() {
+        assert_eq!(read_document(&b"page"[..], 4).unwrap(), "page");
+        assert!(read_document(&b"pages"[..], 4).is_err());
+    }
+
+    #[test]
+    fn special_use_addresses_are_never_direct_destinations() {
+        for address in [
+            "192.0.2.1",
+            "198.18.0.1",
+            "203.0.113.1",
+            "fec0::1",
+            "100::1",
+            "2001:db8::1",
+            "3fff::1",
+            "64:ff9b:1::1",
+        ] {
+            assert!(!is_public_ip(address.parse().unwrap()), "{address}");
+        }
+        assert!(is_public_ip("64:ff9b::808:808".parse().unwrap()));
+    }
+
+    #[test]
+    fn partial_content_must_match_the_requested_bytes() {
+        assert_eq!(partial_total("bytes 10-13/20", 10, 19, 4), Some(20));
+        assert_eq!(partial_total("bytes 10-13/*", 10, 19, 4), Some(0));
+        for (header, length) in [
+            ("bytes 9-12/20", 4),
+            ("bytes 10-13/20", 3),
+            ("bytes 10-20/22", 11),
+            ("bytes 10-13/13", 4),
+            ("items 10-13/20", 4),
+            ("bytes 10-13/invalid", 4),
+        ] {
+            assert_eq!(partial_total(header, 10, 19, length), None, "{header}");
+        }
+        assert!(strong_etag(r#""tag""#));
+        assert!(!strong_etag(r#"W/"tag""#));
+        assert!(!strong_etag("tag"));
     }
 
     #[test]

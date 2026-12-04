@@ -5,8 +5,10 @@ use crate::error::{CoreError, Result};
 use crate::model::{Card, DownloadRecord, InstalledPlugin, Settings};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Reject any relative path that tries to leave `root`. Absolute paths,
 /// `..`, and prefix lookalikes are all denied before touching the filesystem.
@@ -76,12 +78,71 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
         .map_err(CoreError::Json)
 }
 
-fn write_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+/// Remove only the temporary file owned by this write on failure or unwind.
+struct TempPath {
+    path: PathBuf,
+    published: bool,
+}
+
+impl Drop for TempPath {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = fs::remove_file(&self.path);
+        }
     }
+}
+
+/// Write beside the destination, then atomically publish the complete file.
+fn atomic_write_with(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("missing parent directory"))?;
+    fs::create_dir_all(parent)?;
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let mut opened = None;
+    for _ in 0..32 {
+        let name = format!(
+            ".secure-write-{}-{}.tmp",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        );
+        let candidate = parent.join(name);
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                opened = Some((
+                    TempPath {
+                        path: candidate,
+                        published: false,
+                    },
+                    file,
+                ));
+                break;
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    let (mut temp, mut file) = opened.ok_or_else(|| {
+        io::Error::new(io::ErrorKind::AlreadyExists, "temporary file unavailable")
+    })?;
+    write(&mut file)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&temp.path, path)?;
+    temp.published = true;
+    Ok(())
+}
+
+fn write_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
     let raw = serde_json::to_vec_pretty(value)?;
-    fs::write(path, raw)?;
+    atomic_write_with(path, |file| file.write_all(&raw))?;
     Ok(())
 }
 
@@ -192,18 +253,34 @@ pub fn save_downloads(root: &Path, records: &[DownloadRecord]) -> Result<()> {
 pub fn load_downloads(root: &Path) -> Result<Vec<DownloadRecord>> {
     let mut verified = Vec::new();
     for record in read_downloads(root)? {
-        if crate::download::verify_file(root, &record.title).unwrap_or(0) > 0 {
-            verified.push(record);
+        if let Some(key) = download_storage_name(&record) {
+            if crate::download::verify_file(root, key).unwrap_or(0) > 0 {
+                verified.push(record);
+            }
         }
     }
     Ok(verified)
 }
 
-/// Add or replace one record keyed by title, bounded to the newest 200. Uses
+fn download_storage_name(record: &DownloadRecord) -> Option<&str> {
+    if record.storage_key.is_empty() {
+        return Some(&record.title);
+    }
+    let hex = record.storage_key.strip_prefix("dl_")?;
+    (hex.len() == 48
+        && hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    .then_some(record.storage_key.as_str())
+}
+
+/// Add or replace one record keyed by storage identity, bounded to the newest 200. Uses
 /// the raw store, not the UI-filtered view, so in-progress entries survive.
 pub fn upsert_download(root: &Path, record: DownloadRecord) -> Result<Vec<DownloadRecord>> {
+    let key = download_storage_name(&record)
+        .ok_or_else(|| CoreError::Storage("invalid download storage key".into()))?;
     let mut records = read_downloads(root)?;
-    records.retain(|r| r.title != record.title);
+    records.retain(|r| download_storage_name(r) != Some(key));
     records.push(record);
     if records.len() > 200 {
         let excess = records.len() - 200;
@@ -215,12 +292,10 @@ pub fn upsert_download(root: &Path, record: DownloadRecord) -> Result<Vec<Downlo
 
 /// Remove a record and its app-private media file. Deletion goes through the
 /// same confined path used by the downloader, so a title cannot escape root.
-pub fn remove_download(root: &Path, title: &str) -> Result<Vec<DownloadRecord>> {
-    if let Ok(path) = crate::download::media_path(root, title) {
-        let _ = fs::remove_file(path);
-    }
+pub fn remove_download(root: &Path, key: &str) -> Result<Vec<DownloadRecord>> {
+    crate::download::remove_files(root, key)?;
     let mut records = read_downloads(root)?;
-    records.retain(|r| r.title != title);
+    records.retain(|r| download_storage_name(r) != Some(key));
     save_downloads(root, &records)?;
     Ok(records)
 }
@@ -228,6 +303,76 @@ pub fn remove_download(root: &Path, title: &str) -> Result<Vec<DownloadRecord>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupted_write_keeps_existing_json_and_removes_temporary_file() {
+        let root = std::env::temp_dir().join(format!("sc-atomic-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("settings.json");
+        fs::write(&path, br#"{"previous":true}"#).unwrap();
+        let result = atomic_write_with(&path, |file| {
+            file.write_all(br#"{"partial":"#)?;
+            Err(io::Error::other("simulated write failure"))
+        });
+        assert!(result.is_err());
+        let existing: serde_json::Value = read_json(&path).unwrap().unwrap();
+        assert_eq!(existing, serde_json::json!({"previous": true}));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn simultaneous_writes_only_publish_complete_json() {
+        let root = std::env::temp_dir().join(format!("sc-atomic-parallel-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("settings.json");
+        write_json(
+            &path,
+            &serde_json::json!({"writer": 0, "payload": "initial"}),
+        )
+        .unwrap();
+        let mut workers = Vec::new();
+        for writer in 1..=3 {
+            let path = path.clone();
+            workers.push(std::thread::spawn(move || {
+                for _ in 0..10 {
+                    write_json(
+                        &path,
+                        &serde_json::json!({"writer": writer, "payload": "x".repeat(4096)}),
+                    )
+                    .unwrap();
+                }
+            }));
+        }
+        for _ in 0..100 {
+            let value: serde_json::Value = read_json(&path).unwrap().unwrap();
+            assert!(value["writer"].as_i64().is_some());
+            assert!(value["payload"].as_str().is_some());
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn settings_deserialize_with_missing_fields_uses_defaults() {
+        // Kotlin's serializer omits fields equal to their default value.
+        // A payload containing only a subset must still deserialize.
+        let partial = r#"{"bridge_url":"","autoplay":false,"quality":720,"hide_watched":true,"download_dir":"","enabled_plugins":[],"confirmed_domains":[]}"#;
+        let s: Settings = serde_json::from_str(partial).expect("partial settings must parse");
+        assert_eq!(s.bridge_url, "");
+        assert_eq!(s.quality, 720);
+        assert!(s.hide_watched);
+        assert_eq!(s.theme_mode, "system");
+        assert_eq!(s.palette, "dynamic");
+        assert_eq!(s.connection_mode, "direct");
+
+        // Even an empty object falls back entirely to defaults.
+        let empty: Settings = serde_json::from_str("{}").expect("empty settings must parse");
+        assert_eq!(empty, Settings::default());
+    }
 
     #[test]
     fn traversal_is_blocked_before_filesystem_access() {
@@ -246,6 +391,8 @@ mod tests {
             .map(|i| Card {
                 id: format!("id{i}"),
                 title: format!("title {i}"),
+                source_id: "source-a".into(),
+                source_checksum: "checksum-a".into(),
                 ..Default::default()
             })
             .collect();
@@ -253,6 +400,8 @@ mod tests {
         let loaded = load_cards(&root, "history").unwrap();
         assert_eq!(loaded.len(), 200, "card cache must be capped");
         assert_eq!(loaded.first().unwrap().id, "id50");
+        assert_eq!(loaded.first().unwrap().source_id, "source-a");
+        assert_eq!(loaded.first().unwrap().source_checksum, "checksum-a");
         assert!(load_cards(&root, "favorites").unwrap().is_empty());
         assert!(save_cards(&root, "unknown", &cards).is_err());
         let _ = fs::remove_dir_all(&root);
@@ -298,6 +447,7 @@ mod tests {
         let _ = fs::create_dir_all(&root);
         let good = DownloadRecord {
             title: "video one".into(),
+            storage_key: String::new(),
             quality: 720,
             total: 100,
             created_at: 1,
@@ -337,6 +487,52 @@ mod tests {
         let remaining = remove_download(&root, "video one").unwrap();
         assert!(remaining.iter().all(|r| r.title != "video one"));
         assert!(!path.exists(), "media file removed with the record");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn same_title_downloads_are_independent_by_storage_key() {
+        let root = std::env::temp_dir().join(format!("sc-dl-identity-{}", std::process::id()));
+        let _ = fs::create_dir_all(&root);
+        let a = DownloadRecord {
+            title: "same title".into(),
+            storage_key: format!("dl_{}", "a".repeat(48)),
+            ..Default::default()
+        };
+        let b = DownloadRecord {
+            title: "same title".into(),
+            storage_key: format!("dl_{}", "b".repeat(48)),
+            ..Default::default()
+        };
+        fs::write(
+            crate::download::media_path(&root, &a.storage_key).unwrap(),
+            b"one",
+        )
+        .unwrap();
+        fs::write(
+            crate::download::media_path(&root, &b.storage_key).unwrap(),
+            b"two",
+        )
+        .unwrap();
+        upsert_download(&root, a.clone()).unwrap();
+        upsert_download(&root, b.clone()).unwrap();
+        assert_eq!(load_downloads(&root).unwrap(), vec![a.clone(), b.clone()]);
+        assert_eq!(
+            remove_download(&root, &a.storage_key).unwrap(),
+            vec![b.clone()]
+        );
+        assert_eq!(
+            fs::read(crate::download::media_path(&root, &b.storage_key).unwrap()).unwrap(),
+            b"two"
+        );
+        assert!(upsert_download(
+            &root,
+            DownloadRecord {
+                storage_key: "../unsafe".into(),
+                ..b
+            }
+        )
+        .is_err());
         let _ = fs::remove_dir_all(&root);
     }
 
