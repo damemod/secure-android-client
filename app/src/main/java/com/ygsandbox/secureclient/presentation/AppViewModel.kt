@@ -212,7 +212,8 @@ class AppViewModel(
             Tab.Search -> current.query.takeIf { it.isNotBlank() }?.let {
                 submitSearch(it, current.searchPage, bypassCache = true)
             }
-            else -> refreshHome(bypassCache = true)
+            Tab.Home -> refreshHome(bypassCache = true)
+            else -> Unit
         }
     }
 
@@ -833,19 +834,22 @@ class AppViewModel(
             }
             result.fold(
                 onSuccess = {
-                    _state.update {
-                        it.copy(
-                            plugins = plugins,
-                            settings = settings,
-                            activePluginId = nextActive,
-                            message = if (isFeature) {
-                                UserMessage.Res(R.string.msg_feature_enabled)
-                            } else {
-                                UserMessage.Res(R.string.msg_domains_confirmed, listOf(allDomains.joinToString(", ")))
-                            },
-                        )
+                    withContext(Dispatchers.Main) {
+                        _state.update {
+                            it.copy(
+                                plugins = plugins,
+                                settings = settings,
+                                activePluginId = nextActive,
+                                message = if (isFeature) {
+                                    UserMessage.Res(R.string.msg_feature_enabled)
+                                } else {
+                                    UserMessage.Res(R.string.msg_domains_confirmed, listOf(allDomains.joinToString(", ")))
+                                },
+                            )
+                        }
+                        if (!isFeature && _state.value.tab == Tab.Home) refreshHome()
+                        else if (isFeature) applyFeatureToShownCards()
                     }
-                    if (!isFeature) refreshHome() else applyFeatureToShownCards()
                 },
                 onFailure = { e ->
                     _state.update { it.copy(message = friendlyError(e, R.string.msg_confirm_failed)) }
@@ -889,11 +893,12 @@ class AppViewModel(
                 saveSettings(settings)
             }.onFailure { e ->
                 _state.update { it.copy(message = friendlyError(e, R.string.msg_remove_source_failed)) }
+                return@write
             }
             // Serialize with openDetail's main-thread token check/commit: bump
             // the token, clear the cache and close the overlay in one main-thread
             // block so no late detail result can slip between them.
-            val removedActive = withContext(Dispatchers.Main) {
+            withContext(Dispatchers.Main) {
                 val removedActive = _state.value.activePluginId == pluginId
                 if (removedActive) {
                     listingJob?.cancel()
@@ -910,11 +915,10 @@ class AppViewModel(
                     }
                     base.copy(plugins = plugins, settings = settings)
                 }
-                removedActive
+                if (removedActive) {
+                    if (_state.value.tab == Tab.Home) refreshHome()
+                } else applyFeatureToShownCards()
             }
-            if (removedActive) {
-                if (_state.value.tab == Tab.Home) refreshHome()
-            } else applyFeatureToShownCards()
         }
     }
 
@@ -929,8 +933,10 @@ class AppViewModel(
                 _state.update { it.copy(message = friendlyError(e, R.string.msg_save_source_failed)) }
                 return@write
             }
-            _state.update { it.copy(plugins = plugins) }
-            applyFeatureToShownCards()
+            withContext(Dispatchers.Main) {
+                _state.update { it.copy(plugins = plugins) }
+                applyFeatureToShownCards()
+            }
         }
     }
 

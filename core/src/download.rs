@@ -270,6 +270,7 @@ fn resume_with(
                     file = OpenOptions::new().create(true).append(true).open(&path)?;
                     cursor = 0;
                     expected_total = 0;
+                    version = None;
                 }
             },
             200 => {
@@ -453,6 +454,59 @@ pub fn verify_file(root: &Path, title: &str) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_etag_during_a_tagged_download_restarts_from_zero() {
+        let root =
+            std::env::temp_dir().join(format!("dl-midstream-version-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        for status in [206, 416] {
+            let path = root.join(format!("{status}.mp4"));
+            let mut offsets = Vec::new();
+            let len = resume_with(&path, "https://example.invalid/video", |start, _| {
+                offsets.push(start);
+                match offsets.len() {
+                    1 => Ok((206, b"old".to_vec(), 6, Some(r#""v1""#.into()))),
+                    2 => Ok((
+                        status,
+                        if status == 206 {
+                            b"bad".to_vec()
+                        } else {
+                            vec![]
+                        },
+                        6,
+                        None,
+                    )),
+                    3 => Ok((200, b"new".to_vec(), 0, None)),
+                    _ => panic!("unexpected request"),
+                }
+            })
+            .unwrap();
+            assert_eq!(offsets, [0, 3, 0]);
+            assert_eq!(len, 3);
+            assert_eq!(std::fs::read(path).unwrap(), b"new");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn full_response_replaces_a_verified_partial_even_if_version_changes() {
+        let root = std::env::temp_dir().join(format!("dl-full-replacement-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("clip.mp4");
+        let partial = part_path(&path);
+        let url = "https://example.invalid/video";
+        std::fs::write(&partial, b"old").unwrap();
+        save_verified_length(&partial, url, 3, 6, &Some(r#""v1""#.into()));
+        let size = resume_with(&path, url, |start, _| {
+            assert_eq!(start, 3);
+            Ok((200, b"new".to_vec(), 3, Some(r#""v2""#.into())))
+        })
+        .unwrap();
+        assert_eq!(size, 3);
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn active_download_excludes_writes_and_removal_for_same_destination() {
