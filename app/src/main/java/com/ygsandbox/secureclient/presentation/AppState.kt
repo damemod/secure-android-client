@@ -50,6 +50,8 @@ data class AppState(
     val favoriteIds: Set<String> = emptySet(),
     /** Empty means no category filter; selecting one narrows the visible list. */
     val selectedCategory: String = "",
+    /** Empty means no duration filter; adaptive buckets come from the list. */
+    val selectedDuration: String = CardDurationFilter.ALL,
     /** Per-item collection status (watching / planned / ...), local-only. */
     val favoriteStatuses: Map<String, String> = emptyMap(),
     /** Empty means all statuses; filtering narrows the saved list only. */
@@ -60,6 +62,9 @@ data class AppState(
     val layoutDensity: String = "cozy",
     /** Offline document cache, shared by direct and relay fetches. */
     val documentCacheEnabled: Boolean = true,
+    /** User trust choice: relay pages may be hit after switching to Direct.
+     * Default false keeps transports isolated. */
+    val relayCacheShared: Boolean = false,
     /** Id of a card whose detail is being fetched; drives an inline opening cue. */
     val openingCardId: String? = null,
 ) {

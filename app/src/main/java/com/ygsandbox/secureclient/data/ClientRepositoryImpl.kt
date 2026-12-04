@@ -68,16 +68,24 @@ class ClientRepositoryImpl(
         allowed: List<String>,
         options: FetchOptions,
         parserId: String,
+        bypassCache: Boolean = false,
     ): String {
         val cache = docCache?.takeIf { it.isEnabled() }
-        if (cache != null) {
-            val key = cache.key(url, allowed, options, parserId)
-            cache.get(key)?.let { return it }
-            val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
-            cache.put(key, html)
-            return html
+        if (cache == null) {
+            return native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
         }
-        return native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
+        val key = cache.key(url, allowed, options, parserId)
+        if (!bypassCache) {
+            cache.get(key)?.let { return it }
+        }
+        // A pull-to-refresh skips the hit but still writes the fresh response
+        // back under the same key, so the next offline open sees current data.
+        // Capture the purge boundary before fetching: if a clear/disable wins
+        // the race, put() drops the result instead of reviving a purged page.
+        val generation = cache.currentGeneration()
+        val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
+        cache.put(key, html, generation)
+        return html
     }
 
     override fun fetchListing(
@@ -86,6 +94,7 @@ class ClientRepositoryImpl(
         query: String,
         page: Int,
         options: FetchOptions,
+        bypassCache: Boolean,
     ): List<Card> {
         val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
         val template = requireNotNull(site.endpoints[endpoint]) { "unknown endpoint: $endpoint" }
@@ -99,7 +108,7 @@ class ClientRepositoryImpl(
             .replace("{query}", encodedQuery)
             .replace("{page}", page.toString())
             .replace("{id}", "")
-        val html = loadHtml(url, allowed, options, plugin.checksum)
+        val html = loadHtml(url, allowed, options, plugin.checksum, bypassCache)
         return native.parseListingDecoded(html, json.encodeToString(plugin.manifest))
     }
 
@@ -157,4 +166,6 @@ class ClientRepositoryImpl(
     override fun isDocumentCacheEnabled(): Boolean = docCache?.isEnabled() ?: false
     override fun setDocumentCacheEnabled(value: Boolean) { docCache?.setEnabled(value) }
     override fun clearDocumentCache() { docCache?.clear() }
+    override fun isRelayCacheShared(): Boolean = docCache?.isRelayCacheShared() ?: false
+    override fun setRelayCacheShared(value: Boolean) { docCache?.setRelayCacheShared(value) }
 }

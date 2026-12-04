@@ -185,10 +185,21 @@
     <string name="cache_group">离线缓存</string>
     <string name="cache_enabled">缓存页面供离线查看</string>
     <string name="cache_hint">保存你已打开的页面（含详情）供离线查看，直连和中继均可命中。</string>
+    <string name="relay_cache_shared">直连时复用中继缓存</string>
+    <string name="relay_cache_shared_hint">关闭：中继抓取的页面与直连隔离。开启：这些页面也可在直连下打开。更换中继仍会隔离。更改此项会清空缓存。</string>
     <string name="cache_clear">清除已缓存页面</string>
     <string name="msg_cache_on">离线缓存已开启</string>
     <string name="msg_cache_off">离线缓存已关闭</string>
     <string name="msg_cache_cleared">已缓存页面已清除</string>
     <string name="msg_cache_toggle_failed">无法更改缓存设置</string>
     <string name="msg_cache_clear_failed">无法清除已缓存页面</string>
+    <string name="msg_relay_shared_on">中继页面现可在直连下复用</string>
+    <string name="msg_relay_shared_off">中继页面已重新与直连隔离</string>
+
+    <!-- 自适应时长过滤 -->
+    <string name="filter_all">全部时长</string>
+    <string name="filter_short">10 分钟以下</string>
+    <string name="filter_medium">10–30 分钟</string>
+    <string name="filter_long">30 分钟以上</string>
+    <string name="related_empty">该来源没有可用的相关推荐。</string>
 </resources>

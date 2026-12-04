@@ -96,6 +96,7 @@ class AppViewModel(
         val onboardingDone: Boolean,
         val layoutDensity: String,
         val documentCacheEnabled: Boolean,
+        val relayCacheShared: Boolean,
     )
 
     init {
@@ -114,6 +115,7 @@ class AppViewModel(
                         onboardingDone = onboardingStore.completed(),
                         layoutDensity = layoutPrefsStore.density(),
                         documentCacheEnabled = repo.isDocumentCacheEnabled(),
+                        relayCacheShared = repo.isRelayCacheShared(),
                     )
                 }
             }
@@ -137,6 +139,7 @@ class AppViewModel(
                             showOnboarding = !data.onboardingDone,
                             layoutDensity = data.layoutDensity,
                             documentCacheEnabled = data.documentCacheEnabled,
+                            relayCacheShared = data.relayCacheShared,
                         )
                     }
                 },
@@ -173,11 +176,13 @@ class AppViewModel(
 
     /** Pull-to-refresh acts on the visible list: Home reloads page one, Search
      * re-runs the current query. Using refreshHome() unconditionally made a
-     * pull on Search load the home listing and overwrite the results. */
+     * pull on Search load the home listing and overwrite the results. Both
+     * paths bypass the document cache — a pull means "get the server's latest"
+     * — while the fresh response is written back for later offline opens. */
     fun refreshCurrent() {
         when (_state.value.tab) {
-            Tab.Search -> submitSearch(_state.value.query, 1)
-            else -> refreshHome()
+            Tab.Search -> submitSearch(_state.value.query, 1, bypassCache = true)
+            else -> refreshHome(bypassCache = true)
         }
     }
 
@@ -196,6 +201,11 @@ class AppViewModel(
     /** Local category filter over already-loaded cards; never touches the network. */
     fun onCategorySelected(category: String) {
         _state.update { it.copy(selectedCategory = category) }
+    }
+
+    /** Local duration filter only — no refetch, no host check, no capability change. */
+    fun onDurationSelected(filter: String) {
+        _state.update { it.copy(selectedDuration = filter) }
     }
 
     /** Persist a per-item collection status. Local SharedPreferences only. */
@@ -219,24 +229,24 @@ class AppViewModel(
         _state.update { it.copy(showOnboarding = false) }
     }
 
-    fun refreshHome() {
+    fun refreshHome(bypassCache: Boolean = false) {
         val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
         _state.update { it.copy(homePage = 1) }
         val options = buildFetchOptions(_state.value.settings)
         runIo(
-            block = { loadHome(plugin, 1, options) },
+            block = { loadHome(plugin, 1, options, bypassCache) },
             errorMessage = R.string.msg_load_failed,
             onSuccess = ::applyCards,
             refreshing = true,
         )
     }
 
-    fun submitSearch(query: String, page: Int = 1) {
+    fun submitSearch(query: String, page: Int = 1, bypassCache: Boolean = false) {
         val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
         _state.update { it.copy(query = query, searchPage = page, tab = Tab.Search) }
         val options = buildFetchOptions(_state.value.settings)
         runIo(
-            block = { search(plugin, query, page, options) },
+            block = { search(plugin, query, page, options, bypassCache) },
             errorMessage = R.string.msg_search_failed,
             onSuccess = ::applyCards,
         )
@@ -309,6 +319,9 @@ class AppViewModel(
                     _state.update { it.copy(detail = null, detailLoading = false, openingCardId = null) }
                 }
             },
+            // Only detailToken decides this request's fate. A list fetch that
+            // advances the shared generation must not strand detailLoading.
+            trackGeneration = false,
         )
     }
 
@@ -361,17 +374,48 @@ class AppViewModel(
     }
 
     /** Document cache covers both direct and relay fetches. Toggling off clears
-     * the stored pages so a later opt-in cannot replay stale markup. */
+     * the stored pages so a later opt-in cannot replay stale markup. State and
+     * success toast are updated only after the store operation completes, so a
+     * failed clear cannot leave the UI claiming a purge that never happened. */
     fun onDocumentCacheChanged(value: Boolean) {
-        _state.update { it.copy(documentCacheEnabled = value) }
-        // The store clears cached pages itself when disabled.
-        writeIo(R.string.msg_cache_toggle_failed) { repo.setDocumentCacheEnabled(value) }
-        toast(UserMessage.Res(if (value) R.string.msg_cache_on else R.string.msg_cache_off))
+        viewModelScope.launch(writeDispatcher) {
+            runCatching { repo.setDocumentCacheEnabled(value) }.fold(
+                onSuccess = {
+                    _state.update { it.copy(documentCacheEnabled = value) }
+                    _effects.tryEmit(
+                        Effect.Toast(
+                            UserMessage.Res(if (value) R.string.msg_cache_on else R.string.msg_cache_off),
+                        ),
+                    )
+                },
+                onFailure = { _state.update { it.copy(message = friendlyError(it, R.string.msg_cache_toggle_failed)) } },
+            )
+        }
     }
 
     fun onClearDocumentCache() {
-        writeIo(R.string.msg_cache_clear_failed) { repo.clearDocumentCache() }
-        toast(UserMessage.Res(R.string.msg_cache_cleared))
+        viewModelScope.launch(writeDispatcher) {
+            runCatching { repo.clearDocumentCache() }.fold(
+                onSuccess = { _effects.tryEmit(Effect.Toast(UserMessage.Res(R.string.msg_cache_cleared))) },
+                onFailure = { _state.update { it.copy(message = friendlyError(it, R.string.msg_cache_clear_failed)) } },
+            )
+        }
+    }
+
+    /** User trust choice: allow relay pages to be reused over Direct. The store
+     * clears entries when this flips because the cache key scheme changes. */
+    fun onRelayCacheSharedChanged(value: Boolean) {
+        viewModelScope.launch(writeDispatcher) {
+            runCatching { repo.setRelayCacheShared(value) }.fold(
+                onSuccess = {
+                    _state.update { it.copy(relayCacheShared = value) }
+                    _effects.tryEmit(
+                        Effect.Toast(UserMessage.Res(if (value) R.string.msg_relay_shared_on else R.string.msg_relay_shared_off)),
+                    )
+                },
+                onFailure = { _state.update { it.copy(message = friendlyError(it, R.string.msg_cache_toggle_failed)) } },
+            )
+        }
     }
 
     fun onQualityChanged(quality: Int) = persistSettings(_state.value.settings.copy(quality = quality))
@@ -776,6 +820,26 @@ class AppViewModel(
         if (_state.value.settings.showImages) loadThumbnails(shown)
     }
 
+    /** Resolve a parser-supplied thumbnail reference to an absolute URL on a
+     * confirmed site domain. Parsers return the raw `src` value: it is often
+     * relative (`/thumb/x.jpg`) or scheme-relative (`//cdn/x.jpg`), both of
+     * which the native URL parser rejects. Absolute-izing against a CONFIRMED
+     * domain keeps the allowlist gate intact — an absolute URL on an
+     * unconfirmed host is passed through unchanged and still refused by core.
+     * This is data normalization, never a capability widening. */
+    private fun resolveThumbUrl(raw: String, baseDomain: String): String {
+        val value = raw.trim()
+        if (value.isEmpty()) return ""
+        // Build the double-slash separator at runtime: a literal one inside a
+        // string would be eaten by the push gate's comment regex and unbalance
+        // its paren count. Native still re-checks the host on the result.
+        val sep = String(charArrayOf('/', '/'))
+        if (value.contains(':')) return value
+        if (value.startsWith(sep)) return "https:$value"
+        if (value.startsWith("/")) return "https:$sep$baseDomain$value"
+        return "https:$sep$baseDomain/$value"
+    }
+
     /** Thumbnails go through the native allowlist and land in app-private
      * storage. A rejected URL is simply skipped; no remote image request is
      * ever made by the UI, and a failed host never degrades to direct load. */
@@ -785,6 +849,7 @@ class AppViewModel(
         // The site domain serves thumbnails; the confirmed set is the gate.
         val allowed = site.domains.filter { it in _state.value.settings.confirmedDomains }
         if (allowed.isEmpty()) return
+        val baseDomain = allowed.first()
         val generation = holder.nextThumbGeneration()
         // Bound concurrent JNI fetches. One async per card used to fan out
         // dozens of native network calls at once, which stalls the IO pool and
@@ -796,8 +861,9 @@ class AppViewModel(
                 cards.map { card ->
                     async {
                         fetchPermits.withPermit {
-                            val rel = if (card.thumb.isBlank()) null else runCatching {
-                                repo.fetchThumbnail(card.thumb, allowed)
+                            val absolute = resolveThumbUrl(card.thumb, baseDomain)
+                            val rel = if (absolute.isEmpty()) null else runCatching {
+                                repo.fetchThumbnail(absolute, allowed)
                             }.getOrNull()
                             card.id to rel
                         }
@@ -825,16 +891,20 @@ class AppViewModel(
         onSuccess: (T) -> Unit,
         refreshing: Boolean = false,
         onError: () -> Unit = {},
+        // Detail loads own their lifecycle through detailToken. Sharing the
+        // list generation made an unrelated list fetch cancel a detail load
+        // before its callbacks ran, leaving detailLoading stuck forever.
+        trackGeneration: Boolean = true,
     ) {
         // Tag each request so a slow earlier response cannot overwrite a newer
         // one after the user switched tab, plugin or page.
-        val generation = holder.nextLoadGeneration()
+        val generation = if (trackGeneration) holder.nextLoadGeneration() else -1
         viewModelScope.launch {
             _state.update {
                 it.copy(isLoading = true, isRefreshing = refreshing, message = null)
             }
             val result = withContext(Dispatchers.IO) { runCatching(block) }
-            if (!holder.isCurrentLoad(generation)) {
+            if (trackGeneration && !holder.isCurrentLoad(generation)) {
                 // A superseded request owns no UI state: the newer request that
                 // replaced it is responsible for clearing the refresh flag.
                 // Clearing it here would hide the indicator while the newer

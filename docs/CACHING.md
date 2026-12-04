@@ -44,11 +44,13 @@ bounds, and the eviction rules, so behavior is predictable instead of implicit.
 `filesDir/doc_cache`, so an already-opened page (including detail) reopens with
 no network round-trip and works offline.
 
-- Key: `SHA-256(url + sorted allowlist + plugin checksum)`. Transport
-  (`direct`/`relay`) is deliberately excluded: a page fetched over relay is
-  reusable over direct and offline. The manifest checksum binds markup to the
-  parser that produced it, so re-importing a source with new selectors cannot
-  replay stale HTML.
+- Key: `SHA-256(url + sorted allowlist + plugin checksum + connection mode +
+  relay url)`. The transport is bound in on purpose: markup supplied by a relay
+  is replayed only while that same relay and mode are still selected. Switching
+  to Direct or replacing the relay produces a new key, so bytes from an endpoint
+  whose trust the user withdrew are fetched again instead of replayed. The
+  manifest checksum binds markup to the parser that produced it, so re-importing
+  a source with new selectors cannot replay stale HTML.
 - Filenames are generated hex digests only; `fileFor` re-validates the 64-hex
   shape and the canonical path prefix, so no user string becomes a path and
   nothing escapes `filesDir`.

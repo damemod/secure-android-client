@@ -17,6 +17,15 @@ use std::path::Path;
 // below the requested window while bytes remain.
 const CHUNK: u64 = 8 * 1024 * 1024;
 
+// A single download call is bounded so an allowlisted but misbehaving origin
+// cannot hold it open indefinitely. A short 206 is not an EOF signal, so we
+// keep requesting — but a server returning tiny bodies forever, or repeatedly
+// disagreeing about Content-Range, must hit a hard ceiling. 4096 requests at
+// the 8 MiB window allow far more than any realistic media file, while 1 KiB
+// short bodies cap total growth at roughly 4 MiB.
+const MAX_416_RESTARTS: u32 = 1;
+const MAX_RANGE_REQUESTS: u32 = 4096;
+
 /// Map an arbitrary title to a safe filename: no separators, no control
 /// characters, no leading dots, bounded length.
 pub fn safe_folder(raw: &str) -> String {
@@ -87,6 +96,12 @@ fn reached_total(cursor: u64, total: u64) -> bool {
     total > 0 && cursor >= total
 }
 
+/// Whether another restart after an inconsistent 416 is allowed. Extracted so
+/// the "salvage stale file once, then fail" policy is directly testable.
+fn may_restart(restarts: u32) -> bool {
+    restarts < MAX_416_RESTARTS
+}
+
 /// Download one https resource into `root/<safe name>`. Existing bytes are
 /// reused: a Range request is sent for the remainder. Returns total size.
 pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) -> Result<u64> {
@@ -104,7 +119,19 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
     // It makes an unknown-total 416 meaningful: a 416 after our own writes is
     // EOF, but a 416 over reused bytes cannot prove they belong to the origin.
     let mut written_from_zero = existing == 0;
+    // Bound the loop: an origin dribbling tiny 206 bodies, or flip-flopping on
+    // range metadata, cannot keep the download alive without limit. A restart
+    // is permitted once, to salvage a stale file, then any further mismatch
+    // fails instead of deleting and refetching forever.
+    let mut restarts = 0u32;
+    let mut requests = 0u32;
     loop {
+        requests = requests.saturating_add(1);
+        if requests > MAX_RANGE_REQUESTS {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(CoreError::Network("too many range requests".into()));
+        }
         let end = cursor.saturating_add(CHUNK).saturating_sub(1);
         let (status, bytes, total) = net::fetch_range(url, allowed, cursor, end)?;
         match status {
@@ -119,7 +146,18 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                 }
                 Range416Decision::Restart => {
                     // Local length disagrees with the current remote total (or
-                    // unknown total with reused bytes): discard and restart.
+                    // unknown total with reused bytes): discard and restart —
+                    // but only once. A second mismatch means the origin cannot
+                    // be trusted to complete this file; fail instead of
+                    // deleting and refetching on every subsequent 416.
+                    if !may_restart(restarts) {
+                        drop(file);
+                        let _ = std::fs::remove_file(&path);
+                        return Err(CoreError::Network(
+                            "range metadata inconsistent after restart".into(),
+                        ));
+                    }
+                    restarts += 1;
                     drop(file);
                     std::fs::remove_file(&path)?;
                     file = OpenOptions::new().create(true).append(true).open(&path)?;
@@ -247,6 +285,15 @@ mod tests {
         // Offset zero refused: nothing to restart from, fail.
         assert_eq!(decide_416(0, 0, true), Range416Decision::Fail);
         assert_eq!(decide_416(0, 3 * 1024, false), Range416Decision::Fail);
+    }
+
+    // A stale file is salvaged by one restart; a second inconsistent 416 must
+    // fail rather than delete-and-refetch forever.
+    #[test]
+    fn only_one_automatic_restart_is_allowed() {
+        assert!(may_restart(0));
+        assert!(!may_restart(MAX_416_RESTARTS));
+        assert!(!may_restart(MAX_416_RESTARTS + 1));
     }
 
     // A short 206 must not end the download while Content-Range reports more.

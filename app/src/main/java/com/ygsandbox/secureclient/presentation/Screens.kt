@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -114,12 +115,24 @@ private fun CardList(
     } else {
         ""
     }
-    // Category chips filter over already-loaded cards only. No refetch and no
-    // host check is involved — an empty selection shows the full list.
-    val shown = if (effectiveCategory.isBlank()) cards
+    // Category and duration filters both narrow already-loaded cards only.
+    // No refetch and no host check is involved. Screens that hide the chip row
+    // (Saved, History) must also ignore a filter picked on the listing screen,
+    // otherwise the selection silently leaks in with no visible way to reset.
+    val categoryFiltered = if (!showCategories || effectiveCategory.isBlank()) cards
     else cards.filter { CardCategories.matches(it, effectiveCategory) }
+    // Buckets are derived from the current list, so a source with no long
+    // videos never offers an empty "long" chip.
+    val durationOptions = remember(cards) { CardDurationFilter.collect(cards) }
+    val effectiveDuration = if (state.selectedDuration in durationOptions.map { it.id }) {
+        state.selectedDuration
+    } else {
+        CardDurationFilter.ALL
+    }
+    val shown = if (!showCategories || effectiveDuration == CardDurationFilter.ALL) categoryFiltered
+    else categoryFiltered.filter { CardDurationFilter.matches(it, effectiveDuration) }
     Column(Modifier.fillMaxSize()) {
-    if (showCategories && categories.isNotEmpty()) {
+    if (showCategories) {
         androidx.compose.foundation.lazy.LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
@@ -137,6 +150,22 @@ private fun CardList(
                     selected = effectiveCategory == category,
                     onClick = { vm.onCategorySelected(category) },
                     label = { Text(category) },
+                )
+            }
+        }
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        ) {
+            items(durationOptions, key = { it.id }) { option ->
+                FilterChip(
+                    selected = effectiveDuration == option.id,
+                    onClick = { vm.onDurationSelected(option.id) },
+                    label = { Text(stringResource(option.label)) },
+                    leadingIcon = if (effectiveDuration == option.id) {
+                        { Icon(Icons.Filled.Check, contentDescription = null) }
+                    } else null,
                 )
             }
         }
@@ -585,6 +614,16 @@ fun DetailScreen(
                 modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
             )
         }
+        if (detail.related.isEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.related_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
         items(detail.related, key = { it.id }) { card ->
             ListItem(
                 headlineContent = { Text(card.title) },
@@ -889,6 +928,17 @@ fun SettingsScreen(
                 SwitchRow(state.documentCacheEnabled, stringResource(R.string.cache_enabled), vm::onDocumentCacheChanged)
                 Text(
                     stringResource(R.string.cache_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                SwitchRow(
+                    state.relayCacheShared,
+                    stringResource(R.string.relay_cache_shared),
+                    vm::onRelayCacheSharedChanged,
+                )
+                Text(
+                    stringResource(R.string.relay_cache_shared_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),

@@ -37,8 +37,11 @@ jobs:
 
       - name: Start MobSF
         run: |
-          docker run -d --name mobsf -p 8000:8000 \
-            -e MOBSF_API_KEY=mobsf-ci-key \
+          # Bind the published port to loopback and let MobSF generate its own
+          # per-container key. A repository-visible fixed key on a port reachable
+          # beyond this job would let anything that can reach the runner
+          # authenticate to the job-local scanner without a per-container secret.
+          docker run -d --name mobsf -p 127.0.0.1:8000:8000 \
             opensecurity/mobile-security-framework-mobsf:latest
           for i in $(seq 1 120); do
             if curl -sf http://127.0.0.1:8000/api_docs >/dev/null 2>&1; then
@@ -55,9 +58,15 @@ jobs:
           set -euo pipefail
           APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
           if [ -z "$APK" ]; then echo "::error::No APK found"; exit 1; fi
+          # Read the per-container generated secret. Fail explicitly when it is
+          # missing rather than falling back to a fixed, repository-visible key.
           KEY=$(docker exec mobsf sh -c 'cat /root/.MobSF/secret 2>/dev/null || cat /home/mobsf/.MobSF/secret 2>/dev/null' \
             | tr -d '\r\n' | grep -E '^[A-Za-z0-9]+$' | tail -1 || true)
-          if [ -z "$KEY" ]; then KEY="mobsf-ci-key"; fi
+          if [ -z "$KEY" ]; then
+            echo "::error::MobSF API key not available from container"
+            docker logs mobsf | tail -40
+            exit 1
+          fi
           echo "Using MobSF API key length ${#KEY}"
           echo "Uploading $(basename "$APK") to MobSF"
           UPLOAD=$(curl -sS --fail-with-body -F "file=@$APK" \
@@ -75,13 +84,23 @@ jobs:
           python3 - <<'PY'
           import json, sys
           d = json.load(open("mobsf-report.json"))
-          # A valid MobSF report carries a numeric security_score and no error
-          # field. An HTTP error body saved by curl lacks both; fail the gate
-          # instead of uploading it as a successful report.
+          # An HTTP error body saved by curl has no usable report payload;
+          # fail the gate instead of uploading it as a successful report.
           if "error" in d:
               sys.exit("::error::MobSF report error: %s" % d["error"])
-          score = d.get("security_score")
-          if not isinstance(score, (int, float)):
+          # MobSF puts the score under the `appsec` object. Older versions put
+          # it at the top level, so accept both. The value is often a numeric
+          # string; coerce it before the numeric-type check.
+          appsec = d.get("appsec")
+          score = appsec.get("security_score") if isinstance(appsec, dict) else None
+          if score is None:
+              score = d.get("security_score")
+          if isinstance(score, str):
+              try:
+                  score = float(score)
+              except ValueError:
+                  pass
+          if isinstance(score, bool) or not isinstance(score, (int, float)):
               sys.exit("::error::MobSF report has no numeric security_score")
           print("score:", score)
           PY

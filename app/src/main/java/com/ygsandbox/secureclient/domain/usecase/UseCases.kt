@@ -12,7 +12,8 @@ class LoadHome(private val repo: ClientRepository) {
         plugin: InstalledPlugin,
         page: Int,
         options: FetchOptions,
-    ): List<Card> = repo.fetchListing(plugin, "home", "", page, options)
+        bypassCache: Boolean = false,
+    ): List<Card> = repo.fetchListing(plugin, "home", "", page, options, bypassCache)
 }
 
 class Search(private val repo: ClientRepository) {
@@ -21,7 +22,8 @@ class Search(private val repo: ClientRepository) {
         query: String,
         page: Int,
         options: FetchOptions,
-    ): List<Card> = repo.fetchListing(plugin, "search", query, page, options)
+        bypassCache: Boolean = false,
+    ): List<Card> = repo.fetchListing(plugin, "search", query, page, options, bypassCache)
 }
 
 class LoadDetail(private val repo: ClientRepository) {

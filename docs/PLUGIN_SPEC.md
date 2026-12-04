@@ -70,6 +70,9 @@ real endpoint. Replace it with a provider you control before importing.
   `cardBadge`, `detailDescription`, `relatedCard`. `cardBadge` may use
   `multiple: true` (up to 4 values); the client aggregates declared badges into
   local category chips — no extra network request and no host capability.
+  `cardDuration` (`MM:SS` / `HH:MM:SS`) drives adaptive duration filter chips;
+  `cardThumb` values may be relative (`/x.jpg`) and are resolved against a
+  confirmed domain before the native host check.
 
 ### selector rule
 

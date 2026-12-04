@@ -72,9 +72,17 @@ restart; read this together with [README.md](../README.md),
   boundary as resource ids (+ optional native detail); locale resolution
   happens only in the UI. The state/VM layer never embeds a language.
 - Local-only features, no native/JNI surface change:
-  `presentation/CardPresentation.kt` aggregates badge categories (with a
-  title-initial fallback so sources without `cardBadge` still get an A–Z index);
-  `presentation/FavoriteStatuses.kt` + `domain/store/FavoriteStatusStore` +
+  `presentation/CardPresentation.kt` aggregates badge categories from the
+  site-declared `cardBadge` selector (no title-initial fallback — that was text
+  formatting, not content) and provides adaptive duration FILTER buckets
+  (`CardDurationFilter`: <10 / 10–30 / ≥30 min) surfaced only when the current
+  list actually has items in them; duration is a filter, never a category or
+  an ordering. The detail screen shows an explicit empty state when a source
+  declares no `relatedCard` selector (so an empty list is not mistaken for a
+  broken view). Thumbnail `src` values from the parser are normalized against
+  a confirmed domain before the native host check (relative URLs used to be
+  rejected), without widening the allowlist.
+- `presentation/FavoriteStatuses.kt` + `domain/store/FavoriteStatusStore` +
   `data/FavoriteStatusStore.kt` hold per-item collection status in app-private
   SharedPreferences; `domain/store/OnboardingStore` +
   `data/OnboardingStoreImpl.kt` hold the first-run flag;
@@ -105,7 +113,8 @@ restart; read this together with [README.md](../README.md),
 
 The current working tree (UX + cache batch) adds the offline document cache,
 card-density preference, Home density shortcut, optimistic detail navigation,
-directional tab animation, and the `cardBadge` category fallback. Changed
+directional tab animation, adaptive duration filters, related-title empty
+state, and relative thumbnail URL normalization. Changed
 tracked files include `MainActivity.kt`, `AppScreen.kt`, `AppState.kt`,
 `AppViewModel.kt`, `Screens.kt`, `components/Cards.kt`,
 `data/ClientRepositoryImpl.kt`, `domain/repository/ClientRepository.kt`,

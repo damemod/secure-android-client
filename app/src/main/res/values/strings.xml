@@ -185,10 +185,21 @@
     <string name="cache_group">Offline cache</string>
     <string name="cache_enabled">Cache pages for offline</string>
     <string name="cache_hint">Stores pages you have already opened, including details, for offline viewing. Works for both direct and relay fetches.</string>
+    <string name="relay_cache_shared">Reuse relay pages over direct</string>
+    <string name="relay_cache_shared_hint">Off: pages fetched through a relay are isolated from direct. On: those pages may also be opened over direct. Changing the relay still isolates them. Changing this clears the cache.</string>
     <string name="cache_clear">Clear cached pages</string>
     <string name="msg_cache_on">Offline cache enabled</string>
     <string name="msg_cache_off">Offline cache disabled</string>
     <string name="msg_cache_cleared">Cached pages cleared</string>
     <string name="msg_cache_toggle_failed">Could not change cache setting</string>
     <string name="msg_cache_clear_failed">Could not clear cached pages</string>
+    <string name="msg_relay_shared_on">Relay pages can now be reused over direct</string>
+    <string name="msg_relay_shared_off">Relay pages are isolated from direct again</string>
+
+    <!-- Adaptive duration filter -->
+    <string name="filter_all">All lengths</string>
+    <string name="filter_short">Under 10 min</string>
+    <string name="filter_medium">10–30 min</string>
+    <string name="filter_long">Over 30 min</string>
+    <string name="related_empty">No related titles available for this source.</string>
 </resources>

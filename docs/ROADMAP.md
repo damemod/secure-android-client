@@ -23,10 +23,12 @@ Deferred work tracked here so it survives session restarts. Order reflects prior
   and generation counters moved to `ListingStateHolder`, request policy to
   `BuildFetchOptions`, and the confirmed-media-host intersection to the pure
   `ResolveAllowedHosts` function. Native core still re-checks every request.
-- Local-only card categories (badge aggregation, no network) and per-item
-  collection status (watching / planned / finished / shelved, app-private
-  SharedPreferences) on the saved list. Status/category filters are cleared on
-  tab change so a hidden filter cannot silently narrow another list.
+- Local-only card categories (badge aggregation, no network), adaptive duration
+  filters (<10 / 10–30 / ≥30 min, chips shown only for buckets present in the
+  list), and per-item collection status (watching / planned / finished / shelved,
+  app-private SharedPreferences) on the saved list. Status/category/duration
+  filters are cleared on tab change so a hidden filter cannot silently narrow
+  another list.
 - UI motion: crossfade tab changes, spring-scaled active tab icons, tactile
   button/card press feedback, smooth scrim gradients, and localized card actions.
 - Offline download loop, domain/download hardening, persistence refactor.
