@@ -155,9 +155,7 @@ fn save_verified_length(path: &Path, url: &str, len: u64, total: u64, version: &
 /// reused only when a matching sidecar proves they came from this URL and
 /// remote version.
 pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) -> Result<u64> {
-    if !net::is_allowed_url(url, allowed) {
-        return Err(CoreError::HostNotAllowed(url.to_string()));
-    }
+    net::assert_allowlisted(url, allowed)?;
     let final_path = media_path(root, title)?;
     resume_with(&final_path, url, |start, end| {
         net::fetch_download_range(url, allowed, start, end)
