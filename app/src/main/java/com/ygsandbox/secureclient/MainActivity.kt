@@ -11,7 +11,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ygsandbox.secureclient.data.ClientRepositoryImpl
+import com.ygsandbox.secureclient.data.DocumentCacheStoreImpl
 import com.ygsandbox.secureclient.data.OnboardingStoreImpl
+import com.ygsandbox.secureclient.data.SharedPrefLayoutPrefsStore
 import com.ygsandbox.secureclient.data.SharedPrefFavoriteStatusStore
 import com.ygsandbox.secureclient.presentation.AppScreen
 import com.ygsandbox.secureclient.presentation.AppViewModel
@@ -28,9 +30,10 @@ class MainActivity : ComponentActivity() {
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
                 val root = filesDir.absolutePath
                 return AppViewModel(
-                    repo = ClientRepositoryImpl(root),
+                    repo = ClientRepositoryImpl(root, docCache = DocumentCacheStoreImpl(this@MainActivity)),
                     favoriteStatusStore = SharedPrefFavoriteStatusStore(this@MainActivity),
                     onboardingStore = OnboardingStoreImpl(this@MainActivity),
+                    layoutPrefsStore = SharedPrefLayoutPrefsStore(this@MainActivity),
                 ) as T
             }
         }

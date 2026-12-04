@@ -61,4 +61,10 @@ interface ClientRepository {
     /** Fetch an allowlisted thumbnail into app-private storage; returns a relative path. */
     fun fetchThumbnail(url: String, allowed: List<String>): String
     fun clearThumbnails()
+
+    /** Offline document cache. Covers both direct and relay fetches; disabling
+     * clears stored pages. It never affects playback/download allowlist checks. */
+    fun isDocumentCacheEnabled(): Boolean
+    fun setDocumentCacheEnabled(value: Boolean)
+    fun clearDocumentCache()
 }

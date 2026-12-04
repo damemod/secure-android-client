@@ -72,13 +72,27 @@ restart; read this together with [README.md](../README.md),
   boundary as resource ids (+ optional native detail); locale resolution
   happens only in the UI. The state/VM layer never embeds a language.
 - Local-only features, no native/JNI surface change:
-  `presentation/CardPresentation.kt` aggregates badge categories;
+  `presentation/CardPresentation.kt` aggregates badge categories (with a
+  title-initial fallback so sources without `cardBadge` still get an A–Z index);
   `presentation/FavoriteStatuses.kt` + `domain/store/FavoriteStatusStore` +
   `data/FavoriteStatusStore.kt` hold per-item collection status in app-private
   SharedPreferences; `domain/store/OnboardingStore` +
-  `data/OnboardingStoreImpl.kt` hold the first-run flag.
+  `data/OnboardingStoreImpl.kt` hold the first-run flag;
+  `domain/store/LayoutPrefsStore` + `data/LayoutPrefsStoreImpl.kt` hold the
+  card-density UI preference.
 - `presentation/OnboardingScreen.kt` is the four-page first-run flow; it is
   shown from `AppScreen` when `state.showOnboarding` is set.
+- Offline document cache: `domain/store/DocumentCacheStore` +
+  `data/DocumentCacheStoreImpl.kt` cache raw listing/detail HTML in
+  `filesDir/doc_cache`, keyed by url + confirmed allowlist + plugin checksum.
+  Transport is excluded so a relay fetch reopens over direct/offline. Wired in
+  `data/ClientRepositoryImpl.loadHtml`; playback/download never use it. See
+  [docs/CACHING.md](CACHING.md). Toggle and clear live in Settings.
+- Detail navigation is optimistic: `AppViewModel.openDetail` renders a
+  placeholder from the tapped card immediately and a `detailToken` discards a
+  result after the view was closed or superseded. Card taps now feel instant.
+- Tab switches use a directional `AnimatedContent` (short slide + fade); Home
+  exposes a top-right density shortcut in addition to the Settings control.
 
 ## Open work / candidates
 
@@ -89,22 +103,31 @@ restart; read this together with [README.md](../README.md),
 
 ## Latest unverified change (next session: verify in CI, then APK)
 
-The current working tree (architecture + UX batch) changes tracked files
-`MainActivity.kt`, `AppScreen.kt`, `AppState.kt`, `AppViewModel.kt`,
-`PlayerScreen.kt`, `Screens.kt`, `components/Cards.kt`, both `strings.xml`,
-plus new files: `domain/usecase/{BuildFetchOptions,ResolveAllowedHosts}.kt`,
-`domain/store/{FavoriteStatusStore,OnboardingStore}.kt`,
-`data/{FavoriteStatusStore,OnboardingStoreImpl}.kt`, and
-`presentation/{UserMessage,ListingStateHolder,CardPresentation,FavoriteStatuses,OnboardingScreen}.kt`.
-`docs/ROADMAP.md` and this file are updated to match.
+The current working tree (UX + cache batch) adds the offline document cache,
+card-density preference, Home density shortcut, optimistic detail navigation,
+directional tab animation, and the `cardBadge` category fallback. Changed
+tracked files include `MainActivity.kt`, `AppScreen.kt`, `AppState.kt`,
+`AppViewModel.kt`, `Screens.kt`, `components/Cards.kt`,
+`data/ClientRepositoryImpl.kt`, `domain/repository/ClientRepository.kt`,
+`core/src/download.rs`, `.github/workflows/mobsf.yml`, both `strings.xml`, and
+`docs/{CACHING,PLUGIN_SPEC}.md`; new files are
+`domain/store/{DocumentCacheStore,LayoutPrefsStore}.kt` and
+`data/{DocumentCacheStoreImpl,LayoutPrefsStoreImpl}.kt`.
 
 Static checks pass: balanced braces on every changed/new `.kt`; every
 `R.string.*` reference is defined in both locales with identical key sets;
-`footgun-scan` reports no actionable hit in changed files; two read-only review
-agents (compile correctness, security invariants) found no blocking issue.
-Kotlin compilation has NOT been verified locally (no Android SDK/NDK); CI
-`core` workflow is authoritative. After CI is green, download the `debug-apk`
-artifact and deliver to `/sdcard/Download/DSH-Go/`.
+`cargo fmt/clippy --features jni-bridge -D warnings` and `cargo test` are green
+(49 + 4 + 4 tests); `footgun-scan` has no actionable hit in changed files; two
+read-only review agents (compile correctness, security invariants) found no
+blocking issue and confirmed all security invariants hold. Kotlin compilation
+has NOT been verified locally (no Android SDK/NDK); CI `core` workflow is
+authoritative. After CI is green, download the `debug-apk` artifact and deliver
+to `/sdcard/Download/DSH-Go/`.
+
+Delivered example plugins (under `/sdcard/Download/DSH-Go/`):
+`feature-sort-title.json` (sort extension point) and `feature-filter-tag.json`
+(filter extension point). Both are declarative, execute no code, and touch no
+network.
 
 ## Invariants to preserve
 

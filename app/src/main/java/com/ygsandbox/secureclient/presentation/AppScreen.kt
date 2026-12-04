@@ -1,14 +1,22 @@
 package com.ygsandbox.secureclient.presentation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -124,6 +132,7 @@ fun AppScreen(
                     preferredQuality = state.settings.quality,
                     isFavorite = detail.id in state.favoriteIds,
                     isWatched = detail.id in state.watchedIds,
+                    loading = state.detailLoading,
                     onFavorite = { vm.onFavorite(detail.id) },
                     onWatched = { vm.onWatched(detail.id, it) },
                     onPlay = vm::playSource,
@@ -131,10 +140,27 @@ fun AppScreen(
                     onOpenRelated = vm::openDetail,
                 )
             } else {
-                // Crossfade between destinations so tab changes glide instead
-                // of snapping. The detail overlay above stays outside so it is
-                // not replayed on every tab switch.
-                Crossfade(targetState = state.tab, label = "tab-content") { tab ->
+                // Directional slide + fade: the new tab follows the direction
+                // of travel in the nav order, which reads as continuous motion
+                // rather than the flat cross-dissolve. A short 1/8-screen shift
+                // keeps it snappy and avoids fighting nested scrolling lists.
+                // The detail overlay above stays outside so it is not replayed.
+                AnimatedContent(
+                    targetState = state.tab,
+                    transitionSpec = {
+                        val forward = targetState.ordinal >= initialState.ordinal
+                        (
+                            slideInHorizontally(animationSpec = tween(260)) { full ->
+                                if (forward) full / 8 else -full / 8
+                            } + fadeIn(animationSpec = tween(200))
+                        ) togetherWith (
+                            slideOutHorizontally(animationSpec = tween(260)) { full ->
+                                if (forward) -full / 8 else full / 8
+                            } + fadeOut(animationSpec = tween(160))
+                        )
+                    },
+                    label = "tab-content",
+                ) { tab ->
                     when (tab) {
                         Tab.Home, Tab.Search -> ListingScreen(state = state, vm = vm)
                         Tab.Favorites -> FavoriteScreen(state = state, vm = vm)
@@ -158,6 +184,7 @@ fun AppScreen(
 @Composable
 private fun AppTopBar(state: AppState, vm: AppViewModel) {
     var expanded by remember { mutableStateOf(false) }
+    var densityExpanded by remember { mutableStateOf(false) }
     val title = when {
         state.detail != null -> stringResource(R.string.nav_details)
         else -> when (state.tab) {
@@ -183,6 +210,28 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
             // History is a top-right shortcut on Home; it also lives in the
             // settings hub and overflow for every other destination.
             if (state.detail == null && state.tab == Tab.Home) {
+                // Density shortcut lives at the top-right of Home so card layout
+                // can be changed without a trip to Settings. The full control
+                // stays in Settings too; both write the same preference.
+                Box {
+                    IconButton(onClick = { densityExpanded = true }) {
+                        Icon(Icons.Filled.GridView, contentDescription = stringResource(R.string.card_density))
+                    }
+                    DropdownMenu(expanded = densityExpanded, onDismissRequest = { densityExpanded = false }) {
+                        listOf("compact" to R.string.density_compact, "cozy" to R.string.density_cozy, "roomy" to R.string.density_roomy)
+                            .forEach { (value, labelRes) ->
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(labelRes)) },
+                                    leadingIcon = {
+                                        if (state.layoutDensity == value) {
+                                            Icon(Icons.Filled.Check, contentDescription = null)
+                                        }
+                                    },
+                                    onClick = { densityExpanded = false; vm.onLayoutDensityChanged(value) },
+                                )
+                            }
+                    }
+                }
                 IconButton(onClick = { vm.onTab(Tab.History) }) {
                     Icon(Icons.Filled.History, contentDescription = stringResource(R.string.nav_history))
                 }

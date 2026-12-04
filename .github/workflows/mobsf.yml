@@ -72,7 +72,19 @@ jobs:
           cat mobsf-scan-result.json
           curl -sS --fail-with-body -X POST http://127.0.0.1:8000/api/v1/report_json \
             -H "Authorization: $KEY" -d "hash=$HASH" -o mobsf-report.json
-          python3 -c 'import json; d=json.load(open("mobsf-report.json")); print("score:", d.get("security_score","n/a"))'
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open("mobsf-report.json"))
+          # A valid MobSF report carries a numeric security_score and no error
+          # field. An HTTP error body saved by curl lacks both; fail the gate
+          # instead of uploading it as a successful report.
+          if "error" in d:
+              sys.exit("::error::MobSF report error: %s" % d["error"])
+          score = d.get("security_score")
+          if not isinstance(score, (int, float)):
+              sys.exit("::error::MobSF report has no numeric security_score")
+          print("score:", score)
+          PY
 
       - name: Upload MobSF report
         if: always()

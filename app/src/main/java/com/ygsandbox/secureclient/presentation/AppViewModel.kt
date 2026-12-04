@@ -5,11 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.model.Card
+import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
 import com.ygsandbox.secureclient.domain.store.FavoriteStatusStore
+import com.ygsandbox.secureclient.domain.store.LayoutPrefsStore
 import com.ygsandbox.secureclient.domain.store.OnboardingStore
 import com.ygsandbox.secureclient.domain.usecase.ApplyFeaturePlugins
 import com.ygsandbox.secureclient.domain.usecase.BuildFetchOptions
@@ -49,6 +51,7 @@ class AppViewModel(
     private val repo: ClientRepository,
     private val favoriteStatusStore: FavoriteStatusStore,
     private val onboardingStore: OnboardingStore,
+    private val layoutPrefsStore: LayoutPrefsStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AppState())
@@ -60,6 +63,15 @@ class AppViewModel(
     private val holder = ListingStateHolder()
     private val buildFetchOptions = BuildFetchOptions()
     private val resolveAllowedHosts = ResolveAllowedHosts()
+
+    // Incremented on every relay edit (including clearing) so a late
+    // validation callback cannot reinstate a URL the user already removed.
+    private var bridgeValidationGeneration = 0
+
+    // Closed/detail-replaced requests must not write their result back. Tied to
+    // the detail view, not the shared load generation, so closing a detail does
+    // not invalidate unrelated list fetches.
+    private var detailToken = 0
 
     private val loadHome = LoadHome(repo)
     private val search = Search(repo)
@@ -82,6 +94,8 @@ class AppViewModel(
         val downloads: List<DownloadRecord>,
         val favoriteStatuses: Map<String, String>,
         val onboardingDone: Boolean,
+        val layoutDensity: String,
+        val documentCacheEnabled: Boolean,
     )
 
     init {
@@ -98,6 +112,8 @@ class AppViewModel(
                         downloads = repo.loadDownloads(),
                         favoriteStatuses = favoriteStatusStore.all(),
                         onboardingDone = onboardingStore.completed(),
+                        layoutDensity = layoutPrefsStore.density(),
+                        documentCacheEnabled = repo.isDocumentCacheEnabled(),
                     )
                 }
             }
@@ -119,6 +135,8 @@ class AppViewModel(
                             downloads = data.downloads,
                             favoriteStatuses = data.favoriteStatuses,
                             showOnboarding = !data.onboardingDone,
+                            layoutDensity = data.layoutDensity,
+                            documentCacheEnabled = data.documentCacheEnabled,
                         )
                     }
                 },
@@ -139,12 +157,15 @@ class AppViewModel(
             )
         }
         when (tab) {
-            Tab.Home -> refreshHome()
-            // Returning to Search after visiting another tab must restore the
-            // current query at its page, not keep a stale page-1 label over
-            // page-3 cards. Re-run the search so state and results agree.
+            // Home always reloads page one on entry; a search page must not
+            // leak into the home fetch.
+            Tab.Home -> {
+                _state.update { it.copy(homePage = 1) }
+                refreshHome()
+            }
+            // Returning to Search restores its own page with the current query.
             Tab.Search -> if (previous != Tab.Search && _state.value.query.isNotBlank()) {
-                submitSearch(_state.value.query, _state.value.page)
+                submitSearch(_state.value.query, _state.value.searchPage)
             }
             else -> Unit
         }
@@ -164,7 +185,7 @@ class AppViewModel(
         val plugin = _state.value.plugins.firstOrNull { it.manifest.id == id }
         // Only site plugins can serve listings; feature plugins transform them.
         if (plugin == null || plugin.manifest.kind.name == "Feature" || !plugin.enabled) return
-        _state.update { it.copy(activePluginId = id, page = 1) }
+        _state.update { it.copy(activePluginId = id, homePage = 1, searchPage = 1) }
         when (_state.value.tab) {
             Tab.Home -> refreshHome()
             Tab.Search -> submitSearch(_state.value.query)
@@ -200,9 +221,10 @@ class AppViewModel(
 
     fun refreshHome() {
         val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
+        _state.update { it.copy(homePage = 1) }
         val options = buildFetchOptions(_state.value.settings)
         runIo(
-            block = { loadHome(plugin, _state.value.page, options) },
+            block = { loadHome(plugin, 1, options) },
             errorMessage = R.string.msg_load_failed,
             onSuccess = ::applyCards,
             refreshing = true,
@@ -211,7 +233,7 @@ class AppViewModel(
 
     fun submitSearch(query: String, page: Int = 1) {
         val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
-        _state.update { it.copy(query = query, page = page, tab = Tab.Search) }
+        _state.update { it.copy(query = query, searchPage = page, tab = Tab.Search) }
         val options = buildFetchOptions(_state.value.settings)
         runIo(
             block = { search(plugin, query, page, options) },
@@ -223,7 +245,7 @@ class AppViewModel(
     fun nextPage() {
         val plugin = _state.value.activePlugin ?: return
         val next = _state.value.page + 1
-        _state.update { it.copy(page = next) }
+        _state.update { it.copyAtCurrentPage(next) }
         loadPage(plugin, next)
     }
 
@@ -232,7 +254,7 @@ class AppViewModel(
         if (current <= 1) return
         val plugin = _state.value.activePlugin ?: return
         val next = current - 1
-        _state.update { it.copy(page = next) }
+        _state.update { it.copyAtCurrentPage(next) }
         loadPage(plugin, next)
     }
 
@@ -256,21 +278,44 @@ class AppViewModel(
     fun openDetail(id: String) {
         val plugin = _state.value.activePlugin ?: return toast(UserMessage.Res(R.string.msg_no_enabled_plugin))
         val options = buildFetchOptions(_state.value.settings)
+        // Optimistic navigation: render a placeholder from the tapped card
+        // immediately. A tap on History/Saved now opens the details page at
+        // once instead of looking dead while the document request is in flight.
+        val card = holder.card(id)
+        val token = ++detailToken
+        _state.update {
+            it.copy(
+                detail = card?.let { c -> Detail(id = c.id, title = c.title, poster = c.thumb) },
+                detailLoading = true,
+                openingCardId = id,
+            )
+        }
         runIo(
             block = { loadDetail(plugin, id, options) },
             errorMessage = R.string.msg_detail_failed,
             onSuccess = { detail ->
-                holder.card(id)?.let { card ->
-                    val updated = (_state.value.history.filterNot { it.id == id } + card).takeLast(50)
+                if (token != detailToken) return@runIo
+                holder.card(id)?.let { c ->
+                    val updated = (_state.value.history.filterNot { it.id == id } + c).takeLast(50)
                     _state.update { it.copy(history = updated) }
                     writeIo(R.string.msg_save_history_failed) { repo.saveCards("history", updated) }
                 }
-                _state.update { it.copy(detail = detail) }
+                _state.update { it.copy(detail = detail, detailLoading = false, openingCardId = null) }
+            },
+            // A placeholder is not a real detail; drop it on failure so the
+            // user returns to the list instead of staring at a dead shell.
+            onError = {
+                if (token == detailToken) {
+                    _state.update { it.copy(detail = null, detailLoading = false, openingCardId = null) }
+                }
             },
         )
     }
 
-    fun closeDetail() = _state.update { it.copy(detail = null) }
+    fun closeDetail() {
+        ++detailToken
+        _state.update { it.copy(detail = null, detailLoading = false, openingCardId = null) }
+    }
 
     fun onFavorite(id: String) {
         val update = holder.toggleFavorite(id, _state.value.favorites)
@@ -309,6 +354,26 @@ class AppViewModel(
         }
     }
 
+    /** UI-only density preference; never part of the confirmed-domain config. */
+    fun onLayoutDensityChanged(value: String) {
+        layoutPrefsStore.setDensity(value)
+        _state.update { it.copy(layoutDensity = value) }
+    }
+
+    /** Document cache covers both direct and relay fetches. Toggling off clears
+     * the stored pages so a later opt-in cannot replay stale markup. */
+    fun onDocumentCacheChanged(value: Boolean) {
+        _state.update { it.copy(documentCacheEnabled = value) }
+        // The store clears cached pages itself when disabled.
+        writeIo(R.string.msg_cache_toggle_failed) { repo.setDocumentCacheEnabled(value) }
+        toast(UserMessage.Res(if (value) R.string.msg_cache_on else R.string.msg_cache_off))
+    }
+
+    fun onClearDocumentCache() {
+        writeIo(R.string.msg_cache_clear_failed) { repo.clearDocumentCache() }
+        toast(UserMessage.Res(R.string.msg_cache_cleared))
+    }
+
     fun onQualityChanged(quality: Int) = persistSettings(_state.value.settings.copy(quality = quality))
 
     fun onAutoplayChanged(value: Boolean) = persistSettings(_state.value.settings.copy(autoplay = value))
@@ -321,15 +386,24 @@ class AppViewModel(
 
     fun onBridgeUrlChanged(value: String) {
         val relay = value.trim()
+        // Every edit (including clearing) invalidates earlier validations. A
+        // slow callback from a relay the user already replaced or cleared must
+        // not repopulate the saved URL and re-enable a network path.
+        val generation = ++bridgeValidationGeneration
         if (relay.isEmpty()) {
             persistSettings(_state.value.settings.copy(bridgeUrl = ""))
             return
         }
-        runIo(
-            block = { repo.validateBridgeUrl(relay) },
-            errorMessage = R.string.msg_invalid_relay,
-            onSuccess = { persistSettings(_state.value.settings.copy(bridgeUrl = it)) },
-        )
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { repo.validateBridgeUrl(relay) } }
+            if (generation != bridgeValidationGeneration) return@launch
+            result.fold(
+                onSuccess = { url -> persistSettings(_state.value.settings.copy(bridgeUrl = url)) },
+                onFailure = { e ->
+                    _state.update { it.copy(message = friendlyError(e, R.string.msg_invalid_relay)) }
+                },
+            )
+        }
     }
 
     fun onConnectionModeChanged(mode: String) {
@@ -681,7 +755,9 @@ class AppViewModel(
         // "hide watched" preference is applied. They are declarative-only.
         val featured = applyFeaturePlugins(cards, _state.value.plugins)
         val shown = filterWatched(featured, holder.watched(), _state.value.settings.hideWatched)
-        val categories = CardCategories.collect(cards)
+        // Derive categories from what is actually shown: hidden watched cards
+        // must not leave a selectable chip whose filter then empties the list.
+        val categories = CardCategories.collect(shown)
         _state.update { current ->
             // A category chosen on the previous list may not exist in the new
             // one. Keep it only when the new list still offers it; otherwise a
@@ -748,6 +824,7 @@ class AppViewModel(
         @StringRes errorMessage: Int,
         onSuccess: (T) -> Unit,
         refreshing: Boolean = false,
+        onError: () -> Unit = {},
     ) {
         // Tag each request so a slow earlier response cannot overwrite a newer
         // one after the user switched tab, plugin or page.
@@ -777,6 +854,7 @@ class AppViewModel(
                             message = friendlyError(e, errorMessage),
                         )
                     }
+                    onError()
                 },
             )
         }

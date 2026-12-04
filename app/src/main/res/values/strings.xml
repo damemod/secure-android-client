@@ -176,4 +176,19 @@
     <string name="palette_rose">Rose</string>
     <string name="palette_amber">Amber</string>
     <string name="palette_slate">Slate</string>
+
+    <!-- Layout density and offline document cache -->
+    <string name="card_density">Card density</string>
+    <string name="density_compact">Compact</string>
+    <string name="density_cozy">Cozy</string>
+    <string name="density_roomy">Roomy</string>
+    <string name="cache_group">Offline cache</string>
+    <string name="cache_enabled">Cache pages for offline</string>
+    <string name="cache_hint">Stores pages you have already opened, including details, for offline viewing. Works for both direct and relay fetches.</string>
+    <string name="cache_clear">Clear cached pages</string>
+    <string name="msg_cache_on">Offline cache enabled</string>
+    <string name="msg_cache_off">Offline cache disabled</string>
+    <string name="msg_cache_cleared">Cached pages cleared</string>
+    <string name="msg_cache_toggle_failed">Could not change cache setting</string>
+    <string name="msg_cache_clear_failed">Could not clear cached pages</string>
 </resources>

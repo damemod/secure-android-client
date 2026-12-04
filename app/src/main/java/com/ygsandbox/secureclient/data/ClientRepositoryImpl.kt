@@ -8,6 +8,7 @@ import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
+import com.ygsandbox.secureclient.domain.store.DocumentCacheStore
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
@@ -20,6 +21,7 @@ import java.net.URLEncoder
 class ClientRepositoryImpl(
     private val root: String,
     private val native: NativeBridge = NativeBridge,
+    private val docCache: DocumentCacheStore? = null,
 ) : ClientRepository {
 
     private val json = Json {
@@ -54,6 +56,30 @@ class ClientRepositoryImpl(
         return allowed
     }
 
+    /** Fetch markup, reusing an app-private cache entry when enabled. A cache
+     * hit performs no network request, so there is no allowlist to re-check;
+     * the entry is bound to the exact url + allowlist + manifest checksum that
+     * produced it. Any actual fetch still goes through the native core, which
+     * independently re-checks the confirmed domains on every request. The
+     * transport (direct/relay) is intentionally not part of the key, so a page
+     * fetched over relay reopens over direct or fully offline. */
+    private fun loadHtml(
+        url: String,
+        allowed: List<String>,
+        options: FetchOptions,
+        parserId: String,
+    ): String {
+        val cache = docCache?.takeIf { it.isEnabled() }
+        if (cache != null) {
+            val key = cache.key(url, allowed, options, parserId)
+            cache.get(key)?.let { return it }
+            val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
+            cache.put(key, html)
+            return html
+        }
+        return native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
+    }
+
     override fun fetchListing(
         plugin: InstalledPlugin,
         endpoint: String,
@@ -73,7 +99,7 @@ class ClientRepositoryImpl(
             .replace("{query}", encodedQuery)
             .replace("{page}", page.toString())
             .replace("{id}", "")
-        val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
+        val html = loadHtml(url, allowed, options, plugin.checksum)
         return native.parseListingDecoded(html, json.encodeToString(plugin.manifest))
     }
 
@@ -92,7 +118,7 @@ class ClientRepositoryImpl(
             .replace("{id}", encodedId)
             .replace("{query}", "")
             .replace("{page}", "1")
-        val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
+        val html = loadHtml(url, allowed, options, plugin.checksum)
         return native.parseDetailDecoded(html, json.encodeToString(plugin.manifest))
     }
 
@@ -127,4 +153,8 @@ class ClientRepositoryImpl(
         native.fetchThumbnailDecoded(root, url, allowed)
 
     override fun clearThumbnails() = native.clearThumbnailsDecoded(root)
+
+    override fun isDocumentCacheEnabled(): Boolean = docCache?.isEnabled() ?: false
+    override fun setDocumentCacheEnabled(value: Boolean) { docCache?.setEnabled(value) }
+    override fun clearDocumentCache() { docCache?.clear() }
 }

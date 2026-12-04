@@ -38,7 +38,30 @@ bounds, and the eviction rules, so behavior is predictable instead of implicit.
   listings cannot grow the directory without limit. Turning "Show thumbnails"
   off clears the whole directory explicitly.
 
-### 3. Favorites and history snapshots (disk)
+### 3. Document cache (disk, user-configurable)
+
+`data/DocumentCacheStoreImpl.kt` caches raw HTML for listings and details in
+`filesDir/doc_cache`, so an already-opened page (including detail) reopens with
+no network round-trip and works offline.
+
+- Key: `SHA-256(url + sorted allowlist + plugin checksum)`. Transport
+  (`direct`/`relay`) is deliberately excluded: a page fetched over relay is
+  reusable over direct and offline. The manifest checksum binds markup to the
+  parser that produced it, so re-importing a source with new selectors cannot
+  replay stale HTML.
+- Filenames are generated hex digests only; `fileFor` re-validates the 64-hex
+  shape and the canonical path prefix, so no user string becomes a path and
+  nothing escapes `filesDir`.
+- Bound: **200 entries**, evicting the least-recently-modified file (mtime is
+  refreshed on read, approximating LRU).
+- Toggle: the "Offline cache" switch in Settings stores its flag in app-private
+  SharedPreferences (on by default). Turning it off clears all cached pages.
+- Security: only HTML returned by `native.fetchDocumentDecoded` — which has
+  already passed the confirmed allowlist — is ever written. A cache hit starts
+  no request, so there is no new host to authorize. Playback and download never
+  consult this cache; they keep re-checking the allowlist per native range.
+
+### 4. Favorites and history snapshots (disk)
 
 `core/src/storage.rs:152-180` persists display payloads in
 `favorite_cards.json` / `history_cards.json`.
@@ -49,14 +72,15 @@ bounds, and the eviction rules, so behavior is predictable instead of implicit.
 - Authority: the id sets (`favorites.json`, `watched.json`) remain the source of
   truth; these snapshot files are display data only.
 
-### 4. Downloads (disk)
+### 5. Downloads (disk)
 
 Completed media files are stored as `<safe-title>.mp4` under `filesDir` via
 `core/src/download.rs`. Names are sanitized and path-checked by
 `storage::confined_path`. A partial download is resumed with a Range request;
 since no server-side expiry applies, files persist until the user removes them.
+Downloaded media links are direct and need no relay.
 
-### 5. Request generation guards (staleness, not storage)
+### 6. Request generation guards (staleness, not storage)
 
 `loadGeneration` and `thumbGeneration` (`AppViewModel.kt:58-59`) are integer
 counters incremented on every new request. A response whose generation no
@@ -72,6 +96,7 @@ tab, source, or page. This is a staleness rule rather than a size-bounded cache.
 | thumbnails (memory map) | 300 | drop ids not in current list, then cap | until next list update |
 | thumbnails (disk files) | 300 | evict oldest by mtime on write; clear on toggle-off | persistent until evicted |
 | thumbnail fetch batch | 200 | per refresh | process |
+| documents (disk, configurable) | 200 | LRU by mtime; clear on toggle-off | persistent until evicted |
 | favorites/history (disk) | 200 each | keep most recent tail | until user removes |
 | downloads (disk) | user-controlled | user removes | persistent |
 
@@ -79,8 +104,8 @@ tab, source, or page. This is a staleness rule rather than a size-bounded cache.
 
 1. Caches never grant capability. Every network request re-checks the confirmed
    host allowlist in the native core, regardless of cached state.
-2. Bounds are fixed, not user-configurable, so a long-lived install cannot grow
-   without limit.
+2. Bounds are fixed except the document cache, which the user may disable
+   (clearing it); even then a long-lived install cannot grow without limit.
 3. A refresh keeps the previous list visible and shows a thin progress bar; the
    view is not blanked while new data loads.
 4. Stale asynchronous results are dropped by generation counters, so a slow

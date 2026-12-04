@@ -93,14 +93,31 @@ private fun CardList(
 ) {
     var statusCardId by remember { mutableStateOf<String?>(null) }
     val loading = state.isLoading && showLoading
+    // Grid density is a pure UI preference. Wider minSize means fewer, larger
+    // cards; it never changes what data is fetched or authorized.
+    val minCardWidth = when (state.layoutDensity) {
+        "compact" -> 116.dp
+        "roomy" -> 210.dp
+        else -> 160.dp
+    }
     // Derive categories from the list this composable actually shows. A global
     // category list populated by a network fetch is empty on a cold Saved tab
     // and would show another screen's categories after navigation.
     val categories = remember(cards) { CardCategories.collect(cards) }
+    // A category chosen earlier may no longer exist once the status filter
+    // narrows `cards`. Fall back to showing everything instead of letting an
+    // invisible chip silently hide the remaining items.
+    val effectiveCategory = if (state.selectedCategory.isBlank() ||
+        state.selectedCategory in categories
+    ) {
+        state.selectedCategory
+    } else {
+        ""
+    }
     // Category chips filter over already-loaded cards only. No refetch and no
     // host check is involved — an empty selection shows the full list.
-    val shown = if (state.selectedCategory.isBlank()) cards
-    else cards.filter { CardCategories.matches(it, state.selectedCategory) }
+    val shown = if (effectiveCategory.isBlank()) cards
+    else cards.filter { CardCategories.matches(it, effectiveCategory) }
     Column(Modifier.fillMaxSize()) {
     if (showCategories && categories.isNotEmpty()) {
         androidx.compose.foundation.lazy.LazyRow(
@@ -110,14 +127,14 @@ private fun CardList(
         ) {
             item {
                 FilterChip(
-                    selected = state.selectedCategory.isBlank(),
+                    selected = effectiveCategory.isBlank(),
                     onClick = { vm.onCategorySelected("") },
                     label = { Text(stringResource(R.string.all_categories)) },
                 )
             }
             items(categories, key = { it }) { category ->
                 FilterChip(
-                    selected = state.selectedCategory == category,
+                    selected = effectiveCategory == category,
                     onClick = { vm.onCategorySelected(category) },
                     label = { Text(category) },
                 )
@@ -129,7 +146,7 @@ private fun CardList(
             EmptyState(onAddSource = { vm.onTab(Tab.Plugins) })
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 160.dp),
+                columns = GridCells.Adaptive(minSize = minCardWidth),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     horizontal = 12.dp, vertical = 8.dp,
@@ -157,6 +174,7 @@ private fun CardList(
                             )
                         } else null,
                         onStatusClick = if (showStatus) ({ statusCardId = card.id }) else null,
+                        opening = state.openingCardId == card.id,
                     )
                 }
                 if (showPager) {
@@ -432,6 +450,7 @@ fun DetailScreen(
     preferredQuality: Int,
     isFavorite: Boolean,
     isWatched: Boolean,
+    loading: Boolean = false,
     onFavorite: () -> Unit,
     onWatched: (Boolean) -> Unit,
     onPlay: (String, String) -> Unit,
@@ -465,6 +484,12 @@ fun DetailScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
+                    // The optimistic placeholder is on screen immediately; a
+                    // thin bar tells the user the full document is still loading.
+                    if (loading) {
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
                     if (detail.description.isNotBlank()) {
                         Spacer(Modifier.height(12.dp))
                         Text(
@@ -851,6 +876,27 @@ fun SettingsScreen(
                 }
                 SwitchRow(s.eyeComfort, stringResource(R.string.eye_comfort), vm::onEyeComfortChanged)
                 SwitchRow(s.showImages, stringResource(R.string.show_thumbnails), vm::onShowImagesChanged)
+                ChoiceRow(
+                    stringResource(R.string.card_density),
+                    listOf("compact", "cozy", "roomy"),
+                    state.layoutDensity,
+                    { stringResource(when (it) { "compact" -> R.string.density_compact; "roomy" -> R.string.density_roomy; else -> R.string.density_cozy }) },
+                ) { vm.onLayoutDensityChanged(it) }
+            }
+        }
+        item {
+            SettingsGroup(stringResource(R.string.cache_group)) {
+                SwitchRow(state.documentCacheEnabled, stringResource(R.string.cache_enabled), vm::onDocumentCacheChanged)
+                Text(
+                    stringResource(R.string.cache_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                TactileTonalButton(
+                    onClick = vm::onClearDocumentCache,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.cache_clear)) }
             }
         }
         item {

@@ -176,4 +176,19 @@
     <string name="palette_rose">玫瑰</string>
     <string name="palette_amber">琥珀</string>
     <string name="palette_slate">石板</string>
+
+    <!-- 排版密度与离线文档缓存 -->
+    <string name="card_density">卡片密度</string>
+    <string name="density_compact">紧凑</string>
+    <string name="density_cozy">适中</string>
+    <string name="density_roomy">宽松</string>
+    <string name="cache_group">离线缓存</string>
+    <string name="cache_enabled">缓存页面供离线查看</string>
+    <string name="cache_hint">保存你已打开的页面（含详情）供离线查看，直连和中继均可命中。</string>
+    <string name="cache_clear">清除已缓存页面</string>
+    <string name="msg_cache_on">离线缓存已开启</string>
+    <string name="msg_cache_off">离线缓存已关闭</string>
+    <string name="msg_cache_cleared">已缓存页面已清除</string>
+    <string name="msg_cache_toggle_failed">无法更改缓存设置</string>
+    <string name="msg_cache_clear_failed">无法清除已缓存页面</string>
 </resources>

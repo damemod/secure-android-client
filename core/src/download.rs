@@ -42,6 +42,51 @@ pub fn media_path(root: &Path, title: &str) -> Result<std::path::PathBuf> {
     confined_path(root, &name)
 }
 
+/// What a 416 (range-not-satisfiable) response means for local bytes.
+/// A 416 alone only proves the requested offset is at/after EOF; it does not
+/// prove the local file matches the *current* remote resource. Accepting every
+/// 416 would report success for a stale file left over after the remote grew
+/// shorter. Restart is safe because the file is discarded before reuse.
+#[derive(Debug, PartialEq, Eq)]
+enum Range416Decision {
+    /// Local bytes are proven complete (authoritative total matches, or the
+    /// file was written from zero this session and we wrote up to this offset).
+    Complete,
+    /// Local bytes cannot be trusted; discard and fetch from offset zero.
+    Restart,
+    /// Even offset zero was refused; the resource cannot be downloaded.
+    Fail,
+}
+
+fn decide_416(cursor: u64, total: u64, written_from_zero: bool) -> Range416Decision {
+    if total > 0 && cursor == total {
+        // Authoritative total matches the bytes we hold: truly complete.
+        Range416Decision::Complete
+    } else if cursor == 0 {
+        // Nothing to reuse and even offset zero was refused. Restarting would
+        // request the same rejected offset forever, so fail here.
+        Range416Decision::Fail
+    } else if total > 0 {
+        // Local length disagrees with the current remote total: stale bytes.
+        Range416Decision::Restart
+    } else if written_from_zero {
+        // Unknown total, but every byte up to `cursor` came from this session's
+        // 206 responses, so a 416 at `cursor` is the true EOF.
+        Range416Decision::Complete
+    } else {
+        // Unknown total with reused stale bytes: cannot trust them.
+        Range416Decision::Restart
+    }
+}
+
+/// Whether an authoritative Content-Range total says the download is done.
+/// A short body is never an EOF signal on its own: an origin may legally cap
+/// each 206 below the requested window while more bytes remain. When the total
+/// is unknown the caller keeps requesting until the origin answers 416.
+fn reached_total(cursor: u64, total: u64) -> bool {
+    total > 0 && cursor >= total
+}
+
 /// Download one https resource into `root/<safe name>`. Existing bytes are
 /// reused: a Range request is sent for the remainder. Returns total size.
 pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) -> Result<u64> {
@@ -55,48 +100,68 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
     }
     let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
     let mut cursor = existing;
+    // True only while every byte in [0, cursor) was written during this call.
+    // It makes an unknown-total 416 meaningful: a 416 after our own writes is
+    // EOF, but a 416 over reused bytes cannot prove they belong to the origin.
+    let mut written_from_zero = existing == 0;
     loop {
         let end = cursor.saturating_add(CHUNK).saturating_sub(1);
         let (status, bytes, total) = net::fetch_range(url, allowed, cursor, end)?;
-        // 416 means the requested offset is at/after EOF: the file is complete.
-        // It must be handled before the generic non-206 branch, which discards
-        // the file for origins that ignored Range.
-        if status == 416 {
-            break;
-        }
-        // Any other non-206 status means the server restarted from zero.
-        if status != 206 {
-            // The origin ignored Range: bytes is the full body from offset zero.
-            // If it reached the reader cap we cannot tell a complete response
-            // from a clipped one, so refuse to persist a truncated file.
-            if bytes.len() as u64 >= net::RANGE_READ_CAP {
+        match status {
+            416 => match decide_416(cursor, total, written_from_zero) {
+                Range416Decision::Complete => break,
+                Range416Decision::Fail => {
+                    drop(file);
+                    let _ = std::fs::remove_file(&path);
+                    return Err(CoreError::Network(
+                        "range request rejected from offset zero".into(),
+                    ));
+                }
+                Range416Decision::Restart => {
+                    // Local length disagrees with the current remote total (or
+                    // unknown total with reused bytes): discard and restart.
+                    drop(file);
+                    std::fs::remove_file(&path)?;
+                    file = OpenOptions::new().create(true).append(true).open(&path)?;
+                    cursor = 0;
+                    written_from_zero = true;
+                }
+            },
+            200 => {
+                // The origin ignored Range: bytes is the full body from zero.
+                // If it reached the reader cap we cannot tell a complete body
+                // from a clipped one, so refuse to persist a truncated file.
+                if bytes.len() as u64 >= net::RANGE_READ_CAP {
+                    drop(file);
+                    let _ = std::fs::remove_file(&path);
+                    return Err(CoreError::Network("full response exceeded read cap".into()));
+                }
                 drop(file);
-                let _ = std::fs::remove_file(&path);
-                return Err(CoreError::Network("full response exceeded read cap".into()));
-            }
-            drop(file);
-            std::fs::remove_file(&path)?;
-            file = OpenOptions::new().create(true).append(true).open(&path)?;
-            cursor = 0;
-            file.write_all(&bytes)?;
-            cursor += bytes.len() as u64;
-            break;
-        }
-        if bytes.is_empty() {
-            break;
-        }
-        file.write_all(&bytes)?;
-        cursor += bytes.len() as u64;
-        // Completion comes from the authoritative Content-Range total, not a
-        // short body: an origin may cap each 206 below the requested 8 MiB
-        // while bytes remain. Only when the total is unknown is a short body
-        // the best available EOF signal.
-        if total > 0 {
-            if cursor >= total {
+                std::fs::remove_file(&path)?;
+                file = OpenOptions::new().create(true).append(true).open(&path)?;
+                cursor = 0;
+                file.write_all(&bytes)?;
+                cursor += bytes.len() as u64;
                 break;
             }
-        } else if (bytes.len() as u64) < CHUNK {
-            break;
+            206 => {
+                if bytes.is_empty() {
+                    break;
+                }
+                file.write_all(&bytes)?;
+                cursor += bytes.len() as u64;
+                if reached_total(cursor, total) {
+                    break;
+                }
+                // No authoritative total: a short body is NOT proof of EOF.
+                // Keep requesting until the origin answers 416, which our
+                // written_from_zero flag then interprets as the real end.
+            }
+            other => {
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                return Err(CoreError::Network(format!("unexpected status {other}")));
+            }
         }
     }
     file.flush()?;
@@ -155,5 +220,45 @@ mod tests {
         let _ = std::fs::write(&path, b"data");
         assert_eq!(verify_file(&root, "empty").unwrap(), 4);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // A 416 is completion only when local bytes match the origin's total, or
+    // when all bytes were written this session (unknown total but proven EOF).
+    #[test]
+    fn a_416_completes_only_when_local_length_matches_remote_total() {
+        assert_eq!(
+            decide_416(3 * 1024, 3 * 1024, false),
+            Range416Decision::Complete
+        );
+        // Local file longer than the shortened remote resource: stale, restart.
+        assert_eq!(
+            decide_416(5 * 1024, 3 * 1024, false),
+            Range416Decision::Restart
+        );
+        // Local file shorter than the remote total: incomplete, restart.
+        assert_eq!(
+            decide_416(2 * 1024, 3 * 1024, false),
+            Range416Decision::Restart
+        );
+        // Unknown total, bytes written this session: a 416 is the true EOF.
+        assert_eq!(decide_416(3 * 1024, 0, true), Range416Decision::Complete);
+        // Unknown total over reused bytes: cannot trust, restart.
+        assert_eq!(decide_416(3 * 1024, 0, false), Range416Decision::Restart);
+        // Offset zero refused: nothing to restart from, fail.
+        assert_eq!(decide_416(0, 0, true), Range416Decision::Fail);
+        assert_eq!(decide_416(0, 3 * 1024, false), Range416Decision::Fail);
+    }
+
+    // A short 206 must not end the download while Content-Range reports more.
+    #[test]
+    fn short_206_does_not_end_download_while_total_reports_more_bytes() {
+        // 1 MiB body out of an 8 MiB request, total 3 MiB: keep going.
+        assert!(!reached_total(1024 * 1024, 3 * 1024 * 1024));
+        // Reached the authoritative total: done.
+        assert!(reached_total(3 * 1024 * 1024, 3 * 1024 * 1024));
+        // Unknown total: never conclude from a short body; the caller keeps
+        // requesting until a 416 proves EOF.
+        assert!(!reached_total(1024 * 1024, 0));
+        assert!(!reached_total(CHUNK, 0));
     }
 }

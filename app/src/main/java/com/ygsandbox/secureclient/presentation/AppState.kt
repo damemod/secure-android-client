@@ -27,8 +27,14 @@ data class AppState(
     val history: List<Card> = emptyList(),
     val downloads: List<DownloadRecord> = emptyList(),
     val detail: Detail? = null,
+    /** The detail shown is a placeholder built from the tapped card while the
+     * real document loads; drives an inline progress cue instead of a dead tap. */
+    val detailLoading: Boolean = false,
     val query: String = "",
-    val page: Int = 1,
+    /** Home and Search keep independent pages: returning to a tab restores its
+     * own position instead of leaking one tab's page into the other's fetch. */
+    val homePage: Int = 1,
+    val searchPage: Int = 1,
     val isLoading: Boolean = false,
     /** Only pull-to-refresh drives this, so detail/navigation loads do not
      * trigger the refresh indicator or blank local-only tabs. */
@@ -50,9 +56,23 @@ data class AppState(
     val selectedStatus: String = "",
     /** One-time welcome flow; persisted so it appears only on first launch. */
     val showOnboarding: Boolean = false,
+    /** Card-grid density ("compact"/"cozy"/"roomy"), a pure UI preference. */
+    val layoutDensity: String = "cozy",
+    /** Offline document cache, shared by direct and relay fetches. */
+    val documentCacheEnabled: Boolean = true,
+    /** Id of a card whose detail is being fetched; drives an inline opening cue. */
+    val openingCardId: String? = null,
 ) {
     val activePlugin: InstalledPlugin?
         get() = plugins.firstOrNull { it.manifest.id == activePluginId && it.enabled }
+
+    /** Page shown by the pager for the currently visible list. */
+    val page: Int
+        get() = if (tab == Tab.Search) searchPage else homePage
+
+    /** Set the active list's page without touching the other tab's page. */
+    fun copyAtCurrentPage(next: Int): AppState =
+        if (tab == Tab.Search) copy(searchPage = next) else copy(homePage = next)
 }
 
 sealed interface Effect {

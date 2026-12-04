@@ -32,6 +32,7 @@ extends the client in two ways:
       "card": { "selector": ".video-item", "extract": "text", "multiple": true },
       "cardTitle": { "selector": ".title", "extract": "text", "multiple": false },
       "cardLink": { "selector": "a", "extract": "attr:href", "multiple": false },
+      "cardBadge": { "selector": ".tag", "extract": "text", "multiple": true },
       "detailTitle": { "selector": "h1", "extract": "text", "multiple": false },
       "playerSource": { "selector": "source", "extract": "attr:src", "multiple": true }
     }
@@ -66,7 +67,9 @@ real endpoint. Replace it with a provider you control before importing.
 - `selectors`: map of logical key to a rule. Required keys for listing:
   `card`, `cardTitle`, `cardLink`. Required keys for detail:
   `detailTitle`, `playerSource`. Optional: `cardThumb`, `cardDuration`,
-  `detailDescription`, `relatedCard`.
+  `cardBadge`, `detailDescription`, `relatedCard`. `cardBadge` may use
+  `multiple: true` (up to 4 values); the client aggregates declared badges into
+  local category chips — no extra network request and no host capability.
 
 ### selector rule
 
