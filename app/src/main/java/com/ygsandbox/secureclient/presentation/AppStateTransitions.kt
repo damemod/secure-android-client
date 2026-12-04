@@ -27,6 +27,7 @@ object AppStateTransitions {
         selectedStatus = "",
         selectedDuration = CardDurationFilter.ALL,
         detail = null,
+        detailOriginId = "",
         detailLoading = false,
         openingCardId = null,
     )
@@ -44,6 +45,7 @@ object AppStateTransitions {
     /** Detail opens as an optimistic placeholder while the real document loads. */
     fun detailOpened(state: AppState, placeholder: Detail?, id: String): AppState = state.copy(
         detail = placeholder,
+        detailOriginId = id,
         detailLoading = true,
         openingCardId = id,
     )
@@ -57,6 +59,7 @@ object AppStateTransitions {
     /** Closing or failing a detail load returns to the list cleanly. */
     fun detailClosed(state: AppState): AppState = state.copy(
         detail = null,
+        detailOriginId = "",
         detailLoading = false,
         openingCardId = null,
     )
@@ -75,6 +78,7 @@ object AppStateTransitions {
         searchPage = 1,
         cards = emptyList(),
         detail = null,
+        detailOriginId = "",
         detailLoading = false,
         openingCardId = null,
         thumbnails = emptyMap(),

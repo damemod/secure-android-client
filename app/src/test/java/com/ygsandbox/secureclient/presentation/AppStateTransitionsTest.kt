@@ -19,6 +19,16 @@ class AppStateTransitionsTest {
         assertEquals(listOf(card), AppStateTransitions.destinationChanged(current, Tab.Home).cards)
     }
     @Test
+    fun detailOriginSurvivesResolutionButIsClearedOnNavigation() {
+        val opened = AppStateTransitions.detailOpened(AppState(), null, "card-original")
+        val resolved = AppStateTransitions.detailResolved(opened, com.ygsandbox.secureclient.domain.model.Detail(id = "parsed-media"))
+        assertEquals("card-original", resolved.detailOriginId)
+        assertEquals("", AppStateTransitions.detailClosed(resolved).detailOriginId)
+        assertEquals("", AppStateTransitions.sourceCleared(resolved, "other").detailOriginId)
+        assertEquals("", AppStateTransitions.destinationChanged(resolved, Tab.History).detailOriginId)
+    }
+
+    @Test
     fun sourceChangeClearsActiveQueryButPreservesLocalHistory() {
         val original = AppState(
             activePluginId = "previous", query = "private query",

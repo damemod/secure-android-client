@@ -3,11 +3,17 @@ package com.ygsandbox.secureclient.presentation
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.SystemClock
+import android.widget.Toast
 import android.view.WindowManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +26,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,10 +44,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,8 +84,10 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.core.SecureDataSourceFactory
+import com.ygsandbox.secureclient.domain.model.Card
 import java.io.File
 import java.text.NumberFormat
+import kotlinx.coroutines.delay
 
 private val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
@@ -84,6 +97,10 @@ fun PlayerScreen(
     url: String,
     allowed: List<String>,
     title: String,
+    playbackIdentity: String,
+    related: List<Card>,
+    canSearchRelated: Boolean,
+    onSearchRelated: (String) -> Unit,
     autoplay: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -95,7 +112,7 @@ fun PlayerScreen(
         }
     }
     key(player) {
-        PlayerSession(player, title, autoplay, onBack, modifier)
+        PlayerSession(player, title, autoplay, playbackIdentity, related, canSearchRelated, onSearchRelated, onBack, modifier)
     }
 }
 
@@ -120,7 +137,7 @@ fun LocalPlayerScreen(
         }
     }
     key(player) {
-        PlayerSession(player, title, autoplay, onBack, modifier)
+        PlayerSession(player, title, autoplay, "local:" + title, emptyList(), false, {}, onBack, modifier)
     }
 }
 
@@ -152,9 +169,50 @@ private fun PlayerSession(
     player: ExoPlayer,
     title: String,
     autoplay: Boolean,
+    playbackIdentity: String,
+    related: List<Card>,
+    canSearchRelated: Boolean,
+    onSearchRelated: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier,
 ) {
+    val context = LocalContext.current
+    val progressStore = remember(context) { PlaybackProgressStore(context) }
+    var resumeEnabled by remember { mutableStateOf(progressStore.enabled()) }
+    var resumeHandled by remember(player) { mutableStateOf(false) }
+    var progressSuppressed by remember(player) { mutableStateOf(false) }
+    var sleepDeadline by remember(player) { mutableStateOf<Long?>(null) }
+    var sleepMinutes by remember(player) { mutableStateOf(0) }
+    val saveProgress = {
+        if (resumeHandled && resumeEnabled && !progressSuppressed && player.playerError == null) {
+            progressStore.save(playbackIdentity, PlaybackProgressPolicy.resumable(
+                player.currentPosition, player.duration, player.isCurrentMediaItemSeekable, player.isCurrentMediaItemLive,
+            ))
+        }
+    }
+    val expireTimer = {
+        val deadline = sleepDeadline
+        if (deadline != null && PlaybackSleepTimer.remaining(deadline, SystemClock.elapsedRealtime()) == 0L) {
+            player.pause()
+            sleepDeadline = null
+            sleepMinutes = 0
+        }
+    }
+    val currentExpireTimer by rememberUpdatedState(expireTimer)
+    LaunchedEffect(player, sleepDeadline) {
+        val deadline = sleepDeadline ?: return@LaunchedEffect
+        delay(PlaybackSleepTimer.remaining(deadline, SystemClock.elapsedRealtime()))
+        expireTimer()
+    }
+    LaunchedEffect(player, resumeEnabled) {
+        while (resumeEnabled) {
+            delay(5_000)
+            if (player.isPlaying) {
+                progressSuppressed = false
+                saveProgress()
+            }
+        }
+    }
     val activity = LocalContext.current as? Activity
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var ui by remember { mutableStateOf(player.playbackUi()) }
@@ -165,6 +223,21 @@ private fun PlayerSession(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
+                if (!resumeHandled && player.playbackState == Player.STATE_READY &&
+                    player.duration > 0 && (player.isCurrentMediaItemSeekable || player.isCurrentMediaItemLive)
+                ) {
+                    resumeHandled = true
+                    if (resumeEnabled) {
+                        val saved = progressStore.load(playbackIdentity)
+                        val position = saved?.let {
+                            PlaybackProgressPolicy.resumable(it, player.duration, player.isCurrentMediaItemSeekable, player.isCurrentMediaItemLive)
+                        }
+                        if (position != null) player.seekTo(position)
+                    }
+                }
+                if (player.playbackState == Player.STATE_ENDED && resumeEnabled && resumeHandled) {
+                    progressStore.save(playbackIdentity, null)
+                }
                 ui = player.playbackUi()
             }
         }
@@ -172,13 +245,19 @@ private fun PlayerSession(
         player.playWhenReady = autoplay && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         player.prepare()
         onDispose {
+            saveProgress()
             player.removeListener(listener)
             player.release()
         }
     }
     DisposableEffect(player, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
+            if (event == Lifecycle.Event.ON_STOP) {
+                saveProgress()
+                player.pause()
+            } else if (event == Lifecycle.Event.ON_START) {
+                currentExpireTimer()
+            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
@@ -207,7 +286,13 @@ private fun PlayerSession(
         }
     }
 
-    Box(modifier.fillMaxSize().background(Color.Black)) {
+    val portraitRecommendations = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT &&
+        !fullscreen && !locked && related.isNotEmpty()
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        Box(
+            if (portraitRecommendations) Modifier.fillMaxWidth().aspectRatio(16f / 9f).heightIn(min = 200.dp).background(Color.Black)
+            else Modifier.fillMaxWidth().weight(1f).background(Color.Black),
+        ) {
         AndroidView(
             factory = { PlayerView(it).apply { setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER) } },
             update = { view ->
@@ -241,6 +326,23 @@ private fun PlayerSession(
                     canSetOrientation = activity != null,
                     onBack = onBack,
                     onSpeed = { player.setPlaybackSpeed(it) },
+                    resumeEnabled = resumeEnabled,
+                    onResumeEnabled = { enabled ->
+                        progressStore.setEnabled(enabled)
+                        progressSuppressed = false
+                        resumeEnabled = enabled
+                        if (enabled) saveProgress()
+                    },
+                    onClearProgress = {
+                        progressStore.clear()
+                        progressSuppressed = true
+                        Toast.makeText(context, context.getString(R.string.progress_cleared), Toast.LENGTH_SHORT).show()
+                    },
+                    sleepMinutes = sleepMinutes,
+                    onSleepTimer = { minutes ->
+                        sleepMinutes = minutes
+                        sleepDeadline = PlaybackSleepTimer.deadline(SystemClock.elapsedRealtime(), minutes)
+                    },
                     onMute = { player.volume = if (ui.muted) 1f else 0f },
                     onResetBrightness = if (brightnessOverride >= 0f) {
                         {
@@ -282,6 +384,24 @@ private fun PlayerSession(
                 PlaybackPhase.Ready -> Unit
             }
         }
+        }
+        if (portraitRecommendations) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(stringResource(R.string.player_related), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.player_related_hint), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                items(related) { card ->
+                    ListItem(
+                        headlineContent = { Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(stringResource(if (canSearchRelated) R.string.player_related_search else R.string.subscription_source_unavailable)) },
+                        modifier = if (canSearchRelated) Modifier.clickable { onSearchRelated(card.title) } else Modifier,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -293,6 +413,11 @@ private fun PlayerToolbar(
     canSetOrientation: Boolean,
     onBack: () -> Unit,
     onSpeed: (Float) -> Unit,
+    resumeEnabled: Boolean,
+    onResumeEnabled: (Boolean) -> Unit,
+    onClearProgress: () -> Unit,
+    sleepMinutes: Int,
+    onSleepTimer: (Int) -> Unit,
     onMute: () -> Unit,
     onResetBrightness: (() -> Unit)?,
     onLock: () -> Unit,
@@ -314,7 +439,7 @@ private fun PlayerToolbar(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (ui.phase != PlaybackPhase.Failed) {
-                PlayerOptionsMenu(ui, onSpeed, onMute, onResetBrightness)
+                PlayerOptionsMenu(ui, onSpeed, onMute, onResetBrightness, resumeEnabled, onResumeEnabled, onClearProgress, sleepMinutes, onSleepTimer)
                 if (canSetOrientation) {
                     IconButton(onClick = onFullscreen) {
                         Icon(
@@ -337,12 +462,19 @@ private fun PlayerOptionsMenu(
     onSpeed: (Float) -> Unit,
     onMute: () -> Unit,
     onResetBrightness: (() -> Unit)?,
+    resumeEnabled: Boolean,
+    onResumeEnabled: (Boolean) -> Unit,
+    onClearProgress: () -> Unit,
+    sleepMinutes: Int,
+    onSleepTimer: (Int) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val number = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 } }
     Box {
         IconButton(onClick = { open = true }) {
-            Icon(Icons.Filled.MoreVert, stringResource(R.string.player_options))
+            Icon(Icons.Filled.MoreVert, stringResource(
+                if (sleepMinutes == 0) R.string.player_options else R.string.player_options_timer_on,
+            ))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Text(
@@ -363,6 +495,33 @@ private fun PlayerOptionsMenu(
                 text = { Text(stringResource(if (ui.muted) R.string.unmute else R.string.mute)) },
                 onClick = { onMute(); open = false },
             )
+            DropdownMenuItem(
+                text = { Text(stringResource(if (resumeEnabled) R.string.progress_disable else R.string.progress_enable)) },
+                onClick = { onResumeEnabled(!resumeEnabled); open = false },
+            )
+            if (resumeEnabled) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.progress_clear)) },
+                    onClick = { onClearProgress(); open = false },
+                )
+            }
+            Text(stringResource(R.string.sleep_timer), style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            listOf(15, 30, 60).forEach { minutes ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sleep_minutes, minutes)) },
+                    leadingIcon = if (sleepMinutes == minutes) {
+                        { Icon(Icons.Filled.Check, stringResource(R.string.sleep_selected)) }
+                    } else null,
+                    onClick = { onSleepTimer(minutes); open = false },
+                )
+            }
+            if (sleepMinutes != 0) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sleep_cancel)) },
+                    onClick = { onSleepTimer(0); open = false },
+                )
+            }
             if (onResetBrightness != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.player_reset_brightness)) },

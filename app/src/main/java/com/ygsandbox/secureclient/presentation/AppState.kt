@@ -27,6 +27,8 @@ data class AppState(
     val history: List<Card> = emptyList(),
     val downloads: List<DownloadRecord> = emptyList(),
     val detail: Detail? = null,
+    /** Source card identifier used for local playback progress; not a URL. */
+    val detailOriginId: String = "",
     /** The detail shown is a placeholder built from the tapped card while the
      * real document loads; drives an inline progress cue instead of a dead tap. */
     val detailLoading: Boolean = false,
@@ -85,7 +87,15 @@ data class AppState(
 
 sealed interface Effect {
     data class Toast(val text: UserMessage) : Effect
-    data class OpenPlayer(val url: String, val title: String, val allowed: List<String>) : Effect
+    data class OpenPlayer(
+        val url: String,
+        val title: String,
+        val allowed: List<String>,
+        val playbackIdentity: String,
+        val sourceId: String,
+        val related: List<Card>,
+        val canSearch: Boolean,
+    ) : Effect
     /** Local app-private file playback: no network allowlist is involved. */
     data class OpenLocalPlayer(val path: String, val title: String) : Effect
     /** Ask the host Activity to open the system file picker for a manifest. */

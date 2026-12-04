@@ -287,4 +287,16 @@
     <string name="subscriptions_all">All</string>
     <string name="subscriptions_no_matches">No subscriptions match these filters.</string>
     <string name="blocked_keywords_title">Blocked keywords</string>
+    <string name="progress_enable">Enable local resume</string>
+    <string name="progress_disable">Disable resume and erase positions</string>
+    <string name="progress_clear">Clear saved positions</string>
+    <string name="progress_cleared">Saved positions cleared. Playback will record new progress while enabled.</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_minutes">Pause after %1$d minutes</string>
+    <string name="sleep_selected">Selected timer</string>
+    <string name="sleep_cancel">Cancel sleep timer</string>
+    <string name="player_options_timer_on">Player options, sleep timer active</string>
+    <string name="player_related">Related titles</string>
+    <string name="player_related_hint">From this source. Tap a title to search; playback will stop.</string>
+    <string name="player_related_search">Search source</string>
 </resources>

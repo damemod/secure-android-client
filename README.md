@@ -51,7 +51,9 @@ path checks. The two meet through a narrow JNI surface (`NativeBridge.kt`).
 - Detail view with preferred-quality ordering, related items, favorite and
   watched state.
 - Streaming playback through an allowlist-checked data source, with speed,
-  volume, brightness, lock, and fullscreen/rotation support.
+  volume, brightness, lock, fullscreen/rotation, and a sleep timer.
+  Optional local playback position saving is off by default and can be cleared
+  in player options. Portrait playback can show related titles from the source.
 - Resumable offline downloads into app-private storage.
 - Material 3 theming: system/light/dark, seven accent palettes (wallpaper
   dynamic color preserved on Android 12+), and an eye-comfort warm variant.

@@ -287,4 +287,16 @@
     <string name="subscriptions_all">全部</string>
     <string name="subscriptions_no_matches">没有符合筛选条件的订阅。</string>
     <string name="blocked_keywords_title">已屏蔽的关键词</string>
+    <string name="progress_enable">开启本地续播</string>
+    <string name="progress_disable">关闭续播并清除进度</string>
+    <string name="progress_clear">清除已保存的进度</string>
+    <string name="progress_cleared">已清除进度。开启续播期间会继续记录新的进度。</string>
+    <string name="sleep_timer">定时暂停</string>
+    <string name="sleep_minutes">%1$d 分钟后暂停</string>
+    <string name="sleep_selected">已选定时</string>
+    <string name="sleep_cancel">取消定时暂停</string>
+    <string name="player_options_timer_on">播放器选项，定时暂停已开启</string>
+    <string name="player_related">相关内容</string>
+    <string name="player_related_hint">来自当前来源。点击标题搜索，当前播放将停止。</string>
+    <string name="player_related_search">搜索来源</string>
 </resources>

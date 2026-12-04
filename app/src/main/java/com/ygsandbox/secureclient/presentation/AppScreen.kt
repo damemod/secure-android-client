@@ -55,11 +55,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.usecase.BlockedContent
+import com.ygsandbox.secureclient.domain.model.Card
 import kotlinx.coroutines.flow.collectLatest
 
 private data class NavItem(val tab: Tab, val label: String, val icon: ImageVector)
 
-private data class PlayTarget(val url: String, val title: String, val allowed: List<String>)
+private data class PlayTarget(
+    val url: String, val title: String, val allowed: List<String>, val identity: String,
+    val related: List<Card>, val canSearch: Boolean, val sourceId: String,
+)
 private data class LocalTarget(val path: String, val title: String)
 
 @Composable
@@ -80,7 +84,12 @@ fun AppScreen(
         vm.effects.collectLatest { effect ->
             when (effect) {
                 is Effect.Toast -> snackbar.showSnackbar(effect.text.resolve(appContext))
-                is Effect.OpenPlayer -> playerTarget = PlayTarget(effect.url, effect.title, effect.allowed)
+                is Effect.OpenPlayer -> {
+                    playerTarget = PlayTarget(
+                        effect.url, effect.title, effect.allowed, effect.playbackIdentity,
+                        effect.related, effect.canSearch, effect.sourceId,
+                    )
+                }
                 is Effect.OpenLocalPlayer -> localTarget = LocalTarget(effect.path, effect.title)
                 Effect.PickPluginFile -> onPickPluginFile()
             }
@@ -133,6 +142,13 @@ fun AppScreen(
             url = playerTarget!!.url,
             title = playerTarget!!.title,
             allowed = playerTarget!!.allowed,
+            playbackIdentity = playerTarget!!.identity,
+            related = playerTarget!!.related,
+            canSearchRelated = playerTarget!!.canSearch,
+            onSearchRelated = { title ->
+                val sourceId = playerTarget?.sourceId.orEmpty()
+                if (vm.searchMetadataForSource(sourceId, title)) playerTarget = null
+            },
             autoplay = state.settings.autoplay,
             onBack = { playerTarget = null },
             modifier = modifier,

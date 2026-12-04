@@ -551,6 +551,18 @@ class AppViewModel(
         submitSearch(subscription.name)
     }
 
+    fun searchMetadataForSource(sourceId: String, name: String): Boolean {
+        val current = _state.value
+        if (sourceId.isBlank() || current.activePluginId != sourceId ||
+            current.activePlugin?.manifest?.site?.endpoints?.containsKey("search") != true
+        ) {
+            toast(UserMessage.Res(R.string.subscription_source_unavailable))
+            return false
+        }
+        searchMetadata(name)
+        return true
+    }
+
     fun searchMetadata(name: String) {
         val plugin = _state.value.activePlugin
         if (plugin?.manifest?.site?.endpoints?.containsKey("search") != true) {
@@ -902,15 +914,23 @@ class AppViewModel(
         // Playback is restricted to the media hosts the user confirmed. The
         // core re-checks this allowlist on every range request; ExoPlayer never
         // opens a socket or follows a redirect on its own.
+        val current = _state.value
         val allowed = resolveAllowedHosts(
-            _state.value.activePlugin,
-            _state.value.settings.confirmedDomains.toSet(),
+            current.activePlugin,
+            current.settings.confirmedDomains.toSet(),
         )
         if (allowed.isEmpty()) {
             toast(UserMessage.Res(R.string.msg_no_media_host_stream))
             return
         }
-        _effects.tryEmit(Effect.OpenPlayer(url, title, allowed))
+        val identity = if (current.activePluginId.isNotBlank() && current.detailOriginId.isNotBlank()) {
+            "site:" + current.activePluginId + "\u0000" + current.detailOriginId
+        } else ""
+        _effects.tryEmit(Effect.OpenPlayer(
+            url, title, allowed, identity, current.activePluginId,
+            BlockedContent(current.settings).visible(current.detail?.related.orEmpty()),
+            current.activePlugin?.manifest?.site?.endpoints?.containsKey("search") == true,
+        ))
     }
 
     private val downloadMutex = Mutex()
