@@ -262,28 +262,27 @@ pub fn media_meta(url: &str, allowed: &[String]) -> Result<(u64, String)> {
         .unwrap_or("video/mp4")
         .trim()
         .to_ascii_lowercase();
-    // Content-Range may end in "/*" (total unknown); treat that as unknown
-    // rather than parsing "1" from Content-Length of the 1-byte probe. Any
-    // non-2xx response is also unusable for length.
-    let from_range = response
-        .header("Content-Range")
-        .and_then(|cr| cr.rsplit('/').next())
-        .and_then(|total| total.parse::<u64>().ok());
-    let length = if (200..300).contains(&status) {
-        from_range
-            .or_else(|| {
-                response
-                    .header("Content-Length")
-                    .and_then(|v| v.parse::<u64>().ok())
-            })
-            .unwrap_or(0)
-    } else {
-        0
-    };
+    let length = media_probe_length(
+        status,
+        response.header("Content-Range"),
+        response.header("Content-Length"),
+    );
     // Drain the one-byte body so the socket can be reused by the shared agent.
     let mut sink = Vec::new();
     let _ = response.into_reader().take(2).read_to_end(&mut sink);
     Ok((length, content_type))
+}
+
+fn media_probe_length(status: u16, range: Option<&str>, content_length: Option<&str>) -> u64 {
+    match status {
+        206 => range
+            .and_then(|value| partial_total(value, 0, 0, 1))
+            .unwrap_or(0),
+        200 => content_length
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
+        _ => 0,
+    }
 }
 
 /// Fetch one byte range of an allowlisted https resource. Returns
@@ -469,6 +468,17 @@ mod tests {
 
     fn allow() -> Vec<String> {
         vec!["example.invalid".to_string()]
+    }
+
+    #[test]
+    fn media_probe_uses_content_length_only_for_a_full_response() {
+        assert_eq!(media_probe_length(206, Some("bytes 0-0/*"), Some("1")), 0);
+        assert_eq!(media_probe_length(206, None, Some("1")), 0);
+        assert_eq!(
+            media_probe_length(206, Some("bytes 0-0/400"), Some("1")),
+            400
+        );
+        assert_eq!(media_probe_length(200, None, Some("400")), 400);
     }
 
     #[test]

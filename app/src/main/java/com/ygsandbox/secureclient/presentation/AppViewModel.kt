@@ -27,8 +27,7 @@ import com.ygsandbox.secureclient.domain.usecase.SaveSettings
 import com.ygsandbox.secureclient.domain.usecase.Search
 import com.ygsandbox.secureclient.domain.usecase.ToggleFavorite
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -38,9 +37,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -65,6 +62,10 @@ class AppViewModel(
     val effects: SharedFlow<Effect> = _effects.asSharedFlow()
 
     private val holder = ListingStateHolder()
+    private val thumbnailLoader = ThumbnailLoader(repo::fetchThumbnail)
+    private var thumbnailJob: Job? = null
+    private var listingJob: Job? = null
+    private val listingIo = Dispatchers.IO.limitedParallelism(2)
     private val buildFetchOptions = BuildFetchOptions()
     private val resolveAllowedHosts = ResolveAllowedHosts()
 
@@ -158,6 +159,13 @@ class AppViewModel(
 
     fun onTab(tab: Tab) {
         val previous = _state.value.tab
+        if (previous != tab) {
+            listingJob?.cancel()
+            thumbnailJob?.cancel()
+            holder.nextLoadGeneration()
+            holder.nextThumbGeneration()
+            holder.rememberCards(emptyList())
+        }
         // All destination-scoped state (filters + detail overlay) is dropped by
         // one pure rule, so a new filter field cannot be forgotten here.
         ++detailToken
@@ -193,7 +201,12 @@ class AppViewModel(
         val plugin = _state.value.plugins.firstOrNull { it.manifest.id == id }
         // Only site plugins can serve listings; feature plugins transform them.
         if (plugin == null || plugin.manifest.kind.name == "Feature" || !plugin.enabled) return
-        _state.update { it.copy(activePluginId = id, homePage = 1, searchPage = 1) }
+        if (_state.value.activePluginId == id) return
+        listingJob?.cancel()
+        thumbnailJob?.cancel()
+        ++detailToken
+        holder.clearCards()
+        _state.update { AppStateTransitions.sourceCleared(it, id).copy(homePage = 1, searchPage = 1) }
         when (_state.value.tab) {
             Tab.Home -> refreshHome()
             Tab.Search -> submitSearch(_state.value.query)
@@ -402,6 +415,7 @@ class AppViewModel(
             afterSave = { if (!value) repo.clearThumbnails() },
         ) {
             if (!value) {
+                thumbnailJob?.cancel()
                 holder.nextThumbGeneration()
                 _state.update { AppStateTransitions.imagesDisabled(it) }
             } else {
@@ -616,6 +630,8 @@ class AppViewModel(
                         // The replaced source's cards/detail/images are no longer
                         // valid; drop them so a stale card cannot be opened under an
                         // empty active source. Saved user data is retained.
+                        listingJob?.cancel()
+                        thumbnailJob?.cancel()
                         holder.clearCards()
                         // A detail load sets trackGeneration=false, so without a
                         // token bump its late result would repopulate the detail
@@ -741,6 +757,8 @@ class AppViewModel(
             val removedActive = withContext(Dispatchers.Main) {
                 val removedActive = _state.value.activePluginId == pluginId
                 if (removedActive) {
+                    listingJob?.cancel()
+                    thumbnailJob?.cancel()
                     holder.clearCards()
                     ++detailToken
                 }
@@ -996,36 +1014,20 @@ class AppViewModel(
         if (allowed.isEmpty()) return
         val baseDomain = allowed.first()
         val generation = holder.nextThumbGeneration()
-        // Bound concurrent JNI fetches. One async per card used to fan out
-        // dozens of native network calls at once, which stalls the IO pool and
-        // makes the grid stutter while scrolling. Four in flight is enough to
-        // fill the list quickly without starving the rest of the app.
-        val fetchPermits = Semaphore(4)
-        viewModelScope.launch {
-            val pairs = withContext(Dispatchers.IO) {
-                cards.map { card ->
-                    async {
-                        fetchPermits.withPermit {
-                            val absolute = resolveThumbUrl(card.thumb, baseDomain)
-                            val rel = if (absolute.isEmpty()) null else runCatching {
-                                repo.fetchThumbnail(absolute, allowed)
-                            }.getOrNull()
-                            card.id to rel
-                        }
-                    }
-                }.awaitAll()
-            }
-            if (!holder.isCurrentThumb(generation) || !_state.value.settings.showImages) return@launch
-            val additions = pairs.filter { it.second != null }
-                .take(200)
-                .associate { it.first to it.second!! }
-            _state.update { current ->
-                val currentIds = cards.map { card -> card.id }.toSet()
-                val kept = current.thumbnails.filterKeys { id -> id in currentIds }
-                val bounded = (kept + additions).entries.take(300).associate { entry ->
-                    entry.key to entry.value
+        thumbnailJob?.cancel()
+        val candidates = cards.asSequence()
+            .mapNotNull { card ->
+                resolveThumbUrl(card.thumb, baseDomain).takeIf { it.isNotEmpty() }?.let { card.id to it }
+            }.take(200).toList()
+        // Drop references from older pages immediately. Publish small batches
+        // so one slow image cannot delay the entire page.
+        val ids = candidates.mapTo(HashSet()) { it.first }
+        _state.update { current -> current.copy(thumbnails = current.thumbnails.filterKeys { it in ids }) }
+        thumbnailJob = viewModelScope.launch {
+            thumbnailLoader.load(candidates, allowed) { additions ->
+                if (holder.isCurrentThumb(generation) && _state.value.settings.showImages) {
+                    _state.update { current -> current.copy(thumbnails = current.thumbnails + additions) }
                 }
-                current.copy(thumbnails = bounded)
             }
         }
     }
@@ -1049,13 +1051,18 @@ class AppViewModel(
         // Tag each request so a slow earlier response cannot overwrite a newer
         // one after the user switched tab, plugin or page.
         val generation = if (trackGeneration) holder.nextLoadGeneration() else -1
-        viewModelScope.launch {
+        if (trackGeneration) {
+            listingJob?.cancel()
+            thumbnailJob?.cancel()
+            holder.nextThumbGeneration()
+        }
+        val job = viewModelScope.launch {
             if (ownsSharedLoading) {
                 _state.update {
                     it.copy(isLoading = true, isRefreshing = refreshing, message = null)
                 }
             }
-            val result = withContext(Dispatchers.IO) { runCatching(block) }
+            val result = withContext(if (trackGeneration) listingIo else Dispatchers.IO) { runCatching(block) }
             if (trackGeneration && !holder.isCurrentLoad(generation)) {
                 // A superseded request owns no UI state: the newer request that
                 // replaced it is responsible for clearing the refresh flag.
@@ -1084,17 +1091,17 @@ class AppViewModel(
                 },
             )
         }
+        if (trackGeneration) listingJob = job
     }
 
     /** Never surface raw transport errors that carry full URLs, host names or
-     * OS codes: stable localized messages protect browse activity on screen.
-     * Native detail is attached separately only for diagnosability. */
+     * OS codes: stable localized messages protect browse activity on screen. */
     private fun friendlyError(e: Throwable, @StringRes fallback: Int): UserMessage = when {
         e.message?.contains("No route to host", true) == true ||
             e.message?.contains("os error 113", true) == true -> UserMessage.Res(R.string.err_network_unreachable)
         e.message?.contains("Connection", true) == true ||
             e.message?.contains("timed out", true) == true -> UserMessage.Res(R.string.err_connection_failed)
-        else -> UserMessage.WithDetail(fallback, e.message?.take(160) ?: "unknown")
+        else -> UserMessage.Res(fallback)
     }
 
     private fun toast(text: UserMessage) {

@@ -1,20 +1,21 @@
 package com.ygsandbox.secureclient.presentation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
@@ -29,6 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -45,6 +48,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.ygsandbox.secureclient.R
 import kotlinx.coroutines.flow.collectLatest
 
@@ -122,72 +127,44 @@ fun AppScreen(
         return
     }
 
-    Scaffold(
-        modifier = modifier,
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { AppTopBar(state = state, vm = vm) },
-        bottomBar = { BottomNav(state = state, onTab = vm::onTab) },
-    ) { padding ->
-        Box(modifier = Modifier.padding(padding)) {
-            val detail = state.detail
-            // Animate the detail layer too: a card tap now reads as pushing into
-            // a detail page rather than an instant swap. Keying on the boolean
-            // (not the Detail instance) avoids replaying the animation when the
-            // optimistic placeholder is replaced by the real document.
-            AnimatedContent(
-                targetState = detail != null,
-                transitionSpec = {
-                    (slideInHorizontally(animationSpec = tween(240)) { it / 12 } + fadeIn(tween(180))) togetherWith
-                        (fadeOut(tween(120)))
-                },
-                label = "detail-layer",
-            ) { showingDetail ->
-                if (showingDetail && detail != null) {
-                    DetailScreen(
-                        detail = detail,
-                        preferredQuality = state.settings.quality,
-                        isFavorite = detail.id in state.favoriteIds,
-                        isWatched = detail.id in state.watchedIds,
-                        loading = state.detailLoading,
-                        onFavorite = { vm.onFavorite(detail.id) },
-                        onWatched = { vm.onWatched(detail.id, it) },
-                        onPlay = vm::playSource,
-                        onDownload = vm::downloadSource,
-                        onOpenRelated = vm::openDetail,
-                    )
-                } else {
-                    // Directional slide + fade: the new tab follows the direction
-                    // of travel in the nav order, which reads as continuous motion
-                    // rather than the flat cross-dissolve. A short 1/8-screen shift
-                    // keeps it snappy and avoids fighting nested scrolling lists.
-                    AnimatedContent(
-                        targetState = state.tab,
-                        transitionSpec = {
-                            val forward = targetState.ordinal >= initialState.ordinal
-                            (
-                                slideInHorizontally(animationSpec = tween(260)) { full ->
-                                    if (forward) full / 8 else -full / 8
-                                } + fadeIn(animationSpec = tween(200))
-                            ) togetherWith (
-                                slideOutHorizontally(animationSpec = tween(260)) { full ->
-                                    if (forward) -full / 8 else full / 8
-                                } + fadeOut(animationSpec = tween(160))
-                            )
-                        },
-                        label = "tab-content",
-                    ) { tab ->
-                        when (tab) {
-                            Tab.Home, Tab.Search -> ListingScreen(state = state, vm = vm)
-                            Tab.Favorites -> FavoriteScreen(state = state, vm = vm)
-                            Tab.History -> HistoryScreen(state = state, vm = vm)
-                            Tab.Downloads -> DownloadScreen(state = state, vm = vm)
-                            Tab.Plugins -> PluginScreen(state = state, vm = vm)
-                            Tab.Settings -> SettingsScreen(
-                                state = state,
-                                vm = vm,
-                                currentLanguage = currentLanguage,
-                                onLanguageChanged = onLanguageChanged,
-                            )
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val wide = maxWidth >= 760.dp
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = { AppTopBar(state = state, vm = vm) },
+            bottomBar = {
+                if (!wide) PrimaryNavigation(state.tab, vm::onTab, wide = false)
+            },
+        ) { padding ->
+            Row(Modifier.fillMaxSize().padding(padding)) {
+                if (wide) PrimaryNavigation(state.tab, vm::onTab, wide = true)
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    val detail = state.detail
+                    if (detail != null) {
+                        DetailScreen(
+                            detail = detail,
+                            preferredQuality = state.settings.quality,
+                            isFavorite = detail.id in state.favoriteIds,
+                            isWatched = detail.id in state.watchedIds,
+                            loading = state.detailLoading,
+                            onFavorite = { vm.onFavorite(detail.id) },
+                            onWatched = { vm.onWatched(detail.id, it) },
+                            onPlay = vm::playSource,
+                            onDownload = vm::downloadSource,
+                            onOpenRelated = vm::openDetail,
+                        )
+                    } else {
+                        // Dispose the previous screen before drawing the new
+                        // destination. Both read a single app snapshot.
+                        androidx.compose.runtime.key(state.tab) {
+                            when (state.tab) {
+                                Tab.Home, Tab.Search -> ListingScreen(state, vm)
+                                Tab.Favorites -> FavoriteScreen(state, vm)
+                                Tab.History -> HistoryScreen(state, vm)
+                                Tab.Downloads -> DownloadScreen(state, vm)
+                                Tab.Plugins -> PluginScreen(state, vm)
+                                Tab.Settings -> SettingsScreen(state, vm, currentLanguage, onLanguageChanged)
+                            }
                         }
                     }
                 }
@@ -270,12 +247,6 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
                             onClick = { expanded = false; vm.onTab(Tab.History) },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.nav_offline)) },
-                        onClick = { expanded = false; vm.onTab(Tab.Downloads) },
-                    )
-                    // Settings is a primary bottom-nav destination; repeating
-                    // it in the overflow adds noise without adding reach.
                 }
             }
         },
@@ -283,31 +254,47 @@ private fun AppTopBar(state: AppState, vm: AppViewModel) {
 }
 
 @Composable
-private fun BottomNav(state: AppState, onTab: (Tab) -> Unit) {
-    // Four primary destinations following Material 3 guidance; Sources,
-    // History and Offline are reachable from the top bar / settings hub.
+private fun PrimaryNavigation(tab: Tab, onTab: (Tab) -> Unit, wide: Boolean) {
     val items = listOf(
         NavItem(Tab.Home, stringResource(R.string.nav_home), Icons.Filled.Home),
         NavItem(Tab.Search, stringResource(R.string.nav_search), Icons.Filled.Search),
         NavItem(Tab.Favorites, stringResource(R.string.nav_saved), Icons.Filled.Star),
+        NavItem(Tab.Downloads, stringResource(R.string.nav_offline), Icons.Filled.Download),
         NavItem(Tab.Settings, stringResource(R.string.settings), Icons.Filled.Settings),
     )
-    NavigationBar {
-        items.forEach { item ->
-            val selected = state.tab == item.tab
-            // Spring-scale the icon when its tab becomes active — a small,
-            // tactile cue that the tap registered and the tab changed.
-            val iconScale by animateFloatAsState(
-                targetValue = if (selected) 1.15f else 1f,
-                animationSpec = spring(),
-                label = "tab-icon",
-            )
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onTab(item.tab) },
-                icon = { Icon(item.icon, contentDescription = item.label, modifier = Modifier.scale(iconScale)) },
-                label = { Text(item.label) },
-            )
+    if (wide) {
+        NavigationRail(Modifier.fillMaxHeight()) {
+            Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState())) {
+                items.forEach { item ->
+                    NavigationRailItem(
+                        selected = tab == item.tab,
+                        onClick = { onTab(item.tab) },
+                        icon = { NavigationIcon(item.icon, tab == item.tab) },
+                        label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                }
+            }
+        }
+    } else {
+        NavigationBar {
+            items.forEach { item ->
+                NavigationBarItem(
+                    selected = tab == item.tab,
+                    onClick = { onTab(item.tab) },
+                    icon = { NavigationIcon(item.icon, tab == item.tab) },
+                    label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun NavigationIcon(icon: ImageVector, selected: Boolean) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.12f else 1f,
+        animationSpec = spring(),
+        label = "tab-icon",
+    )
+    Icon(icon, contentDescription = null, modifier = Modifier.scale(scale))
 }

@@ -29,8 +29,9 @@ Deferred work tracked here so it survives session restarts. Order reflects prior
   app-private SharedPreferences) on the saved list. Status/category/duration
   filters are cleared on tab change so a hidden filter cannot silently narrow
   another list.
-- UI motion: crossfade tab changes, spring-scaled active tab icons, tactile
-  button/card press feedback, smooth scrim gradients, and localized card actions.
+- Adaptive navigation: the offline library is a primary destination. A side
+  rail replaces the bottom bar on wide screens. Only the active destination is
+  composed; spring feedback and localized card actions remain.
 - Offline download loop, domain/download hardening, persistence refactor.
 - Plugin lifecycle: file import, serialised writes, checksum re-import confirm,
   feature-plugin enable, re-import dialog.

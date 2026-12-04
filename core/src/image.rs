@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-static THUMBNAIL_WRITES: Mutex<()> = Mutex::new(());
+static THUMBNAIL_GENERATION: Mutex<u64> = Mutex::new(0);
 
 /// Refresh a file's modification time to `now` (or to an explicit instant in
 /// tests). Touching on a cache hit keeps LRU eviction honest: an often-read
@@ -24,8 +24,7 @@ fn touch(path: &Path, when: SystemTime) -> std::io::Result<()> {
 }
 
 const MAX_IMAGE: u64 = 5 * 1024 * 1024;
-/// Upper bound on cached thumbnail files on disk. Matches the UI map cap so a
-/// long browsing session cannot grow the thumbs directory without limit.
+/// Upper bound on cached thumbnail files on disk, independent of the UI map.
 const MAX_CACHED_THUMBS: usize = 300;
 
 fn allowed_image_type(value: &str) -> Option<&'static str> {
@@ -54,6 +53,17 @@ fn image_name(url: &str, ext: &str) -> String {
 /// path. Anything outside the allowlist, an image content type, or the size cap
 /// is rejected without writing a file.
 pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<String> {
+    fetch_thumbnail_with(root, url, allowed, |url, allowed| {
+        net::fetch_image(url, allowed, MAX_IMAGE)
+    })
+}
+
+fn fetch_thumbnail_with(
+    root: &Path,
+    url: &str,
+    allowed: &[String],
+    fetch: impl FnOnce(&str, &[String]) -> Result<(String, Vec<u8>)>,
+) -> Result<String> {
     let url = clean_text(url, 1024);
     if url.is_empty() {
         return Err(CoreError::Parse("empty image url".into()));
@@ -65,6 +75,9 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
     if !net::is_allowed_url(&url, allowed) {
         return Err(CoreError::HostNotAllowed(url));
     }
+    let generation = *THUMBNAIL_GENERATION
+        .lock()
+        .map_err(|_| CoreError::Storage("thumbnail lock unavailable".into()))?;
     for ext in ["png", "jpg", "webp", "gif"] {
         let cached_rel = format!("thumbs/{}", image_name(&url, ext));
         if let Ok(cached_path) = image_path(root, &cached_rel) {
@@ -82,7 +95,7 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
             }
         }
     }
-    let (content_type, bytes) = net::fetch_image(&url, allowed, MAX_IMAGE)?;
+    let (content_type, bytes) = fetch(&url, allowed)?;
     let ext = allowed_image_type(&content_type)
         .ok_or_else(|| CoreError::Parse("image content type rejected".into()))?;
     if bytes.is_empty() || bytes.len() as u64 > MAX_IMAGE {
@@ -90,9 +103,12 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
     }
     let name = image_name(&url, ext);
     let rel = format!("thumbs/{name}");
-    let _guard = THUMBNAIL_WRITES
+    let guard = THUMBNAIL_GENERATION
         .lock()
         .map_err(|_| CoreError::Storage("thumbnail lock unavailable".into()))?;
+    if *guard != generation {
+        return Err(CoreError::Storage("thumbnail cache was cleared".into()));
+    }
     let path = image_path(root, &rel)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -168,9 +184,10 @@ fn image_path(root: &Path, relative: &str) -> Result<PathBuf> {
 /// Remove cached thumbnails older than nothing on purge; the UI calls this
 /// when the image toggle is turned off so no local image data lingers.
 pub fn clear_thumbnails(root: &Path) -> Result<()> {
-    let _guard = THUMBNAIL_WRITES
+    let mut generation = THUMBNAIL_GENERATION
         .lock()
         .map_err(|_| CoreError::Storage("thumbnail lock unavailable".into()))?;
+    *generation = generation.wrapping_add(1);
     let dir = confined_path(root, "thumbs")?;
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
@@ -182,6 +199,21 @@ pub fn clear_thumbnails(root: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn a_fetch_started_before_purge_cannot_publish_afterward() {
+        let root = std::env::temp_dir().join(format!("thumb-purge-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let allowed = ["example.invalid".to_owned()];
+        let result =
+            fetch_thumbnail_with(&root, "https://example.invalid/image", &allowed, |_, _| {
+                clear_thumbnails(&root).unwrap();
+                Ok(("image/png".into(), b"thumbnail".to_vec()))
+            });
+        assert!(result.is_err());
+        assert!(!root.join("thumbs").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[cfg(unix)]
     #[test]

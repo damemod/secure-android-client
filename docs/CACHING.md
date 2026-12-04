@@ -21,22 +21,26 @@ The parsed card cache is an access-ordered `LinkedHashMap<String, Card>` inside
 ### 2. Thumbnail cache (memory + app-private files)
 
 `AppState.thumbnails` maps card id to an app-private relative path; the fetch
-and commit logic lives in `AppViewModel.loadThumbnails`.
+logic is scheduled by `AppViewModel.loadThumbnails` and runs through
+`ThumbnailLoader`.
 
-- Per refresh: at most **200** thumbnails fetched (`additions.take(200)`).
-- Stored map capacity: **300** entries (`entries.take(300)`).
-- Scope: entries whose card ids are not in the current list are dropped on the
-  next update (`filterKeys { it.id in currentIds }`).
+- Per listing: at most **200** cards with thumbnail URLs are considered.
+  Repeated URLs share one fetch; results are published in batches.
+- Stored map capacity: **200** entries. References for cards outside the
+  selected batch of candidates are dropped before loading the new listing.
 - Files live under `filesDir/thumbs`, loaded by Coil from disk only — no network
   image request is issued by the UI.
-- Concurrency: a `Semaphore(4)` caps simultaneous native thumbnail fetches so a
-  long list cannot saturate the IO pool.
+- Concurrency: a shared dispatcher caps simultaneous native thumbnail fetches
+  at **4**, including calls from the previous batch that have already entered
+  JNI. When a listing is superseded or thumbnails are disabled, queued work
+  is cancelled.
 - **Disk eviction**: after each new thumbnail write, `core/src/image.rs`
   `evict_old_thumbnails` counts files in `thumbs/` and, when it exceeds
   **300**, deletes the oldest by modification time until back at the cap. This
   bounds the on-disk cache independently of the UI, so browsing many different
   listings cannot grow the directory without limit. Turning "Show thumbnails"
-  off clears the whole directory explicitly.
+  off clears the whole directory explicitly and prevents an in-flight fetch
+  from republishing an image that started before the clear.
 
 ### 3. Document cache (disk, user-configurable)
 
@@ -106,9 +110,9 @@ tab, source, or page. This is a staleness rule rather than a size-bounded cache.
 | Cache | Bound | Trigger | Lifetime |
 | --- | --- | --- | --- |
 | cardCache (memory) | 500 | LRU on insert | process |
-| thumbnails (memory map) | 300 | drop ids not in current list, then cap | until next list update |
+| thumbnails (memory map) | 200 | retain only current candidates | until next list update |
 | thumbnails (disk files) | 300 | evict oldest by mtime on write; clear on toggle-off | persistent until evicted |
-| thumbnail fetch batch | 200 | per refresh | process |
+| thumbnail fetch work | 200 candidates, 4 concurrent | deduplicate URLs and cancel superseded work | per listing |
 | documents (disk, configurable) | 200 | LRU by mtime; clear on toggle-off | persistent until evicted |
 | favorites/history (disk) | 200 each | keep most recent tail | until user removes |
 | downloads (disk) | user-controlled | user removes | persistent |

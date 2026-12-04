@@ -18,6 +18,10 @@ object AppStateTransitions {
      * destination, not a destination itself. */
     fun destinationChanged(state: AppState, tab: Tab): AppState = state.copy(
         tab = tab,
+        cards = if (tab == state.tab) state.cards else emptyList(),
+        // A different destination never owns an in-flight listing indicator.
+        isLoading = state.isLoading && tab == state.tab,
+        isRefreshing = state.isRefreshing && tab == state.tab,
         message = null,
         selectedCategory = "",
         selectedStatus = "",

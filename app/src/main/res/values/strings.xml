@@ -140,7 +140,6 @@
     <string name="msg_offline_missing">Offline file missing</string>
     <string name="err_network_unreachable">Network unreachable</string>
     <string name="err_connection_failed">Connection failed</string>
-    <string name="err_with_detail">%1$s: %2$s</string>
 
     <!-- Categories -->
     <string name="categories">Categories</string>
@@ -225,4 +224,14 @@
     <string name="offline_sort_title">Title</string>
     <string name="offline_sort_quality">Quality</string>
     <string name="offline_empty_search">No saved titles match this search.</string>
+    <string name="browse_result_count">%1$d on this page</string>
+    <string name="browse_filters">Filters</string>
+    <string name="browse_filters_count">Filters (%1$d)</string>
+    <string name="browse_category">Category</string>
+    <string name="browse_duration">Duration</string>
+    <string name="browse_filters_done">Done</string>
+    <string name="offline_no_downloads">No offline downloads</string>
+    <string name="offline_no_downloads_hint">Open a title and choose Download to watch it without a connection.</string>
+    <string name="offline_remove_confirmation">Remove “%1$s” from this device?</string>
+    <string name="offline_remove_confirm">Remove</string>
 </resources>

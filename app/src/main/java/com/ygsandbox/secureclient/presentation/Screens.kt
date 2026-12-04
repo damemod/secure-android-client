@@ -11,6 +11,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -90,6 +96,7 @@ private fun thumbnailFile(relative: String?): File? {
     return if (canonical != null && canonical.startsWith(canonicalRoot + File.separator)) file else null
 }
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun CardList(
     state: AppState,
@@ -102,6 +109,7 @@ private fun CardList(
     showStatus: Boolean = false,
 ) {
     var statusCardId by remember { mutableStateOf<String?>(null) }
+    var filtersOpen by remember { mutableStateOf(false) }
     val loading = state.isLoading && showLoading
     // Grid density is a pure UI preference. Wider minSize means fewer, larger
     // cards; it never changes what data is fetched or authorized.
@@ -128,54 +136,99 @@ private fun CardList(
     // No refetch and no host check is involved. Screens that hide the chip row
     // (Saved, History) must also ignore a filter picked on the listing screen,
     // otherwise the selection silently leaks in with no visible way to reset.
-    val categoryFiltered = if (!showCategories || effectiveCategory.isBlank()) cards
-    else cards.filter { CardCategories.matches(it, effectiveCategory) }
+    val categoryFiltered = remember(cards, showCategories, effectiveCategory) {
+        if (!showCategories || effectiveCategory.isBlank()) cards
+        else cards.filter { CardCategories.matches(it, effectiveCategory) }
+    }
     // Buckets are derived from the current list, so a source with no long
     // videos never offers an empty "long" chip.
     val durationOptions = remember(cards) { CardDurationFilter.collect(cards) }
-    val effectiveDuration = if (state.selectedDuration in durationOptions.map { it.id }) {
+    val effectiveDuration = if (durationOptions.any { it.id == state.selectedDuration }) {
         state.selectedDuration
     } else {
         CardDurationFilter.ALL
     }
-    val shown = if (!showCategories || effectiveDuration == CardDurationFilter.ALL) categoryFiltered
-    else categoryFiltered.filter { CardDurationFilter.matches(it, effectiveDuration) }
+    val shown = remember(categoryFiltered, showCategories, effectiveDuration) {
+        if (!showCategories || effectiveDuration == CardDurationFilter.ALL) categoryFiltered
+        else categoryFiltered.filter { CardDurationFilter.matches(it, effectiveDuration) }
+    }
+    val filterCount = (if (effectiveCategory.isBlank()) 0 else 1) +
+        (if (effectiveDuration == CardDurationFilter.ALL) 0 else 1)
+    val clearFilters = {
+        vm.onCategorySelected("")
+        vm.onDurationSelected(CardDurationFilter.ALL)
+    }
     Column(Modifier.fillMaxSize()) {
-    if (showCategories) {
-        androidx.compose.foundation.lazy.LazyRow(
+    if (showCategories && cards.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         ) {
-            item {
+            Text(
+                stringResource(R.string.browse_result_count, shown.size),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (categories.isNotEmpty() || durationOptions.size > 1) {
                 FilterChip(
-                    selected = effectiveCategory.isBlank(),
-                    onClick = { vm.onCategorySelected("") },
-                    label = { Text(stringResource(R.string.all_categories)) },
-                )
-            }
-            items(categories, key = { it }) { category ->
-                FilterChip(
-                    selected = effectiveCategory == category,
-                    onClick = { vm.onCategorySelected(category) },
-                    label = { Text(category) },
+                    selected = filterCount > 0,
+                    onClick = { filtersOpen = true },
+                    label = { Text(
+                        if (filterCount == 0) stringResource(R.string.browse_filters)
+                        else stringResource(R.string.browse_filters_count, filterCount),
+                    ) },
+                    leadingIcon = { Icon(Icons.Filled.FilterList, contentDescription = null) },
                 )
             }
         }
-        androidx.compose.foundation.lazy.LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        ) {
-            items(durationOptions, key = { it.id }) { option ->
-                FilterChip(
-                    selected = effectiveDuration == option.id,
-                    onClick = { vm.onDurationSelected(option.id) },
-                    label = { Text(stringResource(option.label)) },
-                    leadingIcon = if (effectiveDuration == option.id) {
-                        { Icon(Icons.Filled.Check, contentDescription = null) }
-                    } else null,
-                )
+    }
+    if (showCategories && filtersOpen) {
+        ModalBottomSheet(onDismissRequest = { filtersOpen = false }) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())
+                    .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.browse_filters), style = MaterialTheme.typography.headlineSmall)
+                if (categories.isNotEmpty()) {
+                    Text(stringResource(R.string.browse_category), style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = effectiveCategory.isBlank(),
+                            onClick = { vm.onCategorySelected("") },
+                            label = { Text(stringResource(R.string.all_categories)) },
+                        )
+                        categories.forEach { category ->
+                            FilterChip(
+                                selected = effectiveCategory == category,
+                                onClick = { vm.onCategorySelected(category) },
+                                label = { Text(category) },
+                            )
+                        }
+                    }
+                }
+                if (durationOptions.size > 1) {
+                    Text(stringResource(R.string.browse_duration), style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        durationOptions.forEach { option ->
+                            FilterChip(
+                                selected = effectiveDuration == option.id,
+                                onClick = { vm.onDurationSelected(option.id) },
+                                label = { Text(stringResource(option.label)) },
+                            )
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = clearFilters, enabled = filterCount > 0) {
+                        Text(stringResource(R.string.clear_filters))
+                    }
+                    FilledTonalButton(onClick = { filtersOpen = false }) {
+                        Text(stringResource(R.string.browse_filters_done))
+                    }
+                }
             }
         }
     }
@@ -194,10 +247,7 @@ private fun CardList(
             EmptyState(
                 onAddSource = { vm.onTab(Tab.Plugins) },
                 filtered = filtered,
-                onClearFilters = {
-                    vm.onCategorySelected("")
-                    vm.onDurationSelected(CardDurationFilter.ALL)
-                },
+                onClearFilters = clearFilters,
             )
         } else {
             LazyVerticalGrid(
@@ -284,6 +334,9 @@ private fun EmptyState(
     onAddSource: () -> Unit,
     filtered: Boolean = false,
     onClearFilters: () -> Unit = {},
+    @androidx.annotation.StringRes title: Int = R.string.empty_title,
+    @androidx.annotation.StringRes body: Int = R.string.empty_body,
+    @androidx.annotation.StringRes action: Int = R.string.add_source,
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
@@ -303,13 +356,13 @@ private fun EmptyState(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                stringResource(if (filtered) R.string.filtered_empty_title else R.string.empty_title),
+                stringResource(if (filtered) R.string.filtered_empty_title else title),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                stringResource(if (filtered) R.string.filtered_empty_body else R.string.empty_body),
+                stringResource(if (filtered) R.string.filtered_empty_body else body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -319,7 +372,7 @@ private fun EmptyState(
             if (filtered) {
                 FilledTonalButton(onClick = onClearFilters) { Text(stringResource(R.string.clear_filters)) }
             } else {
-                FilledTonalButton(onClick = onAddSource) { Text(stringResource(R.string.add_source)) }
+                FilledTonalButton(onClick = onAddSource) { Text(stringResource(action)) }
             }
         }
     }
@@ -353,7 +406,7 @@ private fun Pager(page: Int, onPrev: () -> Unit, onNext: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ListingScreen(state: AppState, vm: AppViewModel) {
-    val favoriteIds = state.favorites.map { it.id }.toSet()
+    val favoriteIds = state.favoriteIds
     PullToRefreshBox(
         isRefreshing = state.isRefreshing,
         onRefresh = { vm.refreshCurrent() },
@@ -423,8 +476,8 @@ fun ListingScreen(state: AppState, vm: AppViewModel) {
                     onClick = { vm.onTab(Tab.Plugins) },
                     label = {
                         Text(
-                            if (state.activePluginId.isBlank()) stringResource(R.string.no_source_selected)
-                            else stringResource(R.string.source_label, state.activePluginId),
+                            state.activePlugin?.manifest?.name?.let { stringResource(R.string.source_label, it) }
+                                ?: stringResource(R.string.no_source_selected),
                         )
                     },
                 )
@@ -487,6 +540,20 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
     // intentional and keeps them out of persisted app state.
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf(DownloadPresentation.SORT_RECENT) }
+    var removeTitle by remember { mutableStateOf<String?>(null) }
+    removeTitle?.let { title ->
+        AlertDialog(
+            onDismissRequest = { removeTitle = null },
+            title = { Text(stringResource(R.string.remove_offline)) },
+            text = { Text(stringResource(R.string.offline_remove_confirmation, title)) },
+            dismissButton = { TextButton(onClick = { removeTitle = null }) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = {
+                TextButton(onClick = { removeTitle = null; vm.removeDownload(title) }) {
+                    Text(stringResource(R.string.offline_remove_confirm))
+                }
+            },
+        )
+    }
     val shown = remember(state.downloads, query, sort) {
         DownloadPresentation.transform(state.downloads, query, sort)
     }
@@ -497,7 +564,12 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
             modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
         )
         if (state.downloads.isEmpty()) {
-            EmptyState(onAddSource = { vm.onTab(Tab.Home) })
+            EmptyState(
+                onAddSource = { vm.onTab(Tab.Home) },
+                title = R.string.offline_no_downloads,
+                body = R.string.offline_no_downloads_hint,
+                action = R.string.nav_home,
+            )
         } else {
             OutlinedTextField(
                 value = query,
@@ -576,7 +648,7 @@ fun DownloadScreen(state: AppState, vm: AppViewModel) {
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                                 }
                                 TactileIconButton(
-                                    onClick = { vm.removeDownload(record.title) },
+                                    onClick = { removeTitle = record.title },
                                     contentDescription = stringResource(R.string.remove_offline),
                                 ) {
                                     Icon(Icons.Filled.Delete, contentDescription = null)
