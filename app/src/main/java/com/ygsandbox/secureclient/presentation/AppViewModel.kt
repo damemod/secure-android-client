@@ -598,22 +598,28 @@ class AppViewModel(
                         confirmedDomains = _state.value.settings.confirmedDomains.filterNot { it in oldDomains },
                     )
                     saveSettings(settings)
-                    // The replaced source's cards/detail/images are no longer
-                    // valid; drop them so a stale card cannot be opened under an
-                    // empty active source. Saved user data is retained.
-                    holder.clearCards()
-                    // Revoke the detail token too: sourceCleared() drops the
-                    // overlay, but a detail load sets trackGeneration=false,
-                    // so without this its late result would repopulate the
-                    // detail of a source that no longer exists.
-                    ++detailToken
-                    _state.update {
-                        AppStateTransitions.sourceCleared(it, "").copy(
-                            plugins = plugins,
-                            settings = settings,
-                            pendingReimport = null,
-                            message = UserMessage.Res(R.string.msg_source_replaced),
-                        )
+                    // Card cache, detail token and state must change on the main
+                    // thread, serialized with openDetail's success callback —
+                    // that callback checks detailToken and commits the overlay.
+                    // Doing this on the IO writer let a late detail result race
+                    // in between the token bump and the state clear.
+                    withContext(Dispatchers.Main) {
+                        // The replaced source's cards/detail/images are no longer
+                        // valid; drop them so a stale card cannot be opened under an
+                        // empty active source. Saved user data is retained.
+                        holder.clearCards()
+                        // A detail load sets trackGeneration=false, so without a
+                        // token bump its late result would repopulate the detail
+                        // of a source that no longer exists.
+                        ++detailToken
+                        _state.update {
+                            AppStateTransitions.sourceCleared(it, "").copy(
+                                plugins = plugins,
+                                settings = settings,
+                                pendingReimport = null,
+                                message = UserMessage.Res(R.string.msg_source_replaced),
+                            )
+                        }
                     }
                 },
                 onFailure = { e ->
@@ -722,19 +728,22 @@ class AppViewModel(
                 _state.update { it.copy(message = friendlyError(e, R.string.msg_remove_source_failed)) }
             }
             val removedActive = _state.value.activePluginId == pluginId
-            if (removedActive) {
-                holder.clearCards()
-                // The removed source's in-flight detail load must not repopulate
-                // the overlay after sourceCleared() closes it.
-                ++detailToken
-            }
-            _state.update { current ->
-                val base = if (removedActive) {
-                    AppStateTransitions.sourceCleared(current, active)
-                } else {
-                    current.copy(activePluginId = active)
+            // Serialize with openDetail's main-thread token check/commit: bump
+            // the token, clear the cache and close the overlay in one main-thread
+            // block so no late detail result can slip between them.
+            withContext(Dispatchers.Main) {
+                if (removedActive) {
+                    holder.clearCards()
+                    ++detailToken
                 }
-                base.copy(plugins = plugins, settings = settings)
+                _state.update { current ->
+                    val base = if (removedActive) {
+                        AppStateTransitions.sourceCleared(current, active)
+                    } else {
+                        current.copy(activePluginId = active)
+                    }
+                    base.copy(plugins = plugins, settings = settings)
+                }
             }
             if (removedActive) refreshHome() else applyFeatureToShownCards()
         }

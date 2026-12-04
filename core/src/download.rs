@@ -110,23 +110,13 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
         return Err(CoreError::HostNotAllowed(url.to_string()));
     }
     let path = media_path(root, title)?;
-    let mut existing = 0u64;
-    if path.exists() {
-        existing = fs_metadata_len(&path)?;
-    }
-    // Trust reused bytes only when a sidecar proves this app verified exactly
-    // this length for this URL. Foreign or edited files have no valid sidecar
-    // and are restarted from zero, so an unknown-total 416 cannot bless them.
-    let trusted = if path.exists() {
-        verified_length(&path, url) == Some(existing)
-    } else {
-        false
-    };
+    let (existing, trusted) = reusable_prefix(&path, url)?;
     let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
     let mut cursor = existing;
     // Every byte in [0, cursor) is app-verified: written this call or covered
-    // by a matching sidecar. Only then is an unknown-total 416 a real EOF.
-    let mut written_from_zero = trusted;
+    // by a matching sidecar. An empty file or a verified resume both qualify;
+    // an untrusted prefix was already discarded by reusable_prefix().
+    let mut written_from_zero = existing == 0 || trusted;
     // Bound the loop: an origin dribbling tiny 206 bodies, or flip-flopping on
     // range metadata, cannot keep the download alive without limit. A restart
     // is permitted once, to salvage a stale file, then any further mismatch
@@ -231,6 +221,26 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
 
 fn fs_metadata_len(path: &Path) -> Result<u64> {
     Ok(std::fs::metadata(path)?.len())
+}
+
+/// Decide whether an existing file's bytes may be resumed. Only a sidecar that
+/// matches both this URL and the exact byte length proves app-verified bytes.
+/// Anything else — a foreign file, an edited file, or a partial whose sidecar
+/// was never written — is discarded before a single range is appended. Without
+/// this, unverified bytes would be mixed with fresh ranges and then blessed by
+/// save_verified_length at the request limit, so a later call would treat a
+/// bogus prefix as trusted.
+fn reusable_prefix(path: &Path, url: &str) -> Result<(u64, bool)> {
+    if !path.exists() {
+        return Ok((0, false));
+    }
+    let len = fs_metadata_len(path)?;
+    if verified_length(path, url) == Some(len) {
+        return Ok((len, true));
+    }
+    drop(std::fs::remove_file(path));
+    clear_verified_length(path);
+    Ok((0, false))
 }
 
 /// Sidecar next to a download: the byte count this app verified for a given
@@ -364,6 +374,42 @@ mod tests {
         assert!(may_restart(0));
         assert!(!may_restart(MAX_416_RESTARTS));
         assert!(!may_restart(MAX_416_RESTARTS + 1));
+    }
+
+    // An untrusted prefix must be discarded before any range is appended —
+    // otherwise a request-limit save would bless mixed bytes as verified.
+    #[test]
+    fn untrusted_prefix_is_discarded_while_verified_prefix_is_reused() {
+        let root = std::env::temp_dir().join(format!("prefix-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let path = confined_path(&root, "clip.mp4").unwrap();
+
+        // No file at all: start from zero, nothing to trust.
+        assert_eq!(
+            reusable_prefix(&path, "https://a.example/v").unwrap(),
+            (0, false)
+        );
+
+        // A file with no matching sidecar is foreign/untrusted: it is deleted
+        // and the next call starts from zero.
+        std::fs::write(&path, b"foreign-bytes").unwrap();
+        assert_eq!(
+            reusable_prefix(&path, "https://a.example/v").unwrap(),
+            (0, false)
+        );
+        assert!(!path.exists());
+
+        // A file whose sidecar matches this URL and length is app-verified and
+        // reused; written_from_zero must then be true so an unknown-total 416
+        // can complete it.
+        std::fs::write(&path, b"verified-bytes").unwrap();
+        save_verified_length(&path, "https://a.example/v", 14);
+        let (len, trusted) = reusable_prefix(&path, "https://a.example/v").unwrap();
+        assert_eq!((len, trusted), (14, true));
+        assert!(len == 0 || trusted); // written_from_zero invariant
+
+        clear_verified_length(&path);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // A sidecar restores trust across calls only for the same URL and byte
