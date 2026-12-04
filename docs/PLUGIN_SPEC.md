@@ -91,7 +91,12 @@ are resolved against a confirmed domain before the native host check.
 HTML `selector` uses only tag names, `.class`, `#id`, `[attr]` and
 `[attr=value]`. Wildcards, combinators, pseudo classes, attribute operators,
 commas and scripting are rejected. Maximum length: 160 bytes. `extract` is
-`text` or `attr:<name>`; `multiple` determines whether all matches are used.
+`text` or `attr:<name>`. For ordinary text and attribute fields, a single-match
+rule stops at the first match; a multiple-match rule keeps up to the field's
+limit of nonempty values.
+
+The media source quality label remains plain text. Numeric quality outside
+Android's signed integer range is treated as unknown, as for JSON.
 
 ### JSON selector rules
 

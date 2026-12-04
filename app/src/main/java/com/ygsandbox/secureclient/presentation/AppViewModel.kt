@@ -19,6 +19,7 @@ import com.ygsandbox.secureclient.domain.store.SearchHistoryStore
 import com.ygsandbox.secureclient.domain.usecase.ApplyFeaturePlugins
 import com.ygsandbox.secureclient.domain.usecase.BlockedContent
 import com.ygsandbox.secureclient.domain.usecase.CardSource
+import com.ygsandbox.secureclient.domain.usecase.DownloadAuthorizations
 import com.ygsandbox.secureclient.domain.usecase.BuildFetchOptions
 import com.ygsandbox.secureclient.domain.usecase.FilterWatched
 import com.ygsandbox.secureclient.domain.usecase.HomeShortcuts
@@ -30,11 +31,13 @@ import com.ygsandbox.secureclient.domain.usecase.LoadHome
 import com.ygsandbox.secureclient.domain.usecase.LoadSettings
 import com.ygsandbox.secureclient.domain.usecase.MarkWatched
 import com.ygsandbox.secureclient.domain.usecase.ResolveAllowedHosts
+import com.ygsandbox.secureclient.domain.usecase.retainOtherSourceGrants
 import com.ygsandbox.secureclient.domain.usecase.SaveSettings
 import com.ygsandbox.secureclient.domain.usecase.Subscriptions
 import com.ygsandbox.secureclient.domain.model.Subscription
 import com.ygsandbox.secureclient.domain.usecase.Search
 import com.ygsandbox.secureclient.domain.usecase.ToggleFavorite
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -77,6 +80,7 @@ class AppViewModel(
     private val listingIo = Dispatchers.IO.limitedParallelism(2)
     private val buildFetchOptions = BuildFetchOptions()
     private val resolveAllowedHosts = ResolveAllowedHosts()
+    private val downloadAuthorizations = DownloadAuthorizations()
 
     // Incremented on every relay edit (including clearing) so a late
     // validation callback cannot reinstate a URL the user already removed.
@@ -746,23 +750,24 @@ class AppViewModel(
         val pending = _state.value.pendingReimport ?: return
         write {
             val result = runCatching {
-                val old = _state.value.plugins.firstOrNull { it.manifest.id == pending.manifest.id }
-                val oldDomains = (
-                    old?.manifest?.site?.domains.orEmpty() +
-                        old?.manifest?.site?.mediaHosts.orEmpty()
-                    ).toSet()
-                val plugins = _state.value.plugins.filterNot { it.manifest.id == pending.manifest.id } + pending
+                val current = _state.value
+                val old = current.plugins.firstOrNull { it.manifest.id == pending.manifest.id }
+                val remaining = current.plugins.filterNot { it.manifest.id == pending.manifest.id }
+                val plugins = remaining + pending
+                val settings = current.settings.copy(
+                    confirmedDomains = retainOtherSourceGrants(current.settings.confirmedDomains, old, remaining),
+                )
+                // No new download authorization can be issued while this write
+                // owns writeMutex. Revoke first even if persistence later fails.
+                if (old?.manifest?.site != null) downloadAuthorizations.revoke(pending.manifest.id)
                 repo.savePlugins(plugins)
-                Pair(plugins, oldDomains)
+                Pair(plugins, settings)
             }
             result.fold(
-                onSuccess = { (plugins, oldDomains) ->
-                    // The overwrite resets confirmation state; the user must
-                    // re-confirm domains for the new manifest bytes.
-                    val settings = _state.value.settings.copy(
-                        confirmedDomains = _state.value.settings.confirmedDomains.filterNot { it in oldDomains },
-                    )
-                    saveSettings(settings)
+                onSuccess = { (plugins, settings) ->
+                    // The installed source already changed on disk. Publish
+                    // it even if saving the narrower settings fails.
+                    val settingsError = runCatching { saveSettings(settings) }.exceptionOrNull()
                     // Card cache, detail token and state must change on the main
                     // thread, serialized with openDetail's success callback —
                     // that callback checks detailToken and commits the overlay.
@@ -784,9 +789,11 @@ class AppViewModel(
                                 plugins = plugins,
                                 settings = settings,
                                 pendingReimport = null,
-                                message = UserMessage.Res(R.string.msg_source_replaced),
+                                message = settingsError?.let { e -> friendlyError(e, R.string.msg_save_settings_failed) }
+                                    ?: UserMessage.Res(R.string.msg_source_replaced),
                             )
                         }
+                        downloadAuthorizations.sourceChangePublished(pending.manifest.id)
                     }
                 },
                 onFailure = { e ->
@@ -866,35 +873,21 @@ class AppViewModel(
 
     fun removePlugin(pluginId: String) {
         write {
-            val removed = _state.value.plugins.firstOrNull { it.manifest.id == pluginId }
-            val plugins = _state.value.plugins.filterNot { it.manifest.id == pluginId }
+            val current = _state.value
+            val removed = current.plugins.firstOrNull { it.manifest.id == pluginId }
+            val plugins = current.plugins.filterNot { it.manifest.id == pluginId }
+            val settings = current.settings.copy(
+                confirmedDomains = retainOtherSourceGrants(current.settings.confirmedDomains, removed, plugins),
+            )
+            if (removed?.manifest?.site != null) downloadAuthorizations.revoke(pluginId)
 
-            // Revoke domain grants that are no longer declared by any remaining
-            // plugin. A host still declared by another plugin stays confirmed, so
-            // removing one source cannot silently revoke an unrelated one.
-            val settings = if (removed != null) {
-                val removedDomains = (
-                    removed.manifest.site?.domains.orEmpty() +
-                        removed.manifest.site?.mediaHosts.orEmpty()
-                    ).toSet()
-                val stillDeclared = plugins.flatMap {
-                    (it.manifest.site?.domains.orEmpty() + it.manifest.site?.mediaHosts.orEmpty())
-                }.toSet()
-                val revoked = removedDomains - stillDeclared
-                if (revoked.isNotEmpty()) {
-                    _state.value.settings.copy(
-                        confirmedDomains = _state.value.settings.confirmedDomains.filterNot { it in revoked },
-                    )
-                } else _state.value.settings
-            } else _state.value.settings
-
-            runCatching {
-                repo.savePlugins(plugins)
-                saveSettings(settings)
-            }.onFailure { e ->
+            runCatching { repo.savePlugins(plugins) }.onFailure { e ->
                 _state.update { it.copy(message = friendlyError(e, R.string.msg_remove_source_failed)) }
                 return@write
             }
+            // A failure to persist settings must not keep the removed
+            // source active in memory after the plugin store changed.
+            val settingsError = runCatching { saveSettings(settings) }.exceptionOrNull()
             // Serialize with openDetail's main-thread token check/commit: bump
             // the token, clear the cache and close the overlay in one main-thread
             // block so no late detail result can slip between them.
@@ -913,8 +906,14 @@ class AppViewModel(
                     } else {
                         current
                     }
-                    base.copy(plugins = plugins, settings = settings)
+                    base.copy(
+                        plugins = plugins,
+                        settings = settings,
+                        message = settingsError?.let { friendlyError(it, R.string.msg_save_settings_failed) }
+                            ?: base.message,
+                    )
                 }
+                downloadAuthorizations.sourceChangePublished(pluginId)
                 if (removedActive) {
                     if (_state.value.tab == Tab.Home) refreshHome()
                 } else applyFeatureToShownCards()
@@ -968,46 +967,47 @@ class AppViewModel(
     /** Stream a source into app-private storage through the native resumable
      * downloader. The same confirmed-media-host gate as playback applies. */
     fun downloadSource(url: String, title: String, quality: Int) {
-        // Derive the allowlist from the active plugin exactly as playSource does,
-        // so playback and download grant the same confirmed media hosts.
         val requestState = _state.value
         val source = requestState.activePlugin
         val allowed = resolveAllowedHosts(source, requestState.settings.confirmedDomains.toSet())
-        if (source == null || allowed.isEmpty()) {
+        if (source == null || !source.enabled || !source.domainConfirmed || allowed.isEmpty() ||
+            requestState.detail?.sources?.any { it.url == url && it.quality == quality } != true
+        ) {
             toast(UserMessage.Res(R.string.msg_no_media_host_download))
             return
         }
-        val storageKey = DownloadIdentity.key(source.manifest.id, requestState.detailOriginId, url)
+        val sourceId = source.manifest.id
+        val storageKey = DownloadIdentity.key(sourceId, requestState.detailOriginId, url)
         viewModelScope.launch {
+            val authorization = writeMutex.withLock {
+                val current = _state.value
+                // Match the installed instance, not just its checksum. Remove
+                // then reinstall of identical bytes must not revive an old tap.
+                if (current.activePlugin !== source) return@withLock null
+                val hosts = resolveAllowedHosts(source, current.settings.confirmedDomains.toSet())
+                    .filter { it in allowed }
+                downloadAuthorizations.issue(sourceId, hosts)
+            }
+            if (authorization == null) {
+                toast(UserMessage.Res(R.string.msg_no_media_host_download))
+                return@launch
+            }
             downloadMutex.withLock {
-                val currentState = _state.value
-                val active = currentState.activePlugin
-                // A queued request must not start after its source changed or
-                // its host grant was withdrawn while waiting for the lock.
-                val currentAllowed = if (active != null && active.manifest.id == source.manifest.id &&
-                    active.checksum == source.checksum
-                ) {
-                    resolveAllowedHosts(active, currentState.settings.confirmedDomains.toSet())
-                        .filter { it in allowed }
-                } else {
-                    emptyList()
-                }
-                if (currentAllowed.isEmpty()) {
+                if (!authorization.isCurrent || _state.value.activePlugin !== source) {
                     toast(UserMessage.Res(R.string.msg_no_media_host_download))
                     return@withLock
                 }
                 _state.update { it.copy(isLoading = true) }
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        val total = repo.download(storageKey, url, currentAllowed)
-                        repo.upsertDownload(
+                        repo.download(
                             DownloadRecord(
                                 title = title,
                                 storageKey = storageKey,
                                 quality = quality,
-                                total = total,
-                                createdAt = System.currentTimeMillis(),
-                            )
+                            ),
+                            url,
+                            authorization,
                         )
                         repo.loadDownloads()
                     }
@@ -1019,6 +1019,7 @@ class AppViewModel(
                     },
                     onFailure = { e ->
                         _state.update { it.copy(isLoading = false) }
+                        if (e is CancellationException) throw e
                         toast(friendlyError(e, R.string.msg_download_failed))
                     },
                 )

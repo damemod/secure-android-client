@@ -6,7 +6,7 @@ use crate::error::{CoreError, Result};
 use crate::model::{Card, Detail, PluginManifest, SelectorRule, Source};
 use crate::sanitize::{clean_text, clean_text_fragments};
 use scraper::{ElementRef, Html, Selector};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 fn compile(sel: &str) -> Result<Selector> {
     Selector::parse(sel).map_err(|e| CoreError::Parse(format!("selector {sel}: {e:?}")))
@@ -59,7 +59,14 @@ impl RuleSet {
     }
 }
 
-fn apply_rule(element: &ElementRef, rule: &SelectorRule, sel: &Selector) -> Result<Vec<String>> {
+/// Collect only the values the v1 field consumes. A single-match rule
+/// still stops on the first matched element, even when its value is empty.
+fn apply_rule(
+    element: &ElementRef,
+    rule: &SelectorRule,
+    sel: &Selector,
+    limit: usize,
+) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for node in element.select(sel) {
         let value = if rule.extract == "text" {
@@ -75,7 +82,7 @@ fn apply_rule(element: &ElementRef, rule: &SelectorRule, sel: &Selector) -> Resu
         if !value.is_empty() {
             out.push(value);
         }
-        if !rule.multiple {
+        if !rule.multiple || out.len() == limit {
             break;
         }
     }
@@ -85,7 +92,7 @@ fn apply_rule(element: &ElementRef, rule: &SelectorRule, sel: &Selector) -> Resu
 fn card_from(element: &ElementRef, m: &PluginManifest, rules: &RuleSet) -> Result<Card> {
     let title = {
         let (rule, sel) = rules.rule_and_selector(m, "cardTitle")?;
-        apply_rule(element, &rule, sel)?
+        apply_rule(element, &rule, sel, 1)?
             .into_iter()
             .next()
             .unwrap_or_default()
@@ -95,7 +102,7 @@ fn card_from(element: &ElementRef, m: &PluginManifest, rules: &RuleSet) -> Resul
     }
     let link = {
         let (rule, sel) = rules.rule_and_selector(m, "cardLink")?;
-        apply_rule(element, &rule, sel)?
+        apply_rule(element, &rule, sel, 1)?
             .into_iter()
             .next()
             .unwrap_or_default()
@@ -103,27 +110,27 @@ fn card_from(element: &ElementRef, m: &PluginManifest, rules: &RuleSet) -> Resul
     let thumb = rules
         .rule_and_selector(m, "cardThumb")
         .ok()
-        .and_then(|(rule, sel)| apply_rule(element, &rule, sel).ok())
+        .and_then(|(rule, sel)| apply_rule(element, &rule, sel, 1).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
     let duration = rules
         .rule_and_selector(m, "cardDuration")
         .ok()
-        .and_then(|(rule, sel)| apply_rule(element, &rule, sel).ok())
+        .and_then(|(rule, sel)| apply_rule(element, &rule, sel, 1).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
     let author = rules
         .rule_and_selector(m, "cardAuthor")
         .ok()
-        .and_then(|(r, sel)| apply_rule(element, &r, sel).ok())
+        .and_then(|(r, sel)| apply_rule(element, &r, sel, 1).ok())
         .and_then(|values| values.into_iter().next())
         .map(|value| clean_text(&value, 100))
         .unwrap_or_default();
     let id = extract_video_id(&link).unwrap_or_else(|| clean_text(&title, 64));
     let mut badges = Vec::new();
     if let Ok((rule, sel)) = rules.rule_and_selector(m, "cardBadge") {
-        if let Ok(values) = apply_rule(element, &rule, sel) {
-            badges = values.into_iter().take(4).collect();
+        if let Ok(values) = apply_rule(element, &rule, sel, 4) {
+            badges = values;
         }
     }
     Ok(Card {
@@ -167,7 +174,7 @@ pub fn parse_listing(html: &str, m: &PluginManifest) -> Result<Vec<Card>> {
     let rules = RuleSet::new(m)?;
     let card_sel = rules.selector("card")?;
     let mut cards = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     for element in doc.select(card_sel) {
         match card_from(&element, m, &rules) {
             Ok(card) => {
@@ -194,7 +201,7 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
     let rules = RuleSet::new(m)?;
     let title = {
         let (rule, sel) = rules.rule_and_selector(m, "detailTitle")?;
-        apply_rule(&doc.root_element(), &rule, sel)?
+        apply_rule(&doc.root_element(), &rule, sel, 1)?
             .into_iter()
             .next()
             .unwrap_or_default()
@@ -204,37 +211,36 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
     }
 
     let mut sources = Vec::new();
-    let media_hosts: Vec<String> = m
+    let media_hosts = m
         .site
         .as_ref()
-        .map(|s| s.media_hosts.clone())
+        .map(|site| site.media_hosts.as_slice())
         .unwrap_or_default();
     if let Ok(sel) = rules.selector("playerSource") {
+        let mut seen = HashSet::new();
         for node in doc.select(sel) {
             let url = node
                 .value()
                 .attr("src")
                 .map(|s| clean_text(s, 2048))
                 .unwrap_or_default();
-            // A source is accepted only when its host was declared by the
-            // plugin and confirmed by the user. An https prefix alone would
-            // let an origin inject an arbitrary player URL.
-            if crate::net::assert_allowlisted(&url, &media_hosts).is_err() {
+            // Filter declared media hosts here. Current user confirmation
+            // is checked when the host authorizes a media action.
+            if seen.contains(&url) || crate::net::assert_allowlisted(&url, media_hosts).is_err() {
                 continue;
             }
+            seen.insert(url.clone());
             let label = node
                 .value()
                 .attr("size")
                 .map(|s| clean_text(s, 16))
                 .unwrap_or_default();
-            let quality: u32 = label.parse().unwrap_or(0);
-            if !sources.iter().any(|s: &Source| s.url == url) {
-                sources.push(Source {
-                    label,
-                    url,
-                    quality,
-                });
-            }
+            let quality = Source::numeric_quality(&label);
+            sources.push(Source {
+                label,
+                url,
+                quality,
+            });
         }
     }
     sources.sort_by_key(|s| std::cmp::Reverse(s.quality));
@@ -242,32 +248,32 @@ pub fn parse_detail(html: &str, m: &PluginManifest) -> Result<Detail> {
     let poster = rules
         .rule_and_selector(m, "detailPoster")
         .ok()
-        .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel).ok())
+        .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel, 1).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
     let description = rules
         .rule_and_selector(m, "detailDescription")
         .ok()
-        .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel).ok())
+        .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel, 1).ok())
         .and_then(|v| v.into_iter().next())
         .unwrap_or_default();
     let author = rules
         .rule_and_selector(m, "detailAuthor")
         .ok()
-        .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel).ok())
+        .and_then(|(r, sel)| apply_rule(&doc.root_element(), &r, sel, 1).ok())
         .and_then(|values| values.into_iter().next())
         .map(|value| clean_text(&value, 100))
         .unwrap_or_default();
     let mut tags = Vec::new();
     if let Ok((r, sel)) = rules.rule_and_selector(m, "detailTag") {
-        if let Ok(values) = apply_rule(&doc.root_element(), &r, sel) {
-            tags = values.into_iter().take(12).collect();
+        if let Ok(values) = apply_rule(&doc.root_element(), &r, sel, 12) {
+            tags = values;
         }
     }
     let mut related = Vec::new();
     if let Ok((r, sel)) = rules.rule_and_selector(m, "relatedCard") {
-        if let Ok(values) = apply_rule(&doc.root_element(), &r, sel) {
-            for v in values.into_iter().take(12) {
+        if let Ok(values) = apply_rule(&doc.root_element(), &r, sel, 12) {
+            for v in values {
                 let related_title = clean_text(&v, 200);
                 if related_title.is_empty() {
                     continue;
@@ -375,6 +381,32 @@ mod tests {
         assert_eq!(d.sources[0].quality, 1080);
         assert_eq!(d.sources[1].quality, 720);
         assert!(!d.sources.iter().any(|s| s.url.contains("tracker.invalid")));
+    }
+
+    #[test]
+    fn html_keeps_the_quality_label_but_stays_within_android_int() {
+        let html = r#"<h1>Title</h1><video>
+          <source src="https://media.example.invalid/a" size="2147483648">
+          <source src="https://media.example.invalid/b" size="2147483647">
+          <source src="https://media.example.invalid/c" size="4294967295">
+          <source src="https://media.example.invalid/b" size="123">
+          <source src="https://media.example.invalid/d" size="720">
+        </video>"#;
+        let detail = parse_detail(html, &manifest()).unwrap();
+        let actual: Vec<_> = detail
+            .sources
+            .iter()
+            .map(|s| (s.label.as_str(), s.quality))
+            .collect();
+        assert_eq!(
+            actual,
+            [
+                ("2147483647", i32::MAX as u32),
+                ("720", 720),
+                ("2147483648", 0),
+                ("4294967295", 0)
+            ]
+        );
     }
 
     #[test]

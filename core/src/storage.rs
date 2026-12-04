@@ -262,7 +262,7 @@ pub fn load_downloads(root: &Path) -> Result<Vec<DownloadRecord>> {
     Ok(verified)
 }
 
-fn download_storage_name(record: &DownloadRecord) -> Option<&str> {
+pub(crate) fn download_storage_name(record: &DownloadRecord) -> Option<&str> {
     if record.storage_key.is_empty() {
         return Some(&record.title);
     }

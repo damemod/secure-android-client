@@ -155,21 +155,81 @@ fn save_verified_length(path: &Path, url: &str, len: u64, total: u64, version: &
 /// reused only when a matching sidecar proves they came from this URL and
 /// remote version.
 pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) -> Result<u64> {
-    if !net::is_allowed_url(url, allowed) {
-        return Err(CoreError::HostNotAllowed(url.to_string()));
-    }
-    let final_path = media_path(root, title)?;
-    resume_with(&final_path, url, |start, end| {
-        net::fetch_download_range(url, allowed, start, end)
-    })
+    resume_authorized_download(root, title, url, allowed, &mut Unrestricted, |_| Ok(()))
 }
 
+/// The host can revoke between operations. Persistence holds the same guard
+/// as revocation; the network request never holds it across blocking I/O.
+pub(crate) trait DownloadAccess {
+    fn check(&mut self) -> Result<()>;
+    fn lock(&mut self) -> Result<impl Drop + '_>;
+}
+
+struct Unrestricted;
+
+impl Drop for Unrestricted {
+    fn drop(&mut self) {}
+}
+
+impl DownloadAccess for Unrestricted {
+    fn check(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    fn lock(&mut self) -> Result<impl Drop + '_> {
+        Ok(Unrestricted)
+    }
+}
+
+pub(crate) fn resume_authorized_download(
+    root: &Path,
+    title: &str,
+    url: &str,
+    allowed: &[String],
+    access: &mut impl DownloadAccess,
+    publish: impl FnOnce(u64) -> Result<()>,
+) -> Result<u64> {
+    if !net::is_allowed_url(url, allowed) {
+        return Err(CoreError::HostNotAllowed("download source".into()));
+    }
+    // media_path may create the parent directory.
+    let final_path = {
+        let _permit = access.lock()?;
+        media_path(root, title)?
+    };
+    resume_authorized_with(
+        &final_path,
+        url,
+        access,
+        |start, end, access| net::fetch_download_range(url, allowed, start, end, || access.check()),
+        publish,
+    )
+}
+
+#[cfg(test)]
 fn resume_with(
     final_path: &Path,
     url: &str,
     mut fetch: impl FnMut(u64, u64) -> Result<net::DownloadRange>,
 ) -> Result<u64> {
+    resume_authorized_with(
+        final_path,
+        url,
+        &mut Unrestricted,
+        |start, end, _| fetch(start, end),
+        |_| Ok(()),
+    )
+}
+
+fn resume_authorized_with<A: DownloadAccess>(
+    final_path: &Path,
+    url: &str,
+    access: &mut A,
+    mut fetch: impl FnMut(u64, u64, &mut A) -> Result<net::DownloadRange>,
+    publish: impl FnOnce(u64) -> Result<()>,
+) -> Result<u64> {
     let _guard = DownloadGuard::acquire(final_path)?;
+    let setup_permit = access.lock()?;
     let path = part_path(final_path);
     for sibling in [&path, &resume_sidecar(&path)] {
         if sibling.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
@@ -184,9 +244,11 @@ fn resume_with(
     let mut version = initial_version;
     let mut requests = 0u32;
     let mut restarts = 0;
+    drop(setup_permit);
     loop {
         requests = requests.saturating_add(1);
         if requests > MAX_RANGE_REQUESTS {
+            let _permit = access.lock()?;
             // Keep the partial file: the budget bounds ONE call, not the whole
             // download. Save a boundary if the source provided a strong ETag,
             // so a later call can check the version and continue.
@@ -195,7 +257,11 @@ fn resume_with(
             return Err(CoreError::Network("too many range requests".into()));
         }
         let end = cursor.saturating_add(CHUNK).saturating_sub(1);
-        let fetched = fetch(cursor, end);
+        access.check()?;
+        let fetched = fetch(cursor, end, access);
+        // No response, including an error or 416, can mutate the part or
+        // its resume marker after revocation.
+        let _permit = access.lock()?;
         let (status, bytes, total, etag) = match fetched {
             Ok(f) => f,
             Err(e) => {
@@ -318,6 +384,7 @@ fn resume_with(
     if cursor == 0 {
         return Err(CoreError::Network("empty download".into()));
     }
+    let _permit = access.lock()?;
     file.flush()?;
     drop(file);
     // Completion clears the resume marker: a finished file needs no sidecar,
@@ -328,6 +395,7 @@ fn resume_with(
     // complete new one in a single rename. A concurrent reader sees either the
     // whole previous file or the whole new file, never a partial replacement.
     std::fs::rename(&path, final_path)?;
+    publish(cursor)?;
     Ok(cursor)
 }
 
@@ -454,6 +522,72 @@ pub fn verify_file(root: &Path, title: &str) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TestAccess(std::sync::Mutex<bool>);
+
+    impl DownloadAccess for TestAccess {
+        fn check(&mut self) -> Result<()> {
+            let _permit = self.lock()?;
+            Ok(())
+        }
+
+        fn lock(&mut self) -> Result<impl Drop + '_> {
+            let guard = self.0.lock().unwrap();
+            if *guard {
+                return Err(CoreError::CapabilityDenied("revoked".into()));
+            }
+            Ok(guard)
+        }
+    }
+
+    #[test]
+    fn revocation_while_a_range_is_in_flight_discards_its_bytes() {
+        let root = std::env::temp_dir().join(format!("dl-revoked-range-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("clip.mp4");
+        std::fs::write(&path, b"previous copy").unwrap();
+        let mut access = TestAccess(false.into());
+        let mut offsets = Vec::new();
+        let result = resume_authorized_with(
+            &path,
+            "https://example.invalid/clip",
+            &mut access,
+            |offset, _, access| {
+                offsets.push(offset);
+                let bytes = if offset == 0 {
+                    b"kept"
+                } else {
+                    assert_eq!(offset, 4);
+                    *access.0.lock().unwrap() = true;
+                    b"late"
+                };
+                Ok((206, bytes.to_vec(), 8, Some(r#""v1""#.into())))
+            },
+            |_| panic!("revoked response must not publish an offline record"),
+        );
+        assert!(matches!(result, Err(CoreError::CapabilityDenied(_))));
+        assert_eq!(offsets, [0, 4]);
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous copy");
+        assert_eq!(std::fs::read(part_path(&path)).unwrap(), b"kept");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_revoked_request_is_rejected_before_transport_or_writes() {
+        let root = std::env::temp_dir().join(format!("dl-revoked-queued-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("clip.mp4");
+        let result = resume_authorized_with(
+            &path,
+            "https://example.invalid/clip",
+            &mut TestAccess(true.into()),
+            |_, _, _| panic!("revoked request may not reach transport"),
+            |_| panic!("revoked request may not publish"),
+        );
+        assert!(matches!(result, Err(CoreError::CapabilityDenied(_))));
+        assert!(!path.exists() && !part_path(&path).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn missing_etag_during_a_tagged_download_restarts_from_zero() {

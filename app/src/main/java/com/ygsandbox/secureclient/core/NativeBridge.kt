@@ -1,5 +1,7 @@
 package com.ygsandbox.secureclient.core
 
+import com.ygsandbox.secureclient.domain.model.DownloadRecord
+import com.ygsandbox.secureclient.domain.usecase.DownloadAuthorization
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -8,11 +10,11 @@ import kotlinx.serialization.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNamingStrategy
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Thin wrapper over the Rust core. All values cross the boundary as UTF-8
- * JSON strings; no Java object is dereferenced beyond string conversion.
- * The native side always returns an envelope with either "data" or "error".
+ * Thin wrapper over the Rust core. Results use JSON envelopes. Downloads also
+ * lend a host-owned revocation signal to the synchronous native call.
  */
 object NativeBridge {
     @OptIn(ExperimentalSerializationApi::class)
@@ -62,7 +64,13 @@ object NativeBridge {
     external fun parseDetail(html: String, plugin: String): String
     external fun validateBridgeUrl(raw: String): String
     external fun fetchDocument(url: String, allowed: String, mode: String, relay: String): String
-    external fun resumeDownload(root: String, title: String, url: String, allowed: String): String
+    private external fun resumeAuthorizedDownload(
+        root: String,
+        record: String,
+        url: String,
+        allowed: String,
+        revoked: AtomicBoolean,
+    ): String
     external fun storageOp(op: String, root: String, payload: String): String
     external fun fetchThumbnail(root: String, url: String, allowed: String): String
     external fun clearThumbnails(root: String): String
@@ -84,8 +92,12 @@ object NativeBridge {
 
     fun validateBridgeUrlDecoded(raw: String): String = unwrap(validateBridgeUrl(raw))
 
-    fun resumeDownloadDecoded(root: String, title: String, url: String, allowed: List<String>): Long =
-        unwrap(resumeDownload(root, title, url, json.encodeToString(allowed)))
+    fun resumeDownloadDecoded(
+        root: String, record: DownloadRecord, url: String, authorization: DownloadAuthorization,
+    ) = unwrapUnit(resumeAuthorizedDownload(
+        root, json.encodeToString(record), url, json.encodeToString(authorization.allowedHosts),
+        authorization.revoked,
+    ))
 
     /** Fetch a thumbnail through the allowlisted native channel. Returns the
      * app-private relative path, or throws if host/type/size is rejected. */
@@ -154,8 +166,6 @@ object NativeBridge {
     fun storageLoadDownloads(root: String): List<com.ygsandbox.secureclient.domain.model.DownloadRecord> =
         unwrap(storageOp("loadDownloads", root, "{}"))
 
-    fun storageUpsertDownload(root: String, record: com.ygsandbox.secureclient.domain.model.DownloadRecord) =
-        unwrapUnit(storageOp("upsertDownload", root, json.encodeToString(record)))
 
     fun storageRemoveDownload(root: String, title: String): List<com.ygsandbox.secureclient.domain.model.DownloadRecord> =
         unwrap(storageOp("removeDownload", root, json.encodeToString(title)))

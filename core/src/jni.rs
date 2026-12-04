@@ -1,8 +1,9 @@
-//! JNI bridge. Values cross the boundary as UTF-8 JSON strings; no Java object
-//! is dereferenced beyond string conversion. A malformed call returns a JSON
-//! error object instead of touching native memory out of bounds.
+//! JNI bridge. Application values cross as JSON or strings, except for the
+//! host-owned download cancellation signal. The signal is borrowed only for
+//! the synchronous call; native code never retains a Java reference.
 
-use jni::objects::{JClass, JString};
+use crate::download::DownloadAccess;
+use jni::objects::{JClass, JObject, JString};
 use jni::sys::jstring;
 use jni::JNIEnv;
 
@@ -46,9 +47,9 @@ fn protected<T: serde::Serialize>(work: impl FnOnce() -> crate::Result<T>) -> St
     guarded(|| encode(&work()))
 }
 
-fn reply<T: serde::Serialize>(
-    env: &mut JNIEnv,
-    work: impl FnOnce(&mut JNIEnv) -> crate::Result<T>,
+fn reply<'local, T: serde::Serialize>(
+    env: &mut JNIEnv<'local>,
+    work: impl FnOnce(&mut JNIEnv<'local>) -> crate::Result<T>,
 ) -> jstring {
     let text = protected(|| work(env));
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -132,21 +133,80 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchDo
     })
 }
 
+struct JniDownloadAccess<'env, 'local> {
+    env: &'env mut JNIEnv<'local>,
+    revoked: JObject<'local>,
+}
+
+fn download_revoked() -> crate::CoreError {
+    crate::CoreError::CapabilityDenied("download authorization revoked".into())
+}
+
+impl DownloadAccess for JniDownloadAccess<'_, '_> {
+    fn check(&mut self) -> crate::Result<()> {
+        let revoked = self
+            .env
+            .call_method(&self.revoked, "get", "()Z", &[])
+            .and_then(|value| value.z())
+            .map_err(|_| download_revoked())?;
+        if revoked {
+            return Err(download_revoked());
+        }
+        Ok(())
+    }
+
+    fn lock(&mut self) -> crate::Result<impl Drop + '_> {
+        let guard = self
+            .env
+            .lock_obj(&self.revoked)
+            .map_err(|_| download_revoked())?;
+        self.check()?;
+        Ok(guard)
+    }
+}
+
 #[no_mangle]
-pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeDownload(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeAuthorizedDownload<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _bridge: JObject,
     root: JString,
-    title: JString,
+    record: JString,
     url: JString,
     allowed: JString,
+    revoked: JObject<'local>,
 ) -> jstring {
     reply(&mut env, |env| {
         let root = arg(env, root)?;
-        let title = arg(env, title)?;
+        let mut record: crate::model::DownloadRecord = json_arg(env, record)?;
         let url = arg(env, url)?;
         let allowed: Vec<String> = json_arg(env, allowed)?;
-        crate::download::resume_download(std::path::Path::new(&root), &title, &url, &allowed)
+        let key = crate::storage::download_storage_name(&record)
+            .filter(|_| !record.storage_key.is_empty())
+            .ok_or_else(|| crate::CoreError::Storage("invalid download storage key".into()))?
+            .to_owned();
+        if revoked.is_null()
+            || !env
+                .is_instance_of(&revoked, "java/util/concurrent/atomic/AtomicBoolean")
+                .map_err(|_| download_revoked())?
+        {
+            return Err(download_revoked());
+        }
+        let root = std::path::Path::new(&root);
+        let mut access = JniDownloadAccess { env, revoked };
+        crate::download::resume_authorized_download(
+            root,
+            &key,
+            &url,
+            &allowed,
+            &mut access,
+            |total| {
+                record.total = total;
+                crate::storage::upsert_download(root, record)?;
+                Ok(())
+            },
+        )
     })
 }
 

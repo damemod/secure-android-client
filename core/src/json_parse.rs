@@ -111,12 +111,7 @@ pub(crate) fn detail(raw: &str, site: &SiteSpec) -> Result<Detail> {
             continue;
         }
         let label = text(node, site, "playerQuality", 16);
-        // The Android model represents quality with a signed Int.
-        let quality = label
-            .parse::<u32>()
-            .ok()
-            .filter(|v| *v <= i32::MAX as u32)
-            .unwrap_or(0);
+        let quality = Source::numeric_quality(&label);
         sources.push(Source {
             label,
             url,

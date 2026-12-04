@@ -6,6 +6,7 @@ import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
+import com.ygsandbox.secureclient.domain.usecase.DownloadAuthorization
 
 /** Domain boundary. Implementations must route network access through the
  * native core so every host is checked against the confirmed allowlist. */
@@ -48,18 +49,15 @@ interface ClientRepository {
 
     fun validateBridgeUrl(raw: String): String
 
-    /** Download only from [allowedHosts], the active plugin's media hosts
-     * already intersected with the user-confirmed domains by the caller. The
-     * native core re-checks the host on every range request, so this is the
-     * first gate, not the only one. The repo's app-private root is used;
-     * callers cannot redirect writes elsewhere. */
-    fun download(title: String, url: String, allowedHosts: List<String>): Long
+    /** Completes the app-private file and its offline record under the same
+     * revocation guard. The native core checks the exact host and the current
+     * [authorization] on every range. Revoked responses must not be stored. */
+    fun download(record: DownloadRecord, url: String, authorization: DownloadAuthorization)
     fun verifyFile(title: String): Long
 
     /** Offline library metadata. Playback paths are derived by the core from
      * the title; records never carry remote URLs. */
     fun loadDownloads(): List<DownloadRecord>
-    fun upsertDownload(record: DownloadRecord)
     fun removeDownload(title: String): List<DownloadRecord>
     fun mediaPath(title: String): String
 

@@ -9,6 +9,7 @@ import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
 import com.ygsandbox.secureclient.domain.store.DocumentCacheStore
+import com.ygsandbox.secureclient.domain.usecase.DownloadAuthorization
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
@@ -141,18 +142,14 @@ class ClientRepositoryImpl(
 
     override fun validateBridgeUrl(raw: String): String = native.validateBridgeUrlDecoded(raw)
 
-    override fun download(title: String, url: String, allowedHosts: List<String>): Long {
-        // allowedHosts is the active plugin's media hosts already intersected
-        // with user-confirmed domains. Fail closed if the caller supplies none;
-        // the native core independently re-checks every range request.
-        if (allowedHosts.isEmpty()) throw IllegalStateException("no confirmed media host")
-        return native.resumeDownloadDecoded(root, title, url, allowedHosts)
+    override fun download(record: DownloadRecord, url: String, authorization: DownloadAuthorization) {
+        require(authorization.allowedHosts.isNotEmpty()) { "no confirmed media host" }
+        native.resumeDownloadDecoded(root, record, url, authorization)
     }
 
     override fun verifyFile(title: String): Long = native.storageVerifyFile(root, title)
 
     override fun loadDownloads(): List<DownloadRecord> = native.storageLoadDownloads(root)
-    override fun upsertDownload(record: DownloadRecord) = native.storageUpsertDownload(root, record)
     override fun removeDownload(title: String): List<DownloadRecord> =
         native.storageRemoveDownload(root, title)
     override fun mediaPath(title: String): String = native.mediaPathDecoded(root, title)

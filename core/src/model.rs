@@ -23,6 +23,18 @@ pub struct Source {
     pub quality: u32,
 }
 
+impl Source {
+    /// Android decodes this field as a signed Int. Unrepresentable or
+    /// nonnumeric labels remain displayable but rank as unknown quality.
+    pub(crate) fn numeric_quality(label: &str) -> u32 {
+        label
+            .parse::<i32>()
+            .ok()
+            .and_then(|value| u32::try_from(value).ok())
+            .unwrap_or(0)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Detail {
     pub id: String,

@@ -292,7 +292,7 @@ fn media_probe_length(status: u16, range: Option<&str>, content_length: Option<&
 /// Fetch a playback range. JNI uses status and body; download-specific
 /// completeness checks belong to the separate download caller.
 pub fn fetch_range(url: &str, allowed: &[String], start: u64, end: u64) -> Result<DownloadRange> {
-    fetch_media_range(url, allowed, start, end, false)
+    fetch_media_range(url, allowed, start, end, false, || Ok(()))
 }
 
 pub type DownloadRange = (u16, Vec<u8>, u64, Option<String>);
@@ -302,8 +302,9 @@ pub(crate) fn fetch_download_range(
     allowed: &[String],
     start: u64,
     end: u64,
+    check: impl FnMut() -> Result<()>,
 ) -> Result<DownloadRange> {
-    fetch_media_range(url, allowed, start, end, true)
+    fetch_media_range(url, allowed, start, end, true, check)
 }
 
 pub(crate) fn strong_etag(value: &str) -> bool {
@@ -343,6 +344,7 @@ fn fetch_media_range(
     start: u64,
     end_inclusive: u64,
     download: bool,
+    mut check: impl FnMut() -> Result<()>,
 ) -> Result<DownloadRange> {
     assert_allowed(url, allowed)?;
     if end_inclusive < start {
@@ -365,7 +367,10 @@ fn fetch_media_range(
         .set("Sec-Fetch-Site", "cross-site")
         .set("Range", header.as_str())
         .set("Accept-Encoding", "identity");
-    let response = match request.call() {
+    check()?;
+    let response = request.call();
+    check()?;
+    let response = match response {
         Ok(r) => r,
         Err(ureq::Error::Status(416, response)) => {
             let total = if download {
