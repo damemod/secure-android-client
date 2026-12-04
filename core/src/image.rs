@@ -8,15 +8,19 @@ use crate::net;
 use crate::sanitize::clean_text;
 use crate::storage::confined_path;
 use sha2::{Digest, Sha256};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::SystemTime;
+
+static THUMBNAIL_WRITES: Mutex<()> = Mutex::new(());
 
 /// Refresh a file's modification time to `now` (or to an explicit instant in
 /// tests). Touching on a cache hit keeps LRU eviction honest: an often-read
 /// file must not look old just because it was fetched long ago.
 fn touch(path: &Path, when: SystemTime) -> std::io::Result<()> {
     let times = std::fs::FileTimes::new().set_modified(when);
-    std::fs::set_times(path, times)
+    std::fs::File::open(path)?.set_times(times)
 }
 
 const MAX_IMAGE: u64 = 5 * 1024 * 1024;
@@ -86,16 +90,35 @@ pub fn fetch_thumbnail(root: &Path, url: &str, allowed: &[String]) -> Result<Str
     }
     let name = image_name(&url, ext);
     let rel = format!("thumbs/{name}");
+    let _guard = THUMBNAIL_WRITES
+        .lock()
+        .map_err(|_| CoreError::Storage("thumbnail lock unavailable".into()))?;
     let path = image_path(root, &rel)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    // Atomic write: a reader never observes a half-written image file.
-    let tmp = path.with_extension(format!("{ext}.tmp"));
-    std::fs::write(&tmp, &bytes)?;
-    std::fs::rename(&tmp, &path)?;
+    publish_thumbnail(&path, &bytes)?;
     evict_old_thumbnails(root, Some(&path))?;
     Ok(rel)
+}
+
+// The writer lock makes the fixed temporary name exclusive. Remove an old
+// entry without following it, then use create_new to prevent aliasing a file.
+fn publish_thumbnail(path: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = path.with_added_extension("tmp");
+    match std::fs::remove_file(&tmp) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    file.write_all(bytes)?;
+    drop(file);
+    std::fs::rename(&tmp, path)?;
+    Ok(())
 }
 
 /// Keep the on-disk thumbnail cache bounded. When the directory holds more
@@ -114,7 +137,7 @@ fn evict_old_thumbnails(root: &Path, keep: Option<&Path>) -> Result<()> {
     }
     let all: Vec<_> = std::fs::read_dir(&dir)?
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
+        .filter(|e| e.path().is_file() && e.path().extension().is_none_or(|ext| ext != "tmp"))
         .map(|e| {
             let modified = e.metadata().and_then(|m| m.modified()).ok();
             (modified, e.path())
@@ -145,6 +168,9 @@ fn image_path(root: &Path, relative: &str) -> Result<PathBuf> {
 /// Remove cached thumbnails older than nothing on purge; the UI calls this
 /// when the image toggle is turned off so no local image data lingers.
 pub fn clear_thumbnails(root: &Path) -> Result<()> {
+    let _guard = THUMBNAIL_WRITES
+        .lock()
+        .map_err(|_| CoreError::Storage("thumbnail lock unavailable".into()))?;
     let dir = confined_path(root, "thumbs")?;
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
@@ -156,6 +182,22 @@ pub fn clear_thumbnails(root: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[cfg(unix)]
+    #[test]
+    fn thumbnail_publish_does_not_follow_existing_temporary_symlink() {
+        let base = std::env::temp_dir().join(format!("thumb-path-{}", std::process::id()));
+        let cache = base.join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        let image = cache.join("image.png");
+        let other = base.join("other");
+        std::fs::write(&other, b"unchanged").unwrap();
+        std::os::unix::fs::symlink(&other, image.with_added_extension("tmp")).unwrap();
+        publish_thumbnail(&image, b"thumbnail").unwrap();
+        assert_eq!(std::fs::read(&other).unwrap(), b"unchanged");
+        assert_eq!(std::fs::read(&image).unwrap(), b"thumbnail");
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn only_known_image_types_map_to_extension() {
@@ -199,7 +241,11 @@ mod tests {
         for i in 0..MAX_CACHED_THUMBS {
             std::fs::write(dir.join(format!("new_{i:03}.png")), b"x").unwrap();
         }
+        let pending = root.join("thumbs/pending.png.tmp");
+        std::fs::write(&pending, b"unpublished").unwrap();
         evict_old_thumbnails(&root, None).unwrap();
+        assert!(pending.exists());
+        std::fs::remove_file(pending).unwrap();
         let remaining: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())

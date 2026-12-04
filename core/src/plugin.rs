@@ -257,6 +257,11 @@ pub fn checksum(raw: &[u8]) -> String {
 
 /// Parse and validate in one step. Returns the manifest plus checksum.
 pub fn import_manifest(raw: &[u8]) -> Result<InstalledPlugin> {
+    if raw.len() > 256 * 1024 {
+        return Err(CoreError::PluginInvalid(
+            "manifest exceeds size limit".into(),
+        ));
+    }
     let mut manifest: PluginManifest = serde_json::from_slice(raw)?;
     // Sanitize every field that can reach the UI before it crosses JNI. A
     // plugin-controlled name with bidi/zero-width controls could otherwise
@@ -305,6 +310,18 @@ mod tests {
               }}
             }}"#
         )
+    }
+
+    #[test]
+    fn manifest_size_limit_applies_before_parsing() {
+        let mut raw = site_json("example.invalid").into_bytes();
+        raw.resize(256 * 1024, b' ');
+        assert!(import_manifest(&raw).is_ok());
+        raw.push(b' ');
+        assert!(matches!(
+            import_manifest(&raw),
+            Err(CoreError::PluginInvalid(_))
+        ));
     }
 
     #[test]

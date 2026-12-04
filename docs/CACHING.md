@@ -44,7 +44,7 @@ and commit logic lives in `AppViewModel.loadThumbnails`.
 `filesDir/doc_cache`, so an already-opened page (including detail) reopens with
 no network round-trip and works offline.
 
-- Key: `SHA-256(url + sorted allowlist + plugin checksum + connection mode +
+- Key: `SHA-256(cache format + url + sorted allowlist + plugin checksum + connection mode +
   relay url)`. The transport is bound in on purpose: markup supplied by a relay
   is replayed only while that same relay and mode are still selected. Switching
   to Direct or replacing the relay produces a new key, so bytes from an endpoint
@@ -81,9 +81,14 @@ Completed media files are stored as `<safe-title>.mp4` under `filesDir` via
 `storage::confined_path`. Downloads build into a sibling `<safe-title>.mp4.part`
 and are renamed onto the final name only on success, so a retry never destroys
 a complete copy. A partial (`.part`) download resumes with a Range request; a
-`.<name>.resume` sidecar records the URL digest, verified byte length and the
-first response's ETag, so the bytes are reused only for the same remote version
-— an unchanged-length resource swap restarts instead of being treated as done.
+`.resume` sidecar records the URL digest, verified byte length, a strong
+ETag, and the full length when the server reports it. A retry continues only
+when the server confirms that ETag before appending or completing the partial
+file. Older checkpoints without the total-length field restart from zero;
+completed files remain available. A source without a strong ETag can
+still be downloaded in one call; after an interruption it restarts at zero.
+Every partial response must match the requested offset and the received byte
+count. Removing a download also removes its partial file and checkpoint.
 Since no server-side expiry applies, files persist until the user removes them.
 Downloaded media links are direct and need no relay.
 

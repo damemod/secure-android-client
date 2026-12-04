@@ -216,9 +216,7 @@ pub fn upsert_download(root: &Path, record: DownloadRecord) -> Result<Vec<Downlo
 /// Remove a record and its app-private media file. Deletion goes through the
 /// same confined path used by the downloader, so a title cannot escape root.
 pub fn remove_download(root: &Path, title: &str) -> Result<Vec<DownloadRecord>> {
-    if let Ok(path) = crate::download::media_path(root, title) {
-        let _ = fs::remove_file(path);
-    }
+    crate::download::remove_files(root, title)?;
     let mut records = read_downloads(root)?;
     records.retain(|r| r.title != title);
     save_downloads(root, &records)?;

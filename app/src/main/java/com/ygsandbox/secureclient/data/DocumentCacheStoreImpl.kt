@@ -28,18 +28,17 @@ class DocumentCacheStoreImpl(context: Context) : DocumentCacheStore {
 
     override fun isEnabled(): Boolean = prefs.getBoolean(KEY_ENABLED, DEFAULT_ENABLED)
 
-    override fun setEnabled(value: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLED, value).apply()
+    override fun setEnabled(value: Boolean) = lock.withLock {
         if (!value) clear()
+        prefs.edit().putBoolean(KEY_ENABLED, value).apply()
     }
 
     override fun isRelayCacheShared(): Boolean = prefs.getBoolean(KEY_RELAY_SHARED, DEFAULT_RELAY_SHARED)
 
-    override fun setRelayCacheShared(value: Boolean) {
-        prefs.edit().putBoolean(KEY_RELAY_SHARED, value).apply()
-        // Key identity changes with this policy; purge so old-scheme entries
-        // cannot be replayed under the new semantics.
+    override fun setRelayCacheShared(value: Boolean) = lock.withLock {
+        // Key identity changes with this policy; purge before committing it.
         clear()
+        prefs.edit().putBoolean(KEY_RELAY_SHARED, value).apply()
     }
 
     /** Cache identity follows the user's relay-sharing policy:
@@ -53,6 +52,9 @@ class DocumentCacheStoreImpl(context: Context) : DocumentCacheStore {
      * manifest checksum binds markup to the parser that produced it. */
     override fun key(url: String, allowed: List<String>, options: FetchOptions, parserId: String): String {
         val identity = buildString {
+            // Retire entries written before native fetches rejected incomplete
+            // document responses. They expire through normal cache eviction.
+            append("complete-document-v2").append('\n')
             append(url).append('\n')
             allowed.toSortedSet().joinToString(",").let { append(it).append('\n') }
             append(parserId).append('\n')
@@ -80,7 +82,7 @@ class DocumentCacheStoreImpl(context: Context) : DocumentCacheStore {
 
     override fun get(key: String): String? = lock.withLock {
         val file = fileFor(key) ?: return null
-        if (!file.exists()) return null
+        if (!isEnabled() || !file.exists()) return null
         runCatching {
             val text = file.readText(Charsets.UTF_8)
             // Refresh mtime on read so eviction approximates LRU and a page the
@@ -96,7 +98,7 @@ class DocumentCacheStoreImpl(context: Context) : DocumentCacheStore {
         // A clear/disable that happened after this fetch captured its
         // generation advances the counter; discard the result instead of
         // re-publishing a page the user just purged.
-        if (requestGeneration != purgeGeneration) return@withLock Unit
+        if (!isEnabled() || requestGeneration != purgeGeneration) return@withLock Unit
         val file = fileFor(key) ?: return@withLock Unit
         runCatching {
             // Publish atomically: a reader never sees a partially written
@@ -113,8 +115,13 @@ class DocumentCacheStoreImpl(context: Context) : DocumentCacheStore {
         // Advance the boundary before deleting so any in-flight fetch's later
         // put is rejected, even if its delete races with ours.
         purgeGeneration++
-        root.listFiles()?.forEach { runCatching { it.delete() } }
-        Unit
+        if (!root.exists()) return@withLock
+        val files = root.listFiles() ?: throw java.io.IOException("Cannot list document cache")
+        for (file in files) {
+            if (!file.delete() && file.exists()) {
+                throw java.io.IOException("Cannot clear document cache")
+            }
+        }
     }
 
     private fun evictIfNeeded() {

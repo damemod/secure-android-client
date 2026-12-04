@@ -234,6 +234,14 @@ private fun BoxScope.PlayerChrome(
     onLock: () -> Unit,
     onUnlock: () -> Unit,
 ) {
+    val activity = LocalContext.current as? Activity
+    var landscape by remember { mutableStateOf(false) }
+    DisposableEffect(activity) {
+        val previousOrientation = activity?.requestedOrientation
+        onDispose {
+            if (previousOrientation != null) activity?.requestedOrientation = previousOrientation
+        }
+    }
     if (locked) {
         Box(
             Modifier
@@ -272,7 +280,14 @@ private fun BoxScope.PlayerChrome(
             onSpeed = onSpeed,
             onMute = onMute,
         )
-        FullscreenToggle()
+        FullscreenToggle(landscape) {
+            landscape = !landscape
+            activity?.requestedOrientation = if (landscape) {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_USER
+            }
+        }
     }
     // Left-edge strip: vertical drag maps to screen brightness, with the lock
     // button centred in the same strip. Drag detection ignores taps, so the
@@ -339,24 +354,9 @@ private fun PlayerOptionsMenu(
     }
 }
 
-/** Switches between portrait and landscape without recreating the Activity.
- * configChanges in the manifest keeps the ExoPlayer instance alive across the
- * rotation; the previous orientation is restored when the player closes. */
 @Composable
-private fun FullscreenToggle() {
-    val activity = LocalContext.current as? Activity
-    var landscape by remember { mutableStateOf(false) }
-    DisposableEffect(activity) {
-        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER }
-    }
-    IconButton(onClick = {
-        landscape = !landscape
-        activity?.requestedOrientation = if (landscape) {
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_USER
-        }
-    }) {
+private fun FullscreenToggle(landscape: Boolean, onToggle: () -> Unit) {
+    IconButton(onClick = onToggle) {
         Icon(
             imageVector = if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
             contentDescription = stringResource(if (landscape) R.string.exit_fullscreen else R.string.fullscreen),

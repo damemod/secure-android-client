@@ -6,9 +6,11 @@ use crate::net;
 use crate::sanitize::clean_text;
 use crate::storage::confined_path;
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 // Each range request carries fresh TLS/HTTP headers and a remote round trip.
 // A 1 MiB chunk meant ~33 sequential requests for a typical 30 MiB file on a
@@ -49,7 +51,41 @@ pub fn safe_folder(raw: &str) -> String {
 /// verifier and the UI-facing path query all agree on one naming rule.
 pub fn media_path(root: &Path, title: &str) -> Result<std::path::PathBuf> {
     let name = format!("{}.mp4", safe_folder(&clean_text(title, 60)));
-    confined_path(root, &name)
+    let path = confined_path(root, &name)?;
+    if root
+        .join(&name)
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_symlink())
+    {
+        return Err(CoreError::Storage(
+            "download destination cannot be a symlink".into(),
+        ));
+    }
+    Ok(path)
+}
+
+static ACTIVE_DOWNLOADS: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+struct DownloadGuard<'a>(&'a Path);
+
+impl<'a> DownloadGuard<'a> {
+    fn acquire(path: &'a Path) -> Result<Self> {
+        let mut active = ACTIVE_DOWNLOADS
+            .lock()
+            .map_err(|_| CoreError::Storage("download lock unavailable".into()))?;
+        if !active.insert(path.to_path_buf()) {
+            return Err(CoreError::Storage("download already in progress".into()));
+        }
+        Ok(Self(path))
+    }
+}
+
+impl Drop for DownloadGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut active) = ACTIVE_DOWNLOADS.lock() {
+            active.remove(self.0);
+        }
+    }
 }
 
 /// What a 416 (range-not-satisfiable) response means for local bytes.
@@ -68,7 +104,11 @@ enum Range416Decision {
     Fail,
 }
 
-fn decide_416(cursor: u64, total: u64, written_from_zero: bool) -> Range416Decision {
+fn decide_416(cursor: u64, total: u64, expected_total: u64) -> Range416Decision {
+    if total > 0 && expected_total > 0 && total != expected_total {
+        return Range416Decision::Restart;
+    }
+    let total = total.max(expected_total);
     if total > 0 && cursor == total {
         // Authoritative total matches the bytes we hold: truly complete.
         Range416Decision::Complete
@@ -79,13 +119,9 @@ fn decide_416(cursor: u64, total: u64, written_from_zero: bool) -> Range416Decis
     } else if total > 0 {
         // Local length disagrees with the current remote total: stale bytes.
         Range416Decision::Restart
-    } else if written_from_zero {
-        // Unknown total, but every byte up to `cursor` came from this session's
-        // 206 responses, so a 416 at `cursor` is the true EOF.
-        Range416Decision::Complete
     } else {
-        // Unknown total with reused stale bytes: cannot trust them.
-        Range416Decision::Restart
+        // Unknown total: the caller has already checked the prefix's version.
+        Range416Decision::Complete
     }
 }
 
@@ -94,7 +130,7 @@ fn decide_416(cursor: u64, total: u64, written_from_zero: bool) -> Range416Decis
 /// each 206 below the requested window while more bytes remain. When the total
 /// is unknown the caller keeps requesting until the origin answers 416.
 fn reached_total(cursor: u64, total: u64) -> bool {
-    total > 0 && cursor >= total
+    total > 0 && cursor == total
 }
 
 /// Whether another restart after an inconsistent 416 is allowed. Extracted so
@@ -103,25 +139,13 @@ fn may_restart(restarts: u32) -> bool {
     restarts < MAX_416_RESTARTS
 }
 
-/// Download one https resource into `root/<safe name>`. Existing bytes are
-/// reused: a Range request is sent for the remainder. Returns total size.
-/// Version marker carried in the sidecar: the ETag from the first range
-/// response. An origin that swaps the resource under the same URL usually
-/// changes the ETag, so a same-length replacement no longer passes as a
-/// resume — instead it restarts from zero. `None` origins fall back to the
-/// URL+length check (they expose no version to compare).
 type VersionTag = Option<String>;
 
-/// Save the resume boundary together with the remote version the bytes came
-/// from. Keeping the ETag prevents an unchanged-length resource swap from
-/// being blessed as a completed download.
-fn save_verified_length(path: &Path, url: &str, len: u64, version: &VersionTag) {
-    let fp = url_fingerprint(url);
-    let body = match version {
-        Some(tag) => format!("{} {} {}", fp, len, tag),
-        None => format!("{} {}", fp, len),
-    };
-    let _ = std::fs::write(resume_sidecar(path), body);
+fn save_verified_length(path: &Path, url: &str, len: u64, total: u64, version: &VersionTag) {
+    if let Some(tag) = version {
+        let body = format!("{} {len} {total} {tag}", url_fingerprint(url));
+        let _ = std::fs::write(resume_sidecar(path), body);
+    }
 }
 
 /// Download one https resource into `root/<safe name>`. The download is built
@@ -135,36 +159,43 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
         return Err(CoreError::HostNotAllowed(url.to_string()));
     }
     let final_path = media_path(root, title)?;
-    let path = part_path(&final_path);
-    let (existing, trusted, initial_version) = reusable_prefix(&path, url)?;
+    resume_with(&final_path, url, |start, end| {
+        net::fetch_download_range(url, allowed, start, end)
+    })
+}
+
+fn resume_with(
+    final_path: &Path,
+    url: &str,
+    mut fetch: impl FnMut(u64, u64) -> Result<net::DownloadRange>,
+) -> Result<u64> {
+    let _guard = DownloadGuard::acquire(final_path)?;
+    let path = part_path(final_path);
+    for sibling in [&path, &resume_sidecar(&path)] {
+        if sibling.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+            return Err(CoreError::Storage(
+                "download workspace cannot be a symlink".into(),
+            ));
+        }
+    }
+    let (existing, mut expected_total, initial_version) = reusable_prefix(&path, url)?;
     let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
     let mut cursor = existing;
-    // Every byte in [0, cursor) is app-verified: written this call or covered
-    // by a matching sidecar. An empty file or a verified resume both qualify;
-    // an untrusted prefix was already discarded by reusable_prefix().
-    let mut written_from_zero = existing == 0 || trusted;
-    let mut version: VersionTag = initial_version;
-    // Bound the loop: an origin dribbling tiny 206 bodies, or flip-flopping on
-    // range metadata, cannot keep the download alive without limit. A restart
-    // is permitted once, to salvage a stale file, then any further mismatch
-    // fails instead of deleting and refetching forever.
-    let mut restarts = 0u32;
+    let mut version = initial_version;
     let mut requests = 0u32;
+    let mut restarts = 0;
     loop {
         requests = requests.saturating_add(1);
         if requests > MAX_RANGE_REQUESTS {
             // Keep the partial file: the budget bounds ONE call, not the whole
-            // download. Deleting here would restart a large media file from zero
-            // on the next call and hit the same ceiling again forever. Every
-            // byte on disk came from allowlisted, verified range responses, so
-            // resuming from the existing length is safe. Persist that verified
-            // boundary so the next call trusts these bytes across the call.
-            save_verified_length(&path, url, cursor, &version);
+            // download. Save a boundary if the source provided a strong ETag,
+            // so a later call can check the version and continue.
+            save_verified_length(&path, url, cursor, expected_total, &version);
             drop(file);
             return Err(CoreError::Network("too many range requests".into()));
         }
         let end = cursor.saturating_add(CHUNK).saturating_sub(1);
-        let fetched = net::fetch_range(url, allowed, cursor, end);
+        let fetched = fetch(cursor, end);
         let (status, bytes, total, etag) = match fetched {
             Ok(f) => f,
             Err(e) => {
@@ -173,18 +204,17 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                 // trusted prefix and refetches from zero forever on a flaky
                 // origin. Offset zero has nothing worth saving.
                 if cursor > 0 {
-                    save_verified_length(&path, url, cursor, &version);
+                    save_verified_length(&path, url, cursor, expected_total, &version);
                 }
                 drop(file);
                 return Err(e);
             }
         };
-        // First authoritative ETag pins the version for the whole download. A
-        // later response disagreeing means the resource changed mid-download:
-        // restart instead of splicing two versions into one file.
-        if version.is_none() {
+        // Only ranges for the same representation may extend or complete an
+        // existing prefix. A full 200 replaces it and needs no comparison.
+        if cursor == 0 {
             version = etag.clone();
-        } else if etag.is_some() && etag != version {
+        } else if matches!(status, 206 | 416) && etag != version {
             if !may_restart(restarts) {
                 drop(file);
                 let _ = std::fs::remove_file(&path);
@@ -197,14 +227,19 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
             drop(file);
             std::fs::remove_file(&path)?;
             clear_verified_length(&path);
-            version = etag;
+            version = None;
             file = OpenOptions::new().create(true).append(true).open(&path)?;
             cursor = 0;
-            written_from_zero = true;
+            expected_total = 0;
             continue;
         }
+        if total > 0 && expected_total > 0 && total != expected_total && status == 206 {
+            return Err(CoreError::Network(
+                "resource length changed during download".into(),
+            ));
+        }
         match status {
-            416 => match decide_416(cursor, total, written_from_zero) {
+            416 => match decide_416(cursor, total, expected_total) {
                 Range416Decision::Complete => break,
                 Range416Decision::Fail => {
                     drop(file);
@@ -215,8 +250,8 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                     ));
                 }
                 Range416Decision::Restart => {
-                    // Local length disagrees with the current remote total (or
-                    // unknown total with reused bytes): discard and restart —
+                    // Local length disagrees with the current remote total:
+                    // discard and restart —
                     // but only once. A second mismatch means the origin cannot
                     // be trusted to complete this file; fail instead of
                     // deleting and refetching on every subsequent 416.
@@ -234,7 +269,7 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                     clear_verified_length(&path);
                     file = OpenOptions::new().create(true).append(true).open(&path)?;
                     cursor = 0;
-                    written_from_zero = true;
+                    expected_total = 0;
                 }
             },
             200 => {
@@ -257,17 +292,19 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                 break;
             }
             206 => {
-                if bytes.is_empty() {
-                    break;
-                }
                 file.write_all(&bytes)?;
                 cursor += bytes.len() as u64;
-                if reached_total(cursor, total) {
+                if total > 0 {
+                    expected_total = total;
+                }
+                if cursor > expected_total && expected_total > 0 {
+                    return Err(CoreError::Network("range exceeded resource length".into()));
+                }
+                if reached_total(cursor, expected_total) {
                     break;
                 }
                 // No authoritative total: a short body is NOT proof of EOF.
-                // Keep requesting until the origin answers 416, which our
-                // written_from_zero flag then interprets as the real end.
+                // Keep requesting until a consistent 416 establishes EOF.
             }
             other => {
                 drop(file);
@@ -276,6 +313,9 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
                 return Err(CoreError::Network(format!("unexpected status {other}")));
             }
         }
+    }
+    if cursor == 0 {
+        return Err(CoreError::Network("empty download".into()));
     }
     file.flush()?;
     drop(file);
@@ -286,7 +326,7 @@ pub fn resume_download(root: &Path, title: &str, url: &str, allowed: &[String]) 
     // Publish atomically: the final path switches from the old copy to the
     // complete new one in a single rename. A concurrent reader sees either the
     // whole previous file or the whole new file, never a partial replacement.
-    std::fs::rename(&path, &final_path)?;
+    std::fs::rename(&path, final_path)?;
     Ok(cursor)
 }
 
@@ -301,31 +341,35 @@ fn fs_metadata_len(path: &Path) -> Result<u64> {
 /// this, unverified bytes would be mixed with fresh ranges and then blessed by
 /// save_verified_length at the request limit, so a later call would treat a
 /// bogus prefix as trusted.
-fn reusable_prefix(path: &Path, url: &str) -> Result<(u64, bool, VersionTag)> {
-    if !path.exists() {
-        return Ok((0, false, None));
-    }
-    match verified_length(path, url) {
-        Some((len, version)) => Ok((len, true, version)),
+fn reusable_prefix(path: &Path, url: &str) -> Result<(u64, u64, VersionTag)> {
+    let trusted = verified_length(path, url);
+    // Consume the marker before changing any bytes. Losing power or failing
+    // to remove a stale marker must never let it describe a replacement file.
+    remove_if_present(&resume_sidecar(path))?;
+    match trusted {
+        Some(checkpoint) => Ok(checkpoint),
         None => {
-            drop(std::fs::remove_file(path));
-            clear_verified_length(path);
-            Ok((0, false, None))
+            remove_if_present(path)?;
+            Ok((0, 0, None))
         }
     }
 }
 
-/// Sidecar next to a download: the byte count this app verified for a given
-/// URL. It lets a partial file resume trust across calls, so an unknown-total
-/// origin can be completed over several budget-bounded calls. The URL digest
-/// prevents a file from being trusted after the source URL changes.
+/// Sidecar records the URL, byte count, expected total and strong validator.
 fn resume_sidecar(path: &Path) -> std::path::PathBuf {
     let mut p = path.to_path_buf();
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("download");
-    p.set_file_name(format!(".{}.resume", name));
+    let marker = format!(".{name}.resume");
+    // The title is bounded in characters; an all-emoji title can still put
+    // the marker over the Android filesystem's 255-byte component limit.
+    p.set_file_name(if marker.len() <= 255 {
+        marker
+    } else {
+        format!(".{}.resume", hex::encode(Sha256::digest(name.as_bytes())))
+    });
     p
 }
 
@@ -346,25 +390,43 @@ fn url_fingerprint(url: &str) -> String {
     hex::encode(digest)
 }
 
-/// A sidecar is trusted only if it parses to (`fingerprint`, `len`[, `etag`])
-/// AND the media file currently holds exactly `len` bytes. Any mismatch means
-/// the bytes may be foreign, so they are treated as untrusted and restarted.
-/// The optional ETag identifies the remote version those bytes came from.
-fn verified_length(path: &Path, url: &str) -> Option<(u64, VersionTag)> {
+/// A checkpoint must match the URL and exact file size and carry a strong ETag.
+fn verified_length(path: &Path, url: &str) -> Option<(u64, u64, VersionTag)> {
     let raw = std::fs::read_to_string(resume_sidecar(path)).ok()?;
-    let mut parts = raw.trim().splitn(3, ' ');
+    let mut parts = raw.trim().splitn(4, ' ');
     let fingerprint = parts.next()?;
     let len: u64 = parts.next()?.parse().ok()?;
-    let version = parts.next().filter(|v| !v.is_empty()).map(str::to_string);
+    // An older checkpoint did not preserve a known total and cannot prove
+    // completeness on retry. Treat its partial bytes as unverified.
+    let total: u64 = parts.next()?.parse().ok()?;
+    let version = Some(parts.next().filter(|v| net::strong_etag(v))?.to_owned());
     if fingerprint != url_fingerprint(url) {
         return None;
     }
     let actual = fs_metadata_len(path).ok()?;
-    if actual == len {
-        Some((len, version))
+    if actual == len && len > 0 && (total == 0 || len <= total) {
+        Some((len, total, version))
     } else {
         None
     }
+}
+
+fn remove_if_present(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub(crate) fn remove_files(root: &Path, title: &str) -> Result<()> {
+    let final_path = media_path(root, title)?;
+    let _guard = DownloadGuard::acquire(&final_path)?;
+    let partial = part_path(&final_path);
+    remove_if_present(&resume_sidecar(&partial))?;
+    remove_if_present(&resume_sidecar(&final_path))?; // legacy marker
+    remove_if_present(&partial)?;
+    remove_if_present(&final_path)
 }
 
 fn clear_verified_length(path: &Path) {
@@ -391,6 +453,39 @@ pub fn verify_file(root: &Path, title: &str) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn active_download_excludes_writes_and_removal_for_same_destination() {
+        let root = std::env::temp_dir().join(format!("dl-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let target = media_path(&root, "clip").unwrap();
+        let guard = DownloadGuard::acquire(&target).unwrap();
+        assert!(
+            resume_with(&target, "https://example.invalid/clip", |_, _| {
+                panic!("another writer must not start");
+            })
+            .is_err()
+        );
+        assert!(crate::storage::remove_download(&root, "clip").is_err());
+        assert!(DownloadGuard::acquire(&media_path(&root, "other").unwrap()).is_ok());
+        drop(guard);
+        assert!(DownloadGuard::acquire(&target).is_ok());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn download_paths_do_not_alias_other_files_in_the_same_root() {
+        let root = std::env::temp_dir().join(format!("dl-alias-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let other = root.join("settings.json");
+        std::fs::write(&other, b"settings").unwrap();
+        std::os::unix::fs::symlink(&other, root.join("clip.mp4")).unwrap();
+        assert!(media_path(&root, "clip").is_err());
+        assert!(crate::storage::remove_download(&root, "clip").is_err());
+        assert_eq!(std::fs::read(&other).unwrap(), b"settings");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn unsafe_title_is_confined() {
@@ -426,26 +521,18 @@ mod tests {
     #[test]
     fn a_416_completes_only_when_local_length_matches_remote_total() {
         assert_eq!(
-            decide_416(3 * 1024, 3 * 1024, false),
+            decide_416(3 * 1024, 3 * 1024, 0),
             Range416Decision::Complete
         );
         // Local file longer than the shortened remote resource: stale, restart.
-        assert_eq!(
-            decide_416(5 * 1024, 3 * 1024, false),
-            Range416Decision::Restart
-        );
+        assert_eq!(decide_416(5 * 1024, 3 * 1024, 0), Range416Decision::Restart);
         // Local file shorter than the remote total: incomplete, restart.
-        assert_eq!(
-            decide_416(2 * 1024, 3 * 1024, false),
-            Range416Decision::Restart
-        );
+        assert_eq!(decide_416(2 * 1024, 3 * 1024, 0), Range416Decision::Restart);
         // Unknown total, bytes written this session: a 416 is the true EOF.
-        assert_eq!(decide_416(3 * 1024, 0, true), Range416Decision::Complete);
-        // Unknown total over reused bytes: cannot trust, restart.
-        assert_eq!(decide_416(3 * 1024, 0, false), Range416Decision::Restart);
+        assert_eq!(decide_416(3 * 1024, 0, 0), Range416Decision::Complete);
         // Offset zero refused: nothing to restart from, fail.
-        assert_eq!(decide_416(0, 0, true), Range416Decision::Fail);
-        assert_eq!(decide_416(0, 3 * 1024, false), Range416Decision::Fail);
+        assert_eq!(decide_416(0, 0, 0), Range416Decision::Fail);
+        assert_eq!(decide_416(0, 3 * 1024, 0), Range416Decision::Fail);
     }
 
     // A stale file is salvaged by one restart; a second inconsistent 416 must
@@ -468,7 +555,7 @@ mod tests {
         // No file at all: start from zero, nothing to trust.
         assert_eq!(
             reusable_prefix(&path, "https://a.example/v").unwrap(),
-            (0, false, None)
+            (0, 0, None)
         );
 
         // A file with no matching sidecar is foreign/untrusted: it is deleted
@@ -476,20 +563,18 @@ mod tests {
         std::fs::write(&path, b"foreign-bytes").unwrap();
         assert_eq!(
             reusable_prefix(&path, "https://a.example/v").unwrap(),
-            (0, false, None)
+            (0, 0, None)
         );
         assert!(!path.exists());
 
         // A file whose sidecar matches this URL and length is app-verified and
-        // reused; written_from_zero must then be true so an unknown-total 416
-        // can complete it. Its ETag version is restored too.
+        // reused only when the next response confirms its restored ETag.
         std::fs::write(&path, b"verified-bytes").unwrap();
-        let tag = Some("v1".to_string());
-        save_verified_length(&path, "https://a.example/v", 14, &tag);
-        let (len, trusted, restored_tag) = reusable_prefix(&path, "https://a.example/v").unwrap();
-        assert_eq!((len, trusted), (14, true));
+        let tag = Some(r#""v1""#.to_string());
+        save_verified_length(&path, "https://a.example/v", 14, 0, &tag);
+        let (len, total, restored_tag) = reusable_prefix(&path, "https://a.example/v").unwrap();
+        assert_eq!((len, total), (14, 0));
         assert_eq!(restored_tag, tag);
-        assert!(len == 0 || trusted); // written_from_zero invariant
 
         clear_verified_length(&path);
         let _ = std::fs::remove_dir_all(&root);
@@ -507,12 +592,20 @@ mod tests {
         // No sidecar: existing bytes are untrusted.
         assert_eq!(verified_length(&path, "https://a.example/v"), None);
 
-        let tag = Some("etag-1".to_string());
-        save_verified_length(&path, "https://a.example/v", 10, &tag);
+        // Old sidecars carry no total and must fail closed on retry.
+        std::fs::write(
+            resume_sidecar(&path),
+            format!(r#"{} 10 "etag-1""#, url_fingerprint("https://a.example/v")),
+        )
+        .unwrap();
+        assert_eq!(verified_length(&path, "https://a.example/v"), None);
+
+        let tag = Some(r#""etag-1""#.to_string());
+        save_verified_length(&path, "https://a.example/v", 10, 20, &tag);
         // Right URL, length and version: trusted across calls with its ETag.
         assert_eq!(
             verified_length(&path, "https://a.example/v"),
-            Some((10, tag.clone()))
+            Some((10, 20, tag.clone()))
         );
         // Different URL at the same length: not trusted (source changed).
         assert_eq!(verified_length(&path, "https://b.example/v"), None);
@@ -523,6 +616,166 @@ mod tests {
 
         clear_verified_length(&path);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn interrupted_replacement_keeps_old_copy_and_only_resumes_matching_etag() {
+        for (case, next_tag) in [
+            ("same", Some(r#""v1""#)),
+            ("changed", Some(r#""v2""#)),
+            ("missing", None),
+        ] {
+            let root =
+                std::env::temp_dir().join(format!("dl-replace-{}-{case}", std::process::id()));
+            std::fs::create_dir_all(&root).unwrap();
+            let path = media_path(&root, "clip").unwrap();
+            std::fs::write(&path, b"previous copy").unwrap();
+            let url = "https://example.invalid/clip";
+            let v1 = Some(r#""v1""#.to_owned());
+            let result = resume_with(&path, url, |start, _| match start {
+                0 => Ok((206, b"abc".to_vec(), 0, v1.clone())),
+                3 => Err(CoreError::Network("interrupted".into())),
+                _ => panic!("unexpected request offset: {start}"),
+            });
+            assert!(result.is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), b"previous copy");
+
+            let mut offsets = Vec::new();
+            let len = resume_with(&path, url, |start, _| {
+                offsets.push(start);
+                match start {
+                    3 => Ok((416, vec![], 3, next_tag.map(str::to_owned))),
+                    0 => Ok((200, b"new".to_vec(), 0, None)),
+                    _ => panic!("unexpected request offset: {start}"),
+                }
+            })
+            .unwrap();
+            assert_eq!(len, 3);
+            if next_tag == v1.as_deref() {
+                assert_eq!(offsets, [3]);
+                assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+            } else {
+                assert_eq!(offsets, [3, 0]);
+                assert_eq!(std::fs::read(&path).unwrap(), b"new");
+            }
+            assert!(!resume_sidecar(&part_path(&path)).exists());
+            assert!(!part_path(&path).exists());
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn unknown_length_416_cannot_complete_below_previously_reported_total() {
+        let root = std::env::temp_dir().join(format!("dl-total-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = media_path(&root, "clip").unwrap();
+        let mut offsets = Vec::new();
+        let result = resume_with(&path, "https://example.invalid/clip", |start, _| {
+            offsets.push(start);
+            match start {
+                0 => Ok((206, b"abc".to_vec(), 6, None)),
+                3 => Ok((416, Vec::new(), 0, None)),
+                _ => panic!("unexpected request offset: {start}"),
+            }
+        });
+        assert!(result.is_err());
+        assert_eq!(offsets, [0, 3, 0, 3]);
+        assert!(!path.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn retry_does_not_publish_a_prefix_under_inconsistent_416() {
+        for reported_total in [0, 3] {
+            let root = std::env::temp_dir().join(format!(
+                "dl-retry-total-{}-{reported_total}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&root).unwrap();
+            let path = media_path(&root, "clip").unwrap();
+            std::fs::write(&path, b"original").unwrap();
+            let url = "https://example.invalid/clip";
+            let tag = Some(r#""v1""#.to_owned());
+            assert!(resume_with(&path, url, |start, _| match start {
+                0 => Ok((206, b"abc".to_vec(), 6, tag.clone())),
+                3 => Err(CoreError::Network("interrupted".into())),
+                _ => panic!("unexpected offset: {start}"),
+            })
+            .is_err());
+
+            let mut offsets = Vec::new();
+            let len = resume_with(&path, url, |start, _| {
+                offsets.push(start);
+                match start {
+                    3 => Ok((416, vec![], reported_total, tag.clone())),
+                    0 => {
+                        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+                        Ok((200, b"abcdef".to_vec(), 0, None))
+                    }
+                    _ => panic!("unexpected offset: {start}"),
+                }
+            })
+            .unwrap();
+            assert_eq!(offsets, [3, 0]);
+            assert_eq!(len, 6);
+            assert_eq!(std::fs::read(&path).unwrap(), b"abcdef");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn retry_appends_a_206_only_when_its_etag_matches() {
+        for has_etag in [true, false] {
+            let root = std::env::temp_dir()
+                .join(format!("dl-retry-206-{}-{has_etag}", std::process::id()));
+            std::fs::create_dir_all(&root).unwrap();
+            let path = media_path(&root, "clip").unwrap();
+            let url = "https://example.invalid/clip";
+            let tag = Some(r#""v1""#.to_owned());
+            assert!(resume_with(&path, url, |start, _| match start {
+                0 => Ok((206, b"abc".to_vec(), 6, tag.clone())),
+                3 => Err(CoreError::Network("interrupted".into())),
+                _ => panic!("unexpected offset: {start}"),
+            })
+            .is_err());
+
+            let len = resume_with(&path, url, |start, _| match start {
+                3 if has_etag => Ok((206, b"def".to_vec(), 0, tag.clone())),
+                3 => Ok((206, b"bad".to_vec(), 6, None)),
+                0 if !has_etag => Ok((200, b"abcdef".to_vec(), 0, None)),
+                _ => panic!("unexpected offset: {start}"),
+            })
+            .unwrap();
+            assert_eq!(len, 6);
+            assert_eq!(std::fs::read(&path).unwrap(), b"abcdef");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn missing_partial_and_user_removal_retire_checkpoints() {
+        let root = std::env::temp_dir().join(format!("dl-remove-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let final_path = media_path(&root, "clip").unwrap();
+        let partial = part_path(&final_path);
+        let marker = resume_sidecar(&partial);
+        let url = "https://example.invalid/clip";
+        let v1 = Some(r#""v1""#.to_owned());
+        save_verified_length(&partial, url, 3, 0, &v1);
+        assert!(marker.exists());
+        assert_eq!(reusable_prefix(&partial, url).unwrap(), (0, 0, None));
+        assert!(!marker.exists());
+
+        std::fs::write(&final_path, b"complete").unwrap();
+        std::fs::write(&partial, b"new").unwrap();
+        save_verified_length(&partial, url, 3, 0, &v1);
+        let legacy_marker = final_path.with_file_name(".clip.mp4.resume");
+        std::fs::write(&legacy_marker, b"obsolete").unwrap();
+        crate::storage::remove_download(&root, "clip").unwrap();
+        for path in [final_path, partial, marker, legacy_marker] {
+            assert!(!path.exists(), "{path:?} survived removal");
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     // A short 206 must not end the download while Content-Range reports more.

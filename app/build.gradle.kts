@@ -70,6 +70,11 @@ android {
 }
 
 dependencies {
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("Earlier releases are affected by GHSA-xxph-c9ww-hj94")
+        }
+    }
     implementation(platform("androidx.compose:compose-bom:2026.02.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
@@ -90,5 +95,4 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("androidx.media3:media3-datasource:1.4.1")
 
-    debugImplementation("androidx.compose.ui:ui-tooling")
 }

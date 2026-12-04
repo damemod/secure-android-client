@@ -61,8 +61,7 @@ class ClientRepositoryImpl(
      * the entry is bound to the exact url + allowlist + manifest checksum that
      * produced it. Any actual fetch still goes through the native core, which
      * independently re-checks the confirmed domains on every request. The
-     * transport (direct/relay) is intentionally not part of the key, so a page
-     * fetched over relay reopens over direct or fully offline. */
+     * cache key includes the user-selected transport and relay sharing policy. */
     private fun loadHtml(
         url: String,
         allowed: List<String>,
@@ -70,8 +69,9 @@ class ClientRepositoryImpl(
         parserId: String,
         bypassCache: Boolean = false,
     ): String {
-        val cache = docCache?.takeIf { it.isEnabled() }
-        if (cache == null) {
+        val cache = docCache
+        val generation = cache?.currentGeneration()
+        if (cache == null || generation == null || !cache.isEnabled()) {
             return native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
         }
         val key = cache.key(url, allowed, options, parserId)
@@ -82,7 +82,6 @@ class ClientRepositoryImpl(
         // back under the same key, so the next offline open sees current data.
         // Capture the purge boundary before fetching: if a clear/disable wins
         // the race, put() drops the result instead of reviving a purged page.
-        val generation = cache.currentGeneration()
         val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
         cache.put(key, html, generation)
         return html

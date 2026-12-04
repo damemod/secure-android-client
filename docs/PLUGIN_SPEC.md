@@ -91,7 +91,7 @@ real endpoint. Replace it with a provider you control before importing.
 
 ## Validation and import
 
-1. JSON parses; unknown fields at any object level are rejected.
+1. Manifest input is limited to 256 KiB. JSON must parse, and unknown fields at any object level are rejected.
 2. Every field passes the type and length limits above.
 3. Selector subset validator passes for every rule.
 4. A SHA-256 checksum is computed over the canonical manifest bytes and stored
