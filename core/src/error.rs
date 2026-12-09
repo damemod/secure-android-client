@@ -34,6 +34,8 @@ pub enum CoreError {
 
     #[error("offline download storage limit reached")]
     DownloadStorageLimit,
+    #[error("source registry exceeds size limit")]
+    RegistryCapacity,
 
     #[error("storage: {0}")]
     Storage(String),

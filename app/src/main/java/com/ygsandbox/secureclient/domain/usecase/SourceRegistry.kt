@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 /** The registry was readable, but assigning persistent identities failed. */
 internal data class SourceIdentitySummary(val count: Int, val names: List<String>)
 
-internal class SourceIdentityWriteException(val summary: SourceIdentitySummary, cause: Exception) :
+internal class SourceIdentityWriteException(val summary: SourceIdentitySummary, cause: Exception, val capacity: Boolean = false) :
     IllegalStateException("source installation identities could not be saved", cause)
 
 /** The process owner of installed sources and all permits derived from them. */
@@ -71,7 +71,7 @@ class SourceRegistry(
         if (before == null) {
             val loaded = try { read().toList() } catch (e: Exception) {
                 if (e !is CancellationException) {
-                    val migration = (e as? SourceIdentityWriteException)?.summary
+                    val migration = (e as? SourceIdentityWriteException)?.takeUnless { it.capacity }?.summary
                     failedInitialRead.value = migration == null && recovery != null
                     failedIdentityWrite.value = migration
                 }
@@ -109,7 +109,7 @@ class SourceRegistry(
         val updated = next.associateBy { it.manifest.id }
         val changed = (old.keys + updated.keys).filterTo(mutableSetOf()) { old[it] !== updated[it] }
         val change = Pending(next.toList(), changed)
-        owners.removeAll { it.isClosed() }
+        owners.removeAll { it.isDrained() }
         changed.forEach { id -> owners.forEach { it.revoke(id) } }
         pending = change
         save(change.next)
@@ -141,7 +141,7 @@ class SourceRegistry(
             // readback discovers that the replacement was published.
             if (recovered.plugins.none { it === plugin }) return@withLock null
         }
-        owners.removeAll { it.isClosed() }
+        owners.removeAll { it.isDrained() }
         if (owner.isClosed()) return@withLock null
         owners += owner
         owner.issue(plugin.manifest.id, hosts)

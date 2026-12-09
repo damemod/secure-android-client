@@ -14,6 +14,7 @@ fn encode<T: serde::Serialize>(value: &crate::Result<T>) -> String {
         Err(crate::CoreError::FullMediaResponseTooLarge) => serde_json::json!({
             "ok": false, "code": "media_range_required", "error": "full media response exceeded read cap"
         }).to_string(),
+        Err(crate::CoreError::RegistryCapacity) => serde_json::json!({"ok":false,"code":"registry_capacity","error":"source registry exceeds size limit"}).to_string(),
         Err(crate::CoreError::DownloadStorageLimit) =>
             serde_json::json!({"ok": false, "code": "download_storage_limit", "error": "offline download storage limit reached"}).to_string(),
         Err(crate::CoreError::HtmlWorkLimit) =>

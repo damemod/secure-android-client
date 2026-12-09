@@ -143,6 +143,14 @@ fn read_legacy_id_set(root: &Path, file_name: &str) -> Result<Option<BTreeSet<St
     Ok(Some(ids))
 }
 
+fn oversized_legacy_ids(root: &Path, name: &str) -> Result<Option<BTreeSet<String>>> {
+    let path = confined_path(root, name)?;
+    if open_regular_file(&path)?.is_some_and(|(_, m)| m.len() > LOCAL_JSON_BYTES) {
+        return read_legacy_id_set(root, name);
+    }
+    Ok(None)
+}
+
 /// Recover watched IDs from an oversized legacy `watched.json` without
 /// truncating the original file. Callers decide when to persist a new compact
 /// file; until then normal readers continue to reject the oversized legacy
@@ -350,7 +358,7 @@ pub fn save_settings(root: &Path, settings: &Settings) -> Result<()> {
 }
 
 const SOURCE_REGISTRY: &str = "source-registry.json";
-const REGISTRY_BYTES: u64 = 8 * 1024 * 1024;
+const REGISTRY_BYTES: u64 = 12 * 1024 * 1024;
 static SOURCE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -489,9 +497,7 @@ fn persist_registry(path: &Path, plugins: &[InstalledPlugin]) -> Result<()> {
         plugins,
     })?;
     if raw.len() as u64 > REGISTRY_BYTES {
-        return Err(CoreError::Storage(
-            "source registry exceeds size limit".into(),
-        ));
+        return Err(CoreError::RegistryCapacity);
     }
     atomic_write_with(path, |file| file.write_all(&raw))?;
     Ok(())
@@ -547,7 +553,7 @@ pub fn load_plugins(root: &Path) -> Result<Vec<InstalledPlugin>> {
             ));
         }
         size += serde_json::to_vec(&p)?.len() + usize::from(!plugins.is_empty());
-        if size as u64 > REGISTRY_BYTES {
+        if size as u64 > LOCAL_JSON_BYTES {
             return Err(CoreError::Storage("legacy library exceeds active registry capacity; preserve plugins.json and recover manifests with recover-plugins".into()));
         }
         plugins.push(p);
@@ -619,7 +625,10 @@ fn legacy_favorites(root: &Path) -> Result<LegacyFavorites> {
     if let Some(state) = read_json(&path)? {
         return Ok(state);
     }
-    let ids = favorite_set(root)?;
+    let ids = match oversized_legacy_ids(root, "favorites.json")? {
+        Some(ids) => ids,
+        None => favorite_set(root)?,
+    };
     let cards = load_cards(root, "favorites")?
         .into_iter()
         .filter(|c| ids.contains(&card_identity(c)))
@@ -680,22 +689,38 @@ fn valid_ledger_generation(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
 }
 
-fn read_generation_ledger(root: &Path) -> Result<BTreeMap<String, String>> {
-    let entries: Option<BTreeMap<String, String>> = read_json(&generation_ledger_path(root)?)?;
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum GenerationEntry {
+    Version(DownloadRecord),
+    Legacy(String),
+}
+impl GenerationEntry {
+    fn generation(&self) -> &str {
+        match self {
+            Self::Version(r) => &r.generation,
+            Self::Legacy(g) => g,
+        }
+    }
+}
+
+fn read_generation_ledger(root: &Path) -> Result<BTreeMap<String, GenerationEntry>> {
+    let entries: Option<BTreeMap<String, GenerationEntry>> =
+        read_json(&generation_ledger_path(root)?)?;
     let Some(entries) = entries else {
         return Ok(BTreeMap::new());
     };
     if entries.len() > 200
         || entries
             .iter()
-            .any(|(key, value)| key.is_empty() || !valid_ledger_generation(value))
+            .any(|(key, value)| key.is_empty() || !valid_ledger_generation(value.generation()))
     {
         return Err(CoreError::Storage("invalid generation ledger".into()));
     }
     Ok(entries)
 }
 
-fn write_generation_ledger(root: &Path, entries: &BTreeMap<String, String>) -> Result<()> {
+fn write_generation_ledger(root: &Path, entries: &BTreeMap<String, GenerationEntry>) -> Result<()> {
     let path = generation_ledger_path(root)?;
     if entries.is_empty() {
         if path.exists() {
@@ -719,15 +744,21 @@ pub(crate) fn remember_generations(root: &Path, records: &[DownloadRecord]) -> R
     for record in records {
         if valid_ledger_generation(&record.generation) {
             if let Some(key) = download_storage_name(record) {
-                entries.insert(key.to_owned(), record.generation.clone());
+                entries.insert(key.to_owned(), GenerationEntry::Version(record.clone()));
             }
         }
     }
     if entries.len() > 200 {
-        // `records` is ordered oldest first, so dropping from the front matches
-        // the index's own 200-entry eviction.
-        let excess = entries.len() - 200;
-        entries = entries.into_iter().skip(excess).collect();
+        let live: BTreeSet<_> = records.iter().filter_map(download_storage_name).collect();
+        let mut spare =
+            200usize.saturating_sub(entries.keys().filter(|k| live.contains(k.as_str())).count());
+        entries.retain(|key, _| {
+            live.contains(key.as_str()) || {
+                let keep = spare > 0;
+                spare = spare.saturating_sub(1);
+                keep
+            }
+        });
     }
     write_generation_ledger(root, &entries)
 }
@@ -736,6 +767,7 @@ pub(crate) fn remember_generations(root: &Path, records: &[DownloadRecord]) -> R
 /// Returns true only when bytes changed so callers avoid a redundant write on
 /// a healthy store.
 pub(crate) fn restore_generations(root: &Path, records: &mut [DownloadRecord]) -> Result<bool> {
+    settle_generation_commit(root)?;
     let ledger = read_generation_ledger(root)?;
     if ledger.is_empty() {
         return Ok(false);
@@ -747,7 +779,18 @@ pub(crate) fn restore_generations(root: &Path, records: &mut [DownloadRecord]) -
         }
         if let Some(key) = download_storage_name(record) {
             if let Some(generation) = ledger.get(key) {
-                record.generation = generation.clone();
+                if let GenerationEntry::Version(head) = generation {
+                    let mut candidate = record.clone();
+                    candidate.generation = head.generation.clone();
+                    if &candidate != head {
+                        continue;
+                    }
+                }
+                // A flat file can be a redownload even with identical index metadata.
+                if crate::download::media_path(root, key)?.try_exists()? {
+                    continue;
+                }
+                record.generation = generation.generation().to_owned();
                 changed = true;
             }
         }
@@ -770,16 +813,28 @@ pub fn save_downloads(root: &Path, records: &[DownloadRecord]) -> Result<()> {
 // *staging* operation is repeatable: once rename is attempted, return its
 // outcome without replaying even if a later directory sync was interrupted.
 pub(crate) fn publish_download_index(root: &Path, records: &[DownloadRecord]) -> Result<()> {
-    // Record the generation mapping before the shared index is published. A
-    // downgrade can later strip `generation` from downloads.json, but it never
-    // removes this ledger, so cold open can restore the reference.
-    remember_generations(root, records)?;
+    settle_generation_commit(root)?;
+    let pending = confined_path(root, ".")?.join("offline-generation-commit.json");
+    write_json(&pending, records)?;
     let path = confined_path(root, "downloads.json")?;
     stage_index_with_retry(
         &path,
         |f| encode_bounded(f, records, true),
         |parent| File::open(parent)?.sync_all(),
     )?;
+    settle_generation_commit(root)
+}
+
+fn settle_generation_commit(root: &Path) -> Result<()> {
+    let pending = confined_path(root, ".")?.join("offline-generation-commit.json");
+    if let Some(planned) = read_json::<Vec<DownloadRecord>>(&pending)? {
+        let current = read_downloads(root)?;
+        if current == planned {
+            remember_generations(root, &current)?;
+        }
+        fs::remove_file(&pending)?;
+        File::open(root)?.sync_all()?;
+    }
     Ok(())
 }
 
@@ -894,8 +949,53 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_ledger_commit_follows_index_and_keeps_downgrade_redownload_flat() {
+        let root = std::env::temp_dir().join(format!("ledger-interrupt-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let old = DownloadRecord {
+            generation: format!("g{}", "a".repeat(32)),
+            storage_key: format!("dl_{}", "b".repeat(48)),
+            total: 2,
+            ..Default::default()
+        };
+        publish_download_index(&root, std::slice::from_ref(&old)).unwrap();
+        let new = DownloadRecord {
+            generation: format!("g{}", "c".repeat(32)),
+            created_at: 3,
+            ..old.clone()
+        };
+        for committed in [false, true] {
+            write_json(
+                &root.join("offline-generation-commit.json"),
+                std::slice::from_ref(&new),
+            )
+            .unwrap();
+            let head = if committed { &new } else { &old };
+            save_downloads(&root, std::slice::from_ref(head)).unwrap();
+            settle_generation_commit(&root).unwrap();
+            let mut stripped = head.clone();
+            stripped.generation.clear();
+            assert!(restore_generations(&root, std::slice::from_mut(&mut stripped)).unwrap());
+            assert_eq!(&stripped, head);
+        }
+        let mut flat = DownloadRecord {
+            generation: String::new(),
+            created_at: 4,
+            ..new
+        };
+        fs::write(
+            crate::download::media_path(&root, &flat.storage_key).unwrap(),
+            b"v3",
+        )
+        .unwrap();
+        assert!(!restore_generations(&root, std::slice::from_mut(&mut flat)).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn generation_ledger_rejects_invalid_entries() {
-        let root = std::env::temp_dir().join(format!("generation-ledger-invalid-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("generation-ledger-invalid-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir(&root).unwrap();
         let path = generation_ledger_path(&root).unwrap();
@@ -1539,6 +1639,38 @@ mod tests {
         assert!(load_plugins(&root).unwrap().is_empty());
         fs::write(root.join(SOURCE_REGISTRY), r#"{"version":2,"plugins":[]}"#).unwrap();
         assert!(load_plugins(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn old_registry_at_capacity_can_persist_installation_ids() {
+        let root = std::env::temp_dir().join(format!("registry-id-cap-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let base = crate::plugin::import_manifest(include_bytes!(
+            "../../examples/plugins/title-sort.json"
+        ))
+        .unwrap();
+        let mut plugins = Vec::new();
+        let mut size = br#"{"version":1,"plugins":[]}"#.len();
+        loop {
+            let mut plugin = base.clone();
+            plugin.manifest.id = format!("legacy.row{}", plugins.len());
+            plugin.checksum =
+                crate::plugin::checksum(&serde_json::to_vec(&plugin.manifest).unwrap());
+            size += serde_json::to_vec(&plugin).unwrap().len() + usize::from(!plugins.is_empty());
+            if size > 8 * 1024 * 1024 {
+                break;
+            }
+            plugins.push(plugin);
+        }
+        save_plugins(&root, &plugins).unwrap();
+        let mut identified = load_plugins(&root).unwrap();
+        for (i, p) in identified.iter_mut().enumerate() {
+            p.installation_id = format!("00000000-0000-4000-8000-{i:012x}");
+        }
+        save_plugins(&root, &identified).unwrap();
+        assert!(fs::metadata(root.join(SOURCE_REGISTRY)).unwrap().len() > 8 * 1024 * 1024);
+        assert_eq!(load_plugins(&root).unwrap(), identified);
         fs::remove_dir_all(root).unwrap();
     }
 

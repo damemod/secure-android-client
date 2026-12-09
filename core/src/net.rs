@@ -945,6 +945,12 @@ fn media_range_response(
     Ok((status, body, total, etag))
 }
 
+#[cfg(test)]
+thread_local! {
+    static RESPONSE_WINDOW: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+    static FIRST_DOCUMENT_BYTE: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
 fn read_checked(
     mut reader: impl Read,
     cap: u64,
@@ -961,6 +967,13 @@ fn read_checked(
         // the accumulated response. Accept a full buffer only at EOF.
         let width = remaining.max(1).min(chunk.len() as u64) as usize;
         let read = reader.read(&mut chunk[..width]);
+        #[cfg(test)]
+        if label == "document"
+            && read.as_ref().is_ok_and(|&n| n > 0)
+            && FIRST_DOCUMENT_BYTE.get().is_none()
+        {
+            FIRST_DOCUMENT_BYTE.set(Some(std::time::Instant::now()));
+        }
         check()?;
         match read {
             Ok(0) => break,

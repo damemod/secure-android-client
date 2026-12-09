@@ -67,6 +67,7 @@ struct MixedStatus<T> {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum StatusFile {
+    Pairs(Vec<WatchedRow<String>>),
     Mixed(MixedStatus<Rows>),
     Tagged(Marks),
     Flat(Rows),
@@ -87,23 +88,26 @@ fn load_status(file: StatusFile) -> Result<Marks> {
     let (legacy, explicit) = match file {
         StatusFile::Tagged(data) => return Ok(data),
         StatusFile::Mixed(mixed) => (mixed.legacy_rows, mixed.explicit_rows),
-        StatusFile::Flat(rows) => {
-            // A compact status table written after a 1:1 reassignment stores
-            // explicit source-bound keys (`s:<len>:<source>:<id>`) verbatim:
-            // unlike legacy IDs they cannot be encoded through the `u:`
-            // prefix convention. Split them out before legacy decoding so a
-            // restart keeps the assigned identity instead of re-reading it as
-            // an unbound `u:s:...` legacy ID.
-            let mut legacy = Rows::new();
-            let mut explicit = Rows::new();
-            for (key, value) in rows {
-                if explicit_status_target(&key) {
-                    explicit.insert(key, value);
-                } else {
-                    legacy.insert(key, value);
+        StatusFile::Flat(rows) => (rows, Rows::new()),
+        StatusFile::Pairs(rows) => {
+            let mut data = Marks::default();
+            let mut rows = rows.into_iter();
+            while let Some(identity) = rows.next() {
+                let Some(WatchedRow::Legacy(value)) = rows.next() else {
+                    return Err(CoreError::Storage("invalid status pair".into()));
+                };
+                match identity {
+                    WatchedRow::Legacy(raw) => data.insert_legacy(raw, value),
+                    WatchedRow::Scoped([source, id]) if !source.is_empty() => {
+                        data.active.insert(key(&source, &id), value);
+                    }
+                    WatchedRow::Active([target]) if explicit_status_target(&target) => {
+                        data.active.insert(target, value);
+                    }
+                    _ => return Err(CoreError::Storage("invalid status identity".into())),
                 }
             }
-            (legacy, explicit)
+            return Ok(data);
         }
     };
     let mut data = Marks::default();
@@ -167,27 +171,6 @@ fn load(path: &Path, kind: Kind) -> Result<Option<Marks>> {
 
 fn save(path: &Path, kind: Kind, data: &Marks) -> Result<()> {
     if matches!(kind, Kind::Status) {
-        // A flat legacy status table and a 1:1 remapping into an explicit key
-        // have the same information. Keeping the compact form whenever there
-        // are no unresolved rows lets a file exactly at the cap be re-owned
-        // without adding MixedStatus object wrappers or duplicate keys.
-        if data.unresolved.is_empty() {
-            let mut flat = Rows::new();
-            for (target, value) in &data.active {
-                let raw = target
-                    .strip_prefix("u:")
-                    .filter(|raw| scoped_parts(raw).is_none());
-                let raw = match raw {
-                    Some(raw) => raw.to_owned(),
-                    None if explicit_status_target(target) => target.clone(),
-                    None => {
-                        return Err(CoreError::Storage("invalid explicit status target".into()));
-                    }
-                };
-                flat.insert(raw, value.clone());
-            }
-            return write_json_with_format(path, &flat, false);
-        }
         let mut legacy_rows = BTreeMap::new();
         let mut explicit_rows = BTreeMap::new();
         for (raw, value) in &data.unresolved {
@@ -211,14 +194,20 @@ fn save(path: &Path, kind: Kind, data: &Marks) -> Result<()> {
         if explicit_rows.is_empty() {
             return write_json_with_format(path, &legacy_rows, false);
         }
-        return write_json_with_format(
-            path,
-            &MixedStatus {
-                legacy_rows,
-                explicit_rows,
-            },
-            false,
-        );
+        // Alternating identity/value pairs need no object wrapper. A scoped
+        // [source,id] costs no more than its legacy "v1:length:source:id".
+        let mut pairs = Vec::new();
+        for (raw, value) in legacy_rows {
+            pairs.extend([WatchedRow::Legacy(raw), WatchedRow::Legacy(value.as_str())]);
+        }
+        for (target, value) in explicit_rows {
+            let identity = match target.strip_prefix("s:").and_then(split_scoped_tail) {
+                Some((source, id)) => WatchedRow::Scoped([source, id]),
+                None => WatchedRow::Active([target]),
+            };
+            pairs.extend([identity, WatchedRow::Legacy(value.as_str())]);
+        }
+        return write_json_with_format(path, &pairs, false);
     }
     let mut rows = Vec::with_capacity(data.active.len() + data.unresolved.len());
     for (target, value) in &data.active {
@@ -267,9 +256,23 @@ pub fn access(root: &Path, kind: Kind, change: Change) -> Result<Option<Marks>> 
         .map_err(|_| CoreError::Storage("mark library unavailable".into()))?;
     let dest = confined_path(root, kind.file())?;
     let previous = load(&dest, kind)?;
+    let oversized = if previous.is_none() && matches!(kind, Kind::Watched) {
+        super::oversized_legacy_ids(root, "watched.json")?.map(|ids| {
+            let mut data = Marks::default();
+            for id in ids {
+                data.insert_legacy(id, "1".into());
+            }
+            data
+        })
+    } else {
+        None
+    };
     if let Change::Read { legacy } = change {
         if previous.is_some() {
             return Ok(previous);
+        }
+        if oversized.is_some() {
+            return Ok(oversized);
         }
         let rows = match kind {
             Kind::Watched => watched_set(root)?
@@ -288,8 +291,9 @@ pub fn access(root: &Path, kind: Kind, change: Change) -> Result<Option<Marks>> 
         save(&dest, kind, &data)?;
         return Ok(Some(data));
     }
-    let mut data =
-        previous.ok_or_else(|| CoreError::Storage("mark library not initialized".into()))?;
+    let mut data = previous
+        .or(oversized)
+        .ok_or_else(|| CoreError::Storage("mark library not initialized".into()))?;
     match change {
         Change::Set { key: target, value } => {
             let is_scoped = target
@@ -603,6 +607,21 @@ mod tests {
         }
         assert_eq!(std::fs::read(&legacy_path).unwrap(), legacy_bytes);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn scoped_and_unbound_status_round_trip_independently() {
+        let path = std::env::temp_dir().join(format!("status-pair-{}", std::process::id()));
+        let data = Marks {
+            active: Rows::from([
+                ("u:s:1:a:1".into(), "one".into()),
+                ("s:1:a:1".into(), "two".into()),
+            ]),
+            ..Default::default()
+        };
+        save(&path, Kind::Status, &data).unwrap();
+        assert_eq!(load(&path, Kind::Status).unwrap().unwrap(), data);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

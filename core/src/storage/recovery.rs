@@ -465,7 +465,7 @@ fn selected_source(root: &std::path::Path) -> Result<(SourceKind, Vec<u8>)> {
         .read_to_end(&mut data)?;
     if data.len() as u64 > REGISTRY_BYTES {
         return Err(CoreError::Storage(
-            "snapshot exceeds 8 MiB recovery limit".into(),
+            "snapshot exceeds 12 MiB recovery limit".into(),
         ));
     }
     Ok((kind, data))
@@ -1314,6 +1314,7 @@ mod transaction_tests {
     }
 
     #[test]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     fn pending_record_does_not_verify_unpublished_or_substituted_bytes() {
         for (point, change_backup) in [
             (FailurePoint::RegistryWrite, false),

@@ -58,7 +58,7 @@ internal fun LocalPageNavigator(
     // One ScrollState per text-page activation. Restoring from visit.scroll keeps
     // the position saved when this frame was left; the entry frame starts at top.
     val scroll = if (isEntry) null else remember(visit) {
-        ScrollState(initial = visit.scroll.index, initialMax = visit.scroll.offset)
+        ScrollState(initial = visit.scroll.index)
     }
 
     val links: (@Composable () -> Unit)? = if (page.links.isEmpty() && !(isEntry && canGoBack)) null else ({

@@ -33,20 +33,22 @@ class HomeGroupsStateTest {
         }
     }
 
-    @Test fun pageUsesItsOwnCategoryLabelsToPreserveOrClearTheSelection() {
-        val previous = AppState(tab = Tab.Home, selectedCategory = "Drama", homeCategoryLabels = mapOf("old" to "Drama"))
+    @Test fun pageKeepsSelectionByCategoryKeyAcrossLabelChanges() {
+        val previous = AppState(tab = Tab.Home, selectedCategory = "old", homeCategoryLabels = mapOf("old" to "Drama"))
         val renamed = Card(id = "second", title = "Second", badges = listOf("new"))
         val refreshed = AppStateTransitions.listingLoaded(
             previous, 2, listOf(renamed), true, homeCategoryLabels = mapOf("new" to "Drama"),
         )
-        assertEquals("Drama", refreshed.selectedCategory)
-        assertEquals(listOf("Drama"), CardCategories.collect(refreshed.cards, refreshed.categoryNames()))
+        assertEquals("", refreshed.selectedCategory)
+        assertEquals(listOf("new"), CardCategories.collect(refreshed.cards, refreshed.categoryNames()))
+        assertEquals("Drama", CardCategories.displayLabel("new", refreshed.categoryNames()))
 
-        val removed = AppStateTransitions.listingLoaded(
+        val relabeled = AppStateTransitions.listingLoaded(
             previous, 2, listOf(renamed.copy(badges = listOf("old"))), true, homeCategoryLabels = mapOf("old" to "News"),
         )
-        assertEquals("", removed.selectedCategory)
-        assertEquals(listOf("News"), CardCategories.collect(removed.cards, removed.categoryNames()))
+        assertEquals("old", relabeled.selectedCategory)
+        assertEquals(listOf("old"), CardCategories.collect(relabeled.cards, relabeled.categoryNames()))
+        assertEquals("News", CardCategories.displayLabel("old", relabeled.categoryNames()))
     }
 
     @Test fun noticesOnlyHomeKeepsVideoPaginationBasedOnVideoRows() {

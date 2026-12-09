@@ -392,6 +392,10 @@ fn placeholder_re() -> &'static Regex {
 /// values. Legacy registry records may carry an optional unquoted numeric
 /// selector; compatibility is handled separately via SelectorCompat.
 pub fn validate_selector(sel: &str) -> Result<()> {
+    validate_selector_mode(sel, SelectorCompat::Strict)
+}
+
+fn validate_selector_mode(sel: &str, compat: SelectorCompat) -> Result<()> {
     if sel.is_empty() || sel.len() > 160 {
         return Err(CoreError::PluginInvalid("selector length".into()));
     }
@@ -414,9 +418,16 @@ pub fn validate_selector(sel: &str) -> Result<()> {
     let tag = r"[a-z][a-z0-9-]{0,31}";
     let class = r"\.[a-z_][a-z0-9_-]{0,63}";
     let id = r"#[a-z_][a-z0-9_-]{0,63}";
-    let attr = r#"\[[a-z][a-z0-9-]{0,31}(="[a-z0-9_-]{1,64}")?\]"#;
-    static GRAMMAR: OnceLock<Regex> = OnceLock::new();
-    let grammar = GRAMMAR
+    static STRICT: OnceLock<Regex> = OnceLock::new();
+    static STORED: OnceLock<Regex> = OnceLock::new();
+    let (attr, grammar) = match compat {
+        SelectorCompat::Strict => (r#"\[[a-z][a-z0-9-]{0,31}(="[a-z0-9_-]{1,64}")?\]"#, &STRICT),
+        SelectorCompat::LegacyOptional => (
+            r#"\[[a-z][a-z0-9-]{0,31}(=("[a-z0-9_-]{1,64}"|[a-z][a-z0-9_-]{0,63}))?\]"#,
+            &STORED,
+        ),
+    };
+    let grammar = grammar
         .get_or_init(|| Regex::new(&format!("^({tag}|({tag})?({class}|{id}|{attr})+)$")).unwrap());
     if !grammar.is_match(sel) || scraper::Selector::parse(sel).is_err() {
         return Err(CoreError::PluginInvalid(format!(
@@ -1101,8 +1112,8 @@ fn validate_manifest_with_selector_compat(
                     validate_json_pointer(&episodes.id)?;
                     validate_json_pointer(&episodes.title)?;
                 } else {
-                    validate_selector(&episodes.items)?;
-                    validate_selector(&episodes.title)?;
+                    validate_selector_mode(&episodes.items, selector_compat)?;
+                    validate_selector_mode(&episodes.title, selector_compat)?;
                     if (episodes.id != "id" && !episodes.id.starts_with("data-"))
                         || !attr_name_re().is_match(&episodes.id)
                     {
@@ -1157,7 +1168,7 @@ fn validate_manifest_with_selector_compat(
                             "JSON extraction must be text".into(),
                         ));
                     }
-                } else if let Err(error) = validate_selector(&rule.selector) {
+                } else if let Err(error) = validate_selector_mode(&rule.selector, selector_compat) {
                     let legacy_optional = selector_compat == SelectorCompat::LegacyOptional
                         && OPTIONAL_SELECTORS.contains(&key.as_str())
                         && legacy_unquoted_numeric_attribute(&rule.selector)
@@ -1677,6 +1688,16 @@ mod tests {
             revalidated.manifest.site.as_ref().unwrap().selectors["cardThumb"].selector,
             "img[data-size=1]"
         );
+    }
+
+    #[test]
+    fn stored_card_selector_with_unquoted_word_retains_its_checksum() {
+        let raw = site_json("example.invalid").replace(".video-item", "div[data-kind=hd]");
+        assert!(import_manifest(raw.as_bytes()).is_err());
+        let old: PluginManifest = serde_json::from_str(&raw).unwrap();
+        let checksum = checksum(&serde_json::to_vec(&old).unwrap());
+        let stored = revalidate_stored_manifest(old).unwrap();
+        assert_eq!(stored.checksum, checksum);
     }
 
     #[test]

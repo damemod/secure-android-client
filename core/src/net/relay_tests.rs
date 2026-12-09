@@ -404,27 +404,12 @@ fn exhausted_direct_budget_never_contacts_relay() {
 
 #[test]
 fn trickling_relay_response_expires_with_progress() {
-    // The 20ms request-start allowance stays strict in production. This
-    // fixture therefore confirms the connection first and only then starts the
-    // response trickle, so a descheduled test thread cannot turn a response
-    // timeout into a pre-connect timeout that reaches zero handlers.
-    let (connected_tx, connected_rx) = std::sync::mpsc::channel();
-    let (start_tx, start_rx) = std::sync::mpsc::channel();
     let relay = Locals::start(move |mut stream| {
         for line in BufReader::new(&mut stream).lines() {
             if line.unwrap().is_empty() {
                 break;
             }
         }
-        // CONNECT has reached the local server. Hold the response until the
-        // fixture has observed the connection.
-        let _ = connected_tx.send(());
-        if start_rx.recv_timeout(Duration::from_secs(3)).is_err() {
-            return;
-        }
-        // The response headers are only written after the coordinator has
-        // started the response-phase clock, so a descheduled test thread
-        // cannot consume the header deadline before the response exists.
         write!(
             stream,
             "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 600\r\n\r\n"
@@ -437,25 +422,21 @@ fn trickling_relay_response_expires_with_progress() {
             std::thread::sleep(Duration::from_millis(40));
         }
     });
-    let coordinator = std::thread::spawn(move || {
-        connected_rx
-            .recv_timeout(Duration::from_secs(3))
-            .expect("relay fixture must observe the connection");
-        // Only now start the 1.2s response window. The 600-byte trickle at
-        // 40ms each cannot finish in it, and every earlier scheduling pause
-        // stays inside the separate 10s connect allowance.
-        start_tx.send(()).unwrap();
-    });
+    FIRST_DOCUMENT_BYTE.set(None);
+    RESPONSE_WINDOW.set(Some(Duration::from_millis(1200)));
     let receipt = fetch_document_receipt_with_budget(
         TARGET,
         &["origin.invalid".into()],
         "relay",
         &format!("http://{}/", relay.address),
         false,
-        Duration::from_millis(1200),
+        Duration::from_secs(20),
         || Ok(()),
     );
-    coordinator.join().unwrap();
-    assert!(matches!(receipt, Err(CoreError::Network(_))));
+    RESPONSE_WINDOW.set(None);
+    assert!(FIRST_DOCUMENT_BYTE.take().is_some());
+    assert!(
+        matches!(receipt, Err(CoreError::Network(message)) if message == "document deadline expired")
+    );
     assert_eq!(relay.stop(), 1);
 }

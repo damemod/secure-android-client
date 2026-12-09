@@ -163,9 +163,7 @@ internal fun CardList(
     // rename shows on the chip without changing the underlying filter key.
     // Keep the source's own label recipe as the fallback before the raw id.
     val categoryLabel: (String) -> String = { id ->
-        CardCategories.displayLabel(id, names).takeIf { it != id.trim() }
-            ?: categoryRecipe?.labels?.get(id)
-            ?: id.trim()
+        CardCategories.displayLabel(id, names, categoryRecipe?.labels?.get(id) ?: id.trim())
     }
     val durationOptions = remember(visible) { CardDurationFilter.collect(visible) }
     val effectiveDuration = state.selectedDuration.takeIf { selected -> durationOptions.any { it.id == selected } }

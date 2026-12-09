@@ -1,6 +1,10 @@
 package com.ygsandbox.secureclient.domain.usecase
 
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 
 /** Process-local authorization for one explicit download. The native call
  * borrows the host list and the source's revocation signal for its lifetime. */
@@ -8,9 +12,10 @@ class DownloadAuthorization internal constructor(
     allowedHosts: List<String>,
     internal val revoked: AtomicBoolean,
     private val publicationLock: Any,
+    private val ownerClosed: AtomicBoolean,
 ) {
     val allowedHosts: List<String> = allowedHosts.toList()
-    internal val isCurrent: Boolean get() = !revoked.get()
+    internal val isCurrent: Boolean get() = !ownerClosed.get() && !revoked.get()
     internal fun publishIfCurrent(publish: () -> Unit): Boolean = synchronized(publicationLock) {
         if (!isCurrent) return@synchronized false
         publish()
@@ -28,38 +33,43 @@ internal class DownloadAuthorizations(private val onRevoked: (String) -> Unit = 
         val publicationLock = Any()
 
         fun revoke(onRevoked: () -> Unit) = synchronized(revoked) {
-            synchronized(publicationLock) { revoked.set(true) }
-            onRevoked()
+            val changed = synchronized(publicationLock) { !revoked.getAndSet(true) }
+            if (changed) onRevoked()
         }
     }
 
     private val sourceSignals = mutableMapOf<String, Signal>()
-    private var closed = false
+    private val closed = AtomicBoolean()
+
+    fun isClosed(): Boolean = closed.get()
 
     @Synchronized
-    fun isClosed(): Boolean = closed
+    fun isDrained(): Boolean = closed.get() && sourceSignals.isEmpty()
 
-    @Synchronized
-    fun close() {
-        closed = true
-        sourceSignals.forEach { (id, signal) ->
-            signal.revoke { onRevoked(id) }
-        }
-        sourceSignals.clear()
+    private val drain = CoroutineScope(Dispatchers.IO).async(start = CoroutineStart.LAZY) {
+        val signals = synchronized(this@DownloadAuthorizations) { sourceSignals.toMap() }
+        signals.forEach { (id, signal) -> signal.revoke { onRevoked(id) } }
+        synchronized(this@DownloadAuthorizations) { sourceSignals.clear() }
+    }
+
+    fun close() = drain.also {
+        closed.set(true)
+        it.start()
     }
 
     @Synchronized
     fun issue(sourceId: String, allowedHosts: List<String>): DownloadAuthorization? {
-        if (closed || allowedHosts.isEmpty()) return null
+        if (closed.get() || allowedHosts.isEmpty()) return null
         val signal = sourceSignals.getOrPut(sourceId, ::Signal)
         if (signal.revoked.get()) return null
-        return DownloadAuthorization(allowedHosts, signal.revoked, signal.publicationLock)
+        return DownloadAuthorization(allowedHosts, signal.revoked, signal.publicationLock, closed)
     }
 
-    @Synchronized
     fun revoke(sourceId: String) {
-        if (closed) return
-        val signal = sourceSignals.getOrPut(sourceId, ::Signal)
+        val signal = synchronized(this) {
+            if (closed.get() && sourceId !in sourceSignals) return
+            sourceSignals.getOrPut(sourceId, ::Signal)
+        }
         signal.revoke { onRevoked(sourceId) }
     }
 
@@ -67,6 +77,6 @@ internal class DownloadAuthorizations(private val onRevoked: (String) -> Unit = 
      * revoked signal; a later, explicit approval can use a new one. */
     @Synchronized
     fun sourceChangePublished(sourceId: String) {
-        sourceSignals.remove(sourceId)
+        if (!closed.get()) sourceSignals.remove(sourceId)
     }
 }

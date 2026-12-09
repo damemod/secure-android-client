@@ -1,5 +1,6 @@
 package com.ygsandbox.secureclient.presentation
 
+import com.ygsandbox.secureclient.domain.usecase.HomeShortcuts
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.PackIdentity
 import com.ygsandbox.secureclient.domain.model.PluginKind
@@ -265,32 +266,6 @@ fun AppScreen(
         detail?.let { item -> EpisodeSelection.visible(plugin, item, state.settings,
             com.ygsandbox.secureclient.domain.usecase.ReferenceKind.Recommendation, state.detailOriginId).filterNot { it.id == state.detailOriginId } }.orEmpty()
     }
-    fun metadataActions(
-        item: Detail,
-        beforeOpen: () -> Unit = {},
-        relatedGrant: DownloadAuthorization? = null,
-    ): MetadataWorksActions? {
-        val source = plugin ?: return null
-        val site = source.manifest.site ?: return null
-        if (!source.enabled || !source.domainConfirmed) return null
-        return MetadataWorksActions(
-            PackIdentity(source.manifest.id, source.installationId, source.checksum),
-            state.detailOriginId, site.endpoints.containsKey("detail"), BlockedContent(state.settings),
-            supports = { it.resolve(site, item) != null },
-            load = { lookup, requests, result -> vm.loadMetadataWorks(source, item, lookup, requests, result) },
-            open = { card -> vm.openMetadataWork(source, item, card, beforeOpen) },
-            searchRelated = relatedGrant?.let { grant ->
-                { title ->
-                    val submitted = vm.searchPlaybackRelated(source, grant, state.detailOriginId, title)
-                    if (submitted) {
-                        stopQueue()
-                        playerTarget = null
-                    }
-                    submitted
-                }
-            },
-        )
-    }
     val target = playerTarget
     val attached = remember(target) { java.util.concurrent.atomic.AtomicBoolean(false) }
     val requestedImages = remember(target) { java.util.concurrent.atomic.AtomicBoolean(false) }
@@ -318,6 +293,33 @@ fun AppScreen(
         if (detail == null || playerAction()?.isCurrent(vm.state.value, detail) != true) return
         clearQueue()
         vm.cancelEpisodeSelection()
+    }
+    fun metadataActions(
+        item: Detail,
+        beforeOpen: () -> Unit = {},
+        relatedGrant: DownloadAuthorization? = null,
+    ): MetadataWorksActions? {
+        val source = plugin ?: return null
+        val site = source.manifest.site ?: return null
+        if (!source.enabled || !source.domainConfirmed) return null
+        return MetadataWorksActions(
+            PackIdentity(source.manifest.id, source.installationId, source.checksum),
+            state.detailOriginId, site.endpoints.containsKey("detail"), BlockedContent(state.settings),
+            supports = { it.resolve(site, item) != null },
+            load = { lookup, requests, result -> vm.loadMetadataWorks(source, item, lookup, requests, result) },
+            open = { card -> vm.openMetadataWork(source, item, card, beforeOpen) },
+            searchRelated = relatedGrant?.takeIf { HomeShortcuts.canSearch(source) }?.let { grant ->
+                { title ->
+                    val submitted = vm.searchPlaybackRelated(source, grant, state.detailOriginId, title)
+                    if (submitted) {
+                        // The search already dismissed the detail and cancelled its requests.
+                        clearQueue()
+                        playerTarget = null
+                    }
+                    submitted
+                }
+            },
+        )
     }
     val missingReferenceText = stringResource(R.string.queue_reference_missing)
     fun advance(manual: Boolean) {
@@ -395,7 +397,7 @@ fun AppScreen(
                 detailTags = panelDetail?.tags.orEmpty(),
                 detailAuthor = panelDetail?.author.orEmpty(),
                 metadataWorks = panelDetail?.takeIf { target.source === plugin }?.let { item ->
-                    metadataActions(item, relatedGrant = target.authorization) { stopQueue(); playerTarget = null }
+                    metadataActions(item, beforeOpen = { stopQueue(); playerTarget = null }, relatedGrant = target.authorization)
                 },
                 isFavorite = com.ygsandbox.secureclient.domain.model.MediaIdentity
                     .favoriteKey(target.sourceId, target.detailOriginId) in state.favoriteIds,

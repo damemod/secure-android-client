@@ -497,11 +497,23 @@ fn resume_with_quota<A: DownloadAccess>(
                 _ => 0,
             };
             if growth > 0 {
-                q.admit_block(
+                let checkpoint = version.as_ref().filter(|_| status == 206).map_or(0, |tag| {
+                    let next = cursor.saturating_add(bytes.len() as u64);
+                    let total = total.max(expected_total);
+                    if reached_total(next, total) {
+                        return 0;
+                    }
+                    // SHA-256 hex, three spaces, two decimal lengths and the ETag.
+                    67 + next.to_string().len() as u64
+                        + total.to_string().len() as u64
+                        + tag.len() as u64
+                });
+                q.admit_with_checkpoint(
                     guard,
                     &mut quota::StreamBudget::default(),
                     growth,
                     bytes.len() as u64,
+                    checkpoint,
                 )?;
             }
         }
@@ -511,18 +523,25 @@ fn resume_with_quota<A: DownloadAccess>(
                     return finalize_download(file, &path, final_path, cursor, publish)
                 }
                 Range416Decision::Unverified => {
-                    // An ETag identifies a representation, not the length of
-                    // this particular stored prefix. A 416 without a total
-                    // cannot prove that the resumed bytes cover the entire
-                    // resource (the server may simply have advanced past our
-                    // cursor). Publish only on a known total equal to cursor.
-                    // Keep the verified prefix and checkpoint intact so a
-                    // later call can retry or validate with a complete GET.
+                    // A matching ETag says nothing about the prefix length.
+                    // Verify a complete GET in separate staging so a short or
+                    // interrupted response cannot consume the checkpoint.
                     save_verified_length(&path, url, cursor, expected_total, &version);
                     drop(file);
-                    return Err(CoreError::Network(
-                        "416 without total cannot verify resumed prefix".into(),
-                    ));
+                    let (stage, file) = quota::open_full_staging(final_path)?;
+                    drop(disk);
+                    drop(_permit);
+                    return stage.run(file, |temp, file| {
+                        finish_full_fallback(
+                            file,
+                            temp,
+                            final_path,
+                            access,
+                            &mut fetch_full,
+                            |length| publish_replacing_prefix(&path, length, publish),
+                            quota,
+                        )
+                    });
                 }
                 Range416Decision::Fail => {
                     drop(file);
@@ -2308,7 +2327,7 @@ mod tests {
             }
         });
         assert!(result.is_err());
-        assert_eq!(offsets, [0, 3]);
+        assert_eq!(offsets, [0, 3, 0, 3]);
         assert!(!path.exists());
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -2350,6 +2369,34 @@ mod tests {
             verified_length(&part, url),
             Some((3, 0, Some(r#""v1""#.to_owned())))
         );
+        // The next attempt can validate the complete response without fetching
+        // the prefix again. A short full response still preserves that prefix.
+        for declared in [5, 4] {
+            let mut full_calls = 0;
+            let result = resume_authorized_with_fallback(
+                &path,
+                url,
+                &mut Unrestricted,
+                |start, _, _| {
+                    assert_eq!(start, 3);
+                    Ok((416, Vec::new(), 0, tag.clone()))
+                },
+                |file, access| {
+                    full_calls += 1;
+                    copy_full_response(&b"abcd"[..], Some(declared), file, access, 16)
+                },
+                |_| Ok(()),
+            );
+            assert_eq!(full_calls, 1);
+            if declared == 5 {
+                assert!(result.is_err());
+                assert_eq!(std::fs::read(&part).unwrap(), b"abc");
+                assert_eq!(verified_length(&part, url), Some((3, 0, tag.clone())));
+            } else {
+                assert_eq!(result.unwrap(), 4);
+                assert_eq!(std::fs::read(&path).unwrap(), b"abcd");
+            }
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -160,7 +160,7 @@ pub(crate) fn html_blocks(body_id: &str, html: &Html) -> Result<Vec<ArticleBlock
         }
         let mut chars = String::new();
         let mut emitted = false;
-        let mut last_nested_block = false;
+        let mut last_nested_block = None;
         for node in candidate
             .descendants()
             .skip(1)
@@ -182,8 +182,9 @@ pub(crate) fn html_blocks(body_id: &str, html: &Html) -> Result<Vec<ArticleBlock
             // "Intro <a>label</a>." must not become "Intro label .".
             let nested_block = ancestors
                 .iter()
-                .any(|parent| kind(parent.value().name()).is_some());
-            if emitted && (nested_block || last_nested_block) {
+                .find(|parent| kind(parent.value().name()).is_some())
+                .map(|parent| parent.id());
+            if emitted && nested_block != last_nested_block {
                 chars.push(' ');
             }
             for ch in text.chars() {
@@ -199,6 +200,9 @@ pub(crate) fn html_blocks(body_id: &str, html: &Html) -> Result<Vec<ArticleBlock
         let text = clean_text_chars(chars.chars(), SCAN_BLOCK_CHARS, chars.len().min(64));
         budget.check()?;
         push(&mut out, &mut total, block_kind, text)?;
+        if candidate.id() == body.id() {
+            break;
+        }
     }
     budget.check()?;
     nonempty(out)
@@ -299,12 +303,16 @@ mod tests {
 
     #[test]
     fn visible_text_block_root_is_projected_once_without_duplicate_nested_blocks() {
-        let article = project(&html(), r#"<p id="entry">正文</p>"#).unwrap();
+        let article = project(
+            &html(),
+            r#"<blockquote id="entry"><p>正<b>文</b>.</p><p>Next.</p></blockquote>"#,
+        )
+        .unwrap();
         assert_eq!(
             article.blocks,
             vec![ArticleBlock {
-                kind: BlockKind::Paragraph,
-                text: "正文".into(),
+                kind: BlockKind::Quote,
+                text: "正文. Next.".into(),
             }]
         );
     }
