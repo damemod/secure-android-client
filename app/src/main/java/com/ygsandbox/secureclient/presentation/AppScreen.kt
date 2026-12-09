@@ -1,5 +1,6 @@
 package com.ygsandbox.secureclient.presentation
 
+import com.ygsandbox.secureclient.domain.usecase.HomeShortcuts
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.PackIdentity
 import com.ygsandbox.secureclient.domain.model.PluginKind
@@ -307,11 +308,12 @@ fun AppScreen(
             supports = { it.resolve(site, item) != null },
             load = { lookup, requests, result -> vm.loadMetadataWorks(source, item, lookup, requests, result) },
             open = { card -> vm.openMetadataWork(source, item, card, beforeOpen) },
-            searchRelated = relatedGrant?.let { grant ->
+            searchRelated = relatedGrant?.takeIf { HomeShortcuts.canSearch(source) }?.let { grant ->
                 { title ->
                     val submitted = vm.searchPlaybackRelated(source, grant, state.detailOriginId, title)
                     if (submitted) {
-                        stopQueue()
+                        // The search already dismissed the detail and cancelled its requests.
+                        clearQueue()
                         playerTarget = null
                     }
                     submitted

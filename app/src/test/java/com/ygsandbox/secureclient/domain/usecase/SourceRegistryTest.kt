@@ -82,6 +82,21 @@ class SourceRegistryTest {
     }
 
     @Test
+    fun identityCapacityFailureOffersSelectionWithoutPublishingSources() = runBlocking {
+        val preview = RecoveryPreview(RecoverySnapshot("registry", "fixture"), emptyList())
+        val registry = SourceRegistry(read = {
+            throw SourceIdentityWriteException(SourceIdentitySummary(1, emptyList()), IOException("capacity"), capacity = true)
+        }, save = { error("unexpected save") }, recovery = object : RegistryRecovery {
+            override fun preview() = preview
+            override fun restore(selection: RecoverySelection) = error("unexpected restore")
+        })
+        assertTrue(runCatching { registry.load() }.isFailure)
+        assertNull(registry.snapshots.value)
+        assertTrue(registry.canRecover.value)
+        assertEquals(preview, registry.previewRecovery())
+    }
+
+    @Test
     fun firstImportReadbackPublishesPersistedUnconfirmedSourceAfterWriteError() = runBlocking {
         val imported = source("fresh").copy(domainConfirmed = false, enabled = false)
         var disk = emptyList<InstalledPlugin>()

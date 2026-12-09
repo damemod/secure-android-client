@@ -64,7 +64,14 @@ class DownloadAuthorizationsTest {
         val first = checkNotNull(old.issue("a", hosts))
         val second = checkNotNull(old.issue("b", hosts))
 
-        old.close()
+        val closed = synchronized(first.revoked) {
+            old.close().also {
+                assertNull(old.issue("a", hosts))
+                assertFalse(it.isCompleted)
+            }
+        }
+        kotlinx.coroutines.runBlocking { closed.await() }
+        assertTrue(first.revoked.get())
         old.sourceChangePublished("a")
 
         assertFalse(first.isCurrent)

@@ -82,6 +82,12 @@ fn journal_path(root: &Path) -> Result<PathBuf> {
 struct UnpublishedGeneration {
     generation: String,
     record: DownloadRecord,
+    expected: Option<ExpectedDownload>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct ExpectedDownload {
+    record: Option<DownloadRecord>,
 }
 
 fn unpublished_path(root: &Path) -> Result<PathBuf> {
@@ -144,42 +150,53 @@ fn retry_unpublished(root: &Path, records: &[DownloadRecord]) -> Result<()> {
         return Ok(());
     }
     let dir = directory(root)?;
-    let live: BTreeSet<_> = records.iter().map(|r| r.generation.as_str()).collect();
-    let mut first_error = None;
+    let mut current = records.to_vec();
     let mut remaining = Vec::new();
     for entry in pending {
-        if live.contains(entry.generation.as_str()) {
+        if current.contains(&entry.record) {
             continue;
         }
-        let Ok(staged) = download::media_path(&dir, &entry.generation) else {
+        let Some(expected) = &entry.expected else {
+            // Older journals cannot prove the predecessor; retain for recovery.
+            remaining.push(entry);
             continue;
         };
+        let key = storage::download_storage_name(&entry.record);
+        if current
+            .iter()
+            .find(|r| storage::download_storage_name(r) == key)
+            != expected.record.as_ref()
+        {
+            continue;
+        }
         let result = (|| -> Result<()> {
-            let file = File::open(&staged)?;
-            let length = file.metadata()?.len();
-            if length == 0 || (entry.record.total > 0 && length != entry.record.total) {
+            let length = download::verify_file_nonblocking(&dir, &entry.generation)?;
+            if length != entry.record.total {
                 return Err(invalid());
             }
-            let mut planned = records.to_vec();
+            let mut planned = current.clone();
             storage::apply_download_upsert(&mut planned, entry.record.clone())?;
-            storage::publish_download_index(root, &planned)
+            remember_legacy(
+                root,
+                legacy_names(&current)
+                    .difference(&legacy_names(&planned))
+                    .cloned()
+                    .collect(),
+            )?;
+            storage::publish_download_index(root, &planned)?;
+            current = planned;
+            Ok(())
         })();
-        match result {
-            Ok(()) => {
-                // The final write below drops this entry from the journal; its
-                // index publication already provides durability for the bytes.
-            }
-            Err(error) => {
-                if first_error.is_none() {
-                    first_error = Some(error);
-                }
+        if result.is_err() {
+            current = storage::read_downloads(root)?;
+            if !current.contains(&entry.record) {
                 remaining.push(entry);
             }
         }
     }
     // Persist successful republications before dropping their retry state.
     write_unpublished(&path, &remaining)?;
-    first_error.map_or(Ok(()), Err)
+    Ok(())
 }
 
 fn legacy_stem(name: &str) -> String {
@@ -281,6 +298,14 @@ fn prepare_with_unlink(
             let _ = error;
         }
         let refreshed = storage::read_downloads(&root)?;
+        let pending = unpublished_path(&root)
+            .and_then(|p| read_unpublished(&p))
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|r| r.generation)
+                    .collect::<BTreeSet<_>>()
+            });
+        let _ = retry_legacy(&root, &refreshed, None);
         let live: BTreeSet<_> = refreshed.iter().map(|r| r.generation.as_str()).collect();
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
@@ -295,7 +320,9 @@ fn prepare_with_unlink(
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or_default();
-            if (valid_generation(stem) && !live.contains(stem))
+            if (valid_generation(stem)
+                && !live.contains(stem)
+                && pending.as_ref().is_ok_and(|rows| !rows.contains(stem)))
                 || named_file(stem, 'p')
                 || (stem.starts_with("dl_") && stem.len() == 51)
             {
@@ -367,6 +394,10 @@ fn publish_with_sync(
         .filter(|r| valid_generation(&r.generation))
         .map(|r| r.generation.clone())
         .collect();
+    let expected = planned
+        .iter()
+        .find(|r| storage::download_storage_name(r) == storage::download_storage_name(&record))
+        .cloned();
     let publication_record = record.clone();
     storage::apply_download_upsert(&mut planned, record)?;
     // Journal only paths that will lose their last reference. Compare the
@@ -395,33 +426,20 @@ fn publish_with_sync(
         }
         return Err(error);
     }
-    let publication = commit(&planned);
-    drop(planned);
-    if let Err(error) = publication {
-        // A reported error can follow a successful rename, and the index read
-        // itself can fail. Only a readable index that proves this generation
-        // was NOT published allows any cleanup — and even then the complete
-        // file must survive so the next call can republish it without a fresh
-        // download. Deleting it here would force the user to start over.
-        let published = storage::read_downloads(root)
-            .is_ok_and(|items| items.iter().any(|r| r.generation == generation));
-        if !published {
-            // Record the complete generation plus its record under the same
-            // INDEX lock as the failed commit. A cold prepare replays this
-            // journal before the orphan sweep, so the file cannot be reclaimed
-            // while retry is still possible.
-            let _ = remember_unpublished(
-                root,
-                UnpublishedGeneration {
-                    generation: generation.clone(),
-                    record: publication_record,
-                },
-            );
-        }
-        // `published == true` means the index already references the file;
-        // an unreadable index is indeterminate. Keep the file in both cases.
-        return Err(error);
-    }
+    // Persist retry state before the commit can fail or the process can exit.
+    remember_unpublished(
+        root,
+        UnpublishedGeneration {
+            generation: generation.clone(),
+            record: publication_record,
+            expected: Some(ExpectedDownload { record: expected }),
+        },
+    )?;
+    commit(&planned)?;
+    let journal = unpublished_path(root)?;
+    let mut remaining = read_unpublished(&journal)?;
+    remaining.retain(|entry| entry.generation != generation);
+    write_unpublished(&journal, &remaining)?;
     File::open(root)?.sync_all()?;
     // Already-open sessions retain their file after unlink. Index publication
     // must be durable before retiring generations; cold sweep retries failures.
@@ -1516,6 +1534,9 @@ mod tests {
         assert_eq!(pending.len(), 1);
         // An interrupted process can still leave a generation before commit.
         fs::write(dir.join(format!("g{}.mp4", "c".repeat(32))), b"orphan").unwrap();
+        let mut first_session = open_verified_record(&root, &old).unwrap();
+        let mut second_session = open_verified_record(&root, &old).unwrap();
+        let stale_generation = verified_path(&root, &old).unwrap();
         PREPARED
             .lock()
             .unwrap()
@@ -1527,30 +1548,26 @@ mod tests {
         assert!(read_unpublished(&unpublished_path(&root).unwrap())
             .unwrap()
             .is_empty());
-        assert!(open_verified_record(&root, &old).is_err());
-        let replayed = storage::load_downloads(&root).unwrap().pop().unwrap();
-        assert_eq!(
-            fs::read(open_record(&root, &replayed).unwrap()).unwrap(),
-            b"new"
-        );
+        let recovered = storage::load_downloads(&root).unwrap().pop().unwrap();
+        let mut reopened = open_verified_record(&root, &recovered).unwrap();
+        let mut bytes = Vec::new();
+        reopened.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"new");
         fs::write(&staged, b"two").unwrap();
-        let mut first_session = open_verified_record(&root, &replayed).unwrap();
-        let mut second_session = open_verified_record(&root, &replayed).unwrap();
-        let stale_generation = verified_path(&root, &replayed).unwrap();
         publish(&root, &dir, record.clone()).unwrap();
-        assert!(open_verified_record(&root, &replayed).is_err());
+        assert!(open_verified_record(&root, &old).is_err());
         assert!(!stale_generation.exists());
         let mut first_bytes = Vec::new();
         first_session.read_to_end(&mut first_bytes).unwrap();
-        assert_eq!(first_bytes, b"new");
+        assert_eq!(first_bytes, b"old");
         first_session.seek(SeekFrom::Start(1)).unwrap();
         let mut seek_byte = [0u8; 1];
         first_session.read_exact(&mut seek_byte).unwrap();
-        assert_eq!(seek_byte, [b'e']);
+        assert_eq!(seek_byte, [b'l']);
         drop(first_session);
         let mut second_bytes = Vec::new();
         second_session.read_to_end(&mut second_bytes).unwrap();
-        assert_eq!(second_bytes, b"new");
+        assert_eq!(second_bytes, b"old");
         let new = storage::load_downloads(&root).unwrap().pop().unwrap();
         assert_eq!(fs::read(open_record(&root, &new).unwrap()).unwrap(), b"two");
         let mut open_reader = open_verified_record(&root, &new).unwrap();
@@ -1561,6 +1578,53 @@ mod tests {
         assert!(open_record(&root, &new).is_err());
         fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn cold_replay_merges_distinct_keys_and_ignores_superseded_entries() {
+        let root = std::env::temp_dir().join(format!("offline-replay-keys-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let dir = prepare(&root).unwrap();
+        let rows: Vec<_> = ['a', 'b', 'c']
+            .iter()
+            .map(|c| DownloadRecord {
+                storage_key: format!("dl_{}", c.to_string().repeat(48)),
+                total: 3,
+                ..Default::default()
+            })
+            .collect();
+        for row in &rows {
+            fs::write(
+                download::media_path(&dir, &row.storage_key).unwrap(),
+                b"one",
+            )
+            .unwrap();
+            assert!(publish_with(&root, &dir, row.clone(), |_| Err(invalid())).is_err());
+        }
+        fs::write(
+            download::media_path(&dir, &rows[1].storage_key).unwrap(),
+            b"two",
+        )
+        .unwrap();
+        publish(&root, &dir, rows[1].clone()).unwrap();
+        PREPARED
+            .lock()
+            .unwrap()
+            .remove(&root.canonicalize().unwrap());
+        let current = list(&root).unwrap();
+        assert_eq!(current.len(), 3);
+        for row in current {
+            let expected = if row.storage_key == rows[1].storage_key {
+                b"two"
+            } else {
+                b"one"
+            };
+            assert_eq!(
+                fs::read(open_record(&root, &row).unwrap()).unwrap(),
+                expected
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn precommit_index_read_failure_does_not_leave_new_generation() {
         let root =

@@ -7,7 +7,6 @@ use crate::model::{InstalledPlugin, PluginKind, PluginManifest};
 use crate::sanitize::{clean_text, valid_host};
 use regex::Regex;
 use sha2::{Digest, Sha256};
-use std::borrow::Cow;
 use std::sync::OnceLock;
 
 const FEATURE_EXTENSION_POINTS: &[&str] = &[
@@ -36,7 +35,6 @@ const HTML_SELECTORS_REQUIRED: &[&str] = &[
     "detailTitle",
     "playerSource",
 ];
-const OPTIONAL_SELECTORS: &[&str] = &["cardThumb", "cardBadge", "cardDuration", "cardAuthor"];
 
 // Share operand spellings between runtime configuration checks and the
 // optional compiler; enabling authoring does not widen the import grammar.
@@ -389,8 +387,7 @@ fn placeholder_re() -> &'static Regex {
 /// Validate the restricted CSS subset: tag names, `.class`, `#id`, and
 /// `[attr]` / `[attr="value"]` only. Everything that could select outside a
 /// subtree or invoke scripting is rejected, including unquoted attribute
-/// values. Legacy registry records may carry an optional unquoted numeric
-/// selector; compatibility is handled separately via SelectorCompat.
+/// values.
 pub fn validate_selector(sel: &str) -> Result<()> {
     if sel.is_empty() || sel.len() > 160 {
         return Err(CoreError::PluginInvalid("selector length".into()));
@@ -414,9 +411,9 @@ pub fn validate_selector(sel: &str) -> Result<()> {
     let tag = r"[a-z][a-z0-9-]{0,31}";
     let class = r"\.[a-z_][a-z0-9_-]{0,63}";
     let id = r"#[a-z_][a-z0-9_-]{0,63}";
+    static STRICT: OnceLock<Regex> = OnceLock::new();
     let attr = r#"\[[a-z][a-z0-9-]{0,31}(="[a-z0-9_-]{1,64}")?\]"#;
-    static GRAMMAR: OnceLock<Regex> = OnceLock::new();
-    let grammar = GRAMMAR
+    let grammar = STRICT
         .get_or_init(|| Regex::new(&format!("^({tag}|({tag})?({class}|{id}|{attr})+)$")).unwrap());
     if !grammar.is_match(sel) || scraper::Selector::parse(sel).is_err() {
         return Err(CoreError::PluginInvalid(format!(
@@ -614,57 +611,10 @@ fn valid_detail_layout(root: &crate::model::DetailLayoutNode) -> bool {
 }
 
 fn validate_manifest_at(m: &PluginManifest, at: &mut Location) -> Result<()> {
-    validate_manifest_with_selector_compat(m, at, SelectorCompat::Strict)
+    validate_manifest_inner(m, at)
 }
 
-/// Selector compatibility for records already accepted by an older importer.
-/// Only optional selectors may use a legacy unquoted numeric attribute value;
-/// new imports and all non-optional rules remain strict.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum SelectorCompat {
-    Strict,
-    LegacyOptional,
-}
-
-fn legacy_unquoted_numeric_attribute(selector: &str) -> bool {
-    matches!(quote_legacy_numeric_attributes(selector), Cow::Owned(_))
-}
-
-pub(crate) fn quote_legacy_numeric_attributes(selector: &str) -> Cow<'_, str> {
-    let mut rewritten = Cow::Borrowed(selector);
-    let mut search_from = 0;
-    while let Some(offset) = rewritten[search_from..].find('[') {
-        let bracket = search_from + offset;
-        let Some(relative_end) = rewritten[bracket..].find(']') else {
-            return Cow::Borrowed(selector);
-        };
-        let end = bracket + relative_end;
-        let attribute = &rewritten[bracket + 1..end];
-        search_from = end + 1;
-        let Some((name, value)) = attribute.split_once('=') else {
-            continue;
-        };
-        if !attr_name_re().is_match(name)
-            || value.is_empty()
-            || !value.bytes().all(|byte| byte.is_ascii_digit())
-        {
-            continue;
-        }
-        let old = format!("[{attribute}]");
-        let quoted = format!("[{name}=\"{value}\"]");
-        if scraper::Selector::parse(&rewritten.replacen(&old, &quoted, 1)).is_ok() {
-            rewritten = rewritten.replacen(&old, &quoted, 1).into();
-            search_from = bracket + quoted.len();
-        }
-    }
-    rewritten
-}
-
-fn validate_manifest_with_selector_compat(
-    m: &PluginManifest,
-    at: &mut Location,
-    selector_compat: SelectorCompat,
-) -> Result<()> {
+fn validate_manifest_inner(m: &PluginManifest, at: &mut Location) -> Result<()> {
     at.set("/schema", "unsupported_schema");
     let visual = matches!(m.kind, PluginKind::Presentation | PluginKind::Theme);
     if m.schema != if visual { "2" } else { "1" } {
@@ -1157,15 +1107,8 @@ fn validate_manifest_with_selector_compat(
                             "JSON extraction must be text".into(),
                         ));
                     }
-                } else if let Err(error) = validate_selector(&rule.selector) {
-                    let legacy_optional = selector_compat == SelectorCompat::LegacyOptional
-                        && OPTIONAL_SELECTORS.contains(&key.as_str())
-                        && legacy_unquoted_numeric_attribute(&rule.selector)
-                        && validate_extract(&rule.extract).is_ok();
-                    if !legacy_optional {
-                        return Err(error);
-                    }
                 } else {
+                    validate_selector(&rule.selector)?;
                     validate_extract(&rule.extract)?;
                 }
             }
@@ -1480,24 +1423,16 @@ fn import_at(raw: &[u8], at: &mut Location) -> Result<InstalledPlugin> {
         ));
     }
     let manifest: PluginManifest = serde_json::from_slice(raw)?;
-    normalize_manifest_with_selector_compat(manifest, at, SelectorCompat::Strict)
+    normalize_manifest(manifest, at)
 }
 
 /// Revalidate a manifest already decoded from a size-bounded local registry.
 /// External imports must continue through import_at and its raw byte limit.
 pub(crate) fn revalidate_stored_manifest(manifest: PluginManifest) -> Result<InstalledPlugin> {
-    normalize_manifest_with_selector_compat(
-        manifest,
-        &mut Location::default(),
-        SelectorCompat::LegacyOptional,
-    )
+    normalize_manifest(manifest, &mut Location::default())
 }
 
-fn normalize_manifest_with_selector_compat(
-    mut manifest: PluginManifest,
-    at: &mut Location,
-    selector_compat: SelectorCompat,
-) -> Result<InstalledPlugin> {
+fn normalize_manifest(mut manifest: PluginManifest, at: &mut Location) -> Result<InstalledPlugin> {
     // Sanitize every field that can reach the UI before it crosses JNI. A
     // plugin-controlled name with bidi/zero-width controls could otherwise
     // render as a fake system message in the plugin list.
@@ -1509,7 +1444,7 @@ fn normalize_manifest_with_selector_compat(
             *value = clean_text(value, 200);
         }
     }
-    validate_manifest_with_selector_compat(&manifest, at, selector_compat)?;
+    validate_manifest_inner(&manifest, at)?;
     at.set("/feature/config", "invalid_configuration");
     validate_new_feature_config(&manifest)?;
     // Hash the sanitized, canonical manifest, not the raw import text: reload
@@ -1638,8 +1573,9 @@ mod tests {
     }
 
     #[test]
-    fn selector_subset_rejects_unquoted_values_but_legacy_quote_helper_normalizes() {
-        // New validation stays strict: unquoted attribute values are rejected.
+    fn selector_subset_rejects_unquoted_values() {
+        // Every unquoted attribute value is rejected: numeric, fractional,
+        // keyword and single-quoted forms must all use double quotes.
         assert!(validate_selector("img[data-size=1]").is_err());
         assert!(validate_selector("img[data-kind=hd]").is_err());
         assert!(validate_selector("img[data-size=1.5]").is_err());
@@ -1648,20 +1584,10 @@ mod tests {
         // Quoted values within the bounded ASCII alphabet are valid.
         assert!(validate_selector("img[data-size=\"1\"]").is_ok());
         assert!(validate_selector("img[data-size=\"99\"]").is_ok());
-        // The legacy helper only quotes bounded numeric values and reports a
-        // change so the compatibility path can recognise them.
-        assert_eq!(
-            quote_legacy_numeric_attributes("img[data-size=1]").as_ref(),
-            "img[data-size=\"1\"]"
-        );
-        assert!(legacy_unquoted_numeric_attribute("img[data-size=1]"));
-        assert!(!legacy_unquoted_numeric_attribute("img[data-size=\"1\"]"));
-        assert!(!legacy_unquoted_numeric_attribute("img[data-size=1.5]"));
-        assert!(!legacy_unquoted_numeric_attribute("img[data-size=http]"));
     }
 
     #[test]
-    fn legacy_optional_selector_revalidates_but_strict_import_rejects() {
+    fn optional_selector_revalidation_rejects_legacy_values_like_import() {
         let raw = site_json("example.invalid").replace(
             r#""playerSource":{"selector":"source","extract":"attr:src","multiple":true}"#,
             r#""playerSource":{"selector":"source","extract":"attr:src","multiple":true},"cardThumb":{"selector":"img[data-size=1]","extract":"attr:src","multiple":false}"#,
@@ -1672,15 +1598,19 @@ mod tests {
             .contains("selector outside allowed subset"));
 
         let manifest: PluginManifest = serde_json::from_str(&raw).unwrap();
-        let revalidated = revalidate_stored_manifest(manifest).unwrap();
-        assert_eq!(
-            revalidated.manifest.site.as_ref().unwrap().selectors["cardThumb"].selector,
-            "img[data-size=1]"
-        );
+        assert!(revalidate_stored_manifest(manifest).is_err());
     }
 
     #[test]
-    fn legacy_compat_never_waives_required_or_non_numeric_rules() {
+    fn stored_card_selector_with_unquoted_word_is_rejected() {
+        let raw = site_json("example.invalid").replace(".video-item", "div[data-kind=hd]");
+        assert!(import_manifest(raw.as_bytes()).is_err());
+        let old: PluginManifest = serde_json::from_str(&raw).unwrap();
+        assert!(revalidate_stored_manifest(old).is_err());
+    }
+
+    #[test]
+    fn stored_revalidation_never_waives_required_or_non_numeric_rules() {
         let raw = site_json("example.invalid").replace(
             r#""card":{"selector":".video-item","extract":"text","multiple":true}"#,
             r#""card":{"selector":"div[data-size=1]","extract":"text","multiple":true}"#,

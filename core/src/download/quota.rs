@@ -46,15 +46,14 @@ impl<'a> Quota<'a> {
     // rounded up to whole allocation units and one block is reserved for the
     // checkpoint sidecar, so a 1-byte range cannot pass when a single block is
     // all that remains. Zero-length probes require nothing.
-    fn disk_needed(&self, write_bytes: u64) -> Result<u64> {
+    fn disk_needed(&self, write_bytes: u64, checkpoint_bytes: u64) -> Result<u64> {
         if write_bytes == 0 {
             return Ok(0);
         }
         let block = self.block_size.max(1);
         let payload_blocks = write_bytes.div_ceil(block);
-        // The checkpoint is a short bounded JSON line, normally well inside one
-        // block, but it is a separate file and must have its own allocation.
-        let checkpoint_blocks = 1;
+        // The checkpoint carries the complete ETag and is allocated separately.
+        let checkpoint_blocks = checkpoint_bytes.div_ceil(block);
         payload_blocks
             .checked_add(checkpoint_blocks)
             .and_then(|blocks| blocks.checked_mul(block))
@@ -105,7 +104,18 @@ impl<'a> Quota<'a> {
         write_bytes: u64,
     ) -> Result<()> {
         debug_assert!(write_bytes <= required);
-        let needed = self.disk_needed(write_bytes)?;
+        self.admit_with_checkpoint(locked, budget, required, write_bytes, 1)
+    }
+
+    pub(super) fn admit_with_checkpoint(
+        &self,
+        locked: &mut GrowthGuard,
+        budget: &mut StreamBudget,
+        required: u64,
+        write_bytes: u64,
+        checkpoint_bytes: u64,
+    ) -> Result<()> {
+        let needed = self.disk_needed(write_bytes, checkpoint_bytes)?;
         if (self.free)(self.dir)?
             .checked_sub(self.floor)
             .is_none_or(|free| free < needed)
@@ -266,6 +276,12 @@ mod tests {
             free: |_| Ok(64 * 1024 + 3 * 4 * 1024),
         };
         quota.admit(&mut locked, 1).unwrap();
+        assert!(quota
+            .admit_with_checkpoint(&mut locked, &mut StreamBudget::default(), 1, 1, 8193)
+            .is_err());
+        quota
+            .admit_with_checkpoint(&mut locked, &mut StreamBudget::default(), 1, 1, 8192)
+            .unwrap();
         fs::remove_dir(&dir).unwrap();
     }
 
