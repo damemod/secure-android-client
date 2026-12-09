@@ -172,6 +172,15 @@
     <string name="msg_offline_missing">Offline file missing</string>
     <string name="err_network_unreachable">Network unreachable</string>
     <string name="err_connection_failed">Connection failed</string>
+    <string name="err_dns_failed">DNS lookup failed</string>
+    <string name="err_connect_timeout">Connection timed out</string>
+    <string name="err_connection_refused">Connection refused</string>
+    <string name="err_read_timeout">Server did not respond in time</string>
+    <string name="err_redirect_loop">Too many redirects</string>
+    <string name="err_server_response">Server returned an invalid response</string>
+    <string name="err_proxy_failed">Relay connection failed</string>
+    <string name="err_invalid_url">Invalid source address</string>
+    <string name="err_transport_other">Network connection failed</string>
 
     <!-- Categories -->
     <string name="categories">Categories</string>

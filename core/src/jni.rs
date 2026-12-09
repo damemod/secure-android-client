@@ -7,6 +7,21 @@ use jni::objects::{JClass, JObject, JString};
 use jni::sys::{jboolean, jstring, JNI_FALSE};
 use jni::JNIEnv;
 
+/// Extract the bounded, host-free transport tag embedded by `safe_get_error`
+/// (e.g. "document GET failed: transport:dns"). Never returns URL fragments,
+/// addresses or server text. Returns None for every other network message.
+fn transport_code(message: &str) -> Option<String> {
+    let tail = message.split_once("transport:")?.1;
+    let tag = tail.split_whitespace().next().unwrap_or("");
+    if tag.is_empty()
+        || tag.len() > 32
+        || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return None;
+    }
+    Some(format!("transport:{tag}"))
+}
+
 fn encode<T: serde::Serialize>(value: &crate::Result<T>) -> String {
     match value {
         Ok(v) => serde_json::json!({ "ok": true, "data": v }).to_string(),
@@ -21,6 +36,13 @@ fn encode<T: serde::Serialize>(value: &crate::Result<T>) -> String {
             serde_json::json!({"ok": false, "code": "html_work_limit", "error": "HTML work limit exceeded"}).to_string(),
         Err(crate::CoreError::RelayHttpsRequired) =>
             serde_json::json!({"ok": false, "code": "relay_https_required", "error": "relay requires HTTPS"}).to_string(),
+        Err(crate::CoreError::Network(message)) => {
+            let mut value = serde_json::json!({ "ok": false, "error": message });
+            if let Some(code) = transport_code(message) {
+                value["code"] = serde_json::Value::String(code);
+            }
+            value.to_string()
+        }
         Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }).to_string(),
     }
 }
@@ -668,6 +690,39 @@ mod tests {
             expected
         );
         assert!(!android.contains("private-user"));
+    }
+
+    #[test]
+    fn network_transport_errors_carry_a_bounded_code() {
+        let message = "document GET failed: transport:dns".to_string();
+        let raw = protected(|| Err::<(), _>(crate::CoreError::Network(message.clone())));
+        let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["ok"], false);
+        assert_eq!(value["code"], "transport:dns");
+        assert_eq!(value["error"], message);
+    }
+
+    #[test]
+    fn network_errors_without_transport_tag_have_no_code() {
+        let raw = protected(|| {
+            Err::<(), _>(crate::CoreError::Network(
+                "document exceeds size limit".into(),
+            ))
+        });
+        let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["ok"], false);
+        assert!(value.get("code").is_none());
+    }
+
+    #[test]
+    fn transport_code_rejects_unbounded_or_unsafe_tags() {
+        assert_eq!(
+            transport_code("GET failed: transport:io-timeout extra"),
+            Some("transport:io-timeout".into())
+        );
+        assert_eq!(transport_code("transport:bad tag"), None);
+        assert_eq!(transport_code("transport:origin.invalid"), None);
+        assert_eq!(transport_code("GET failed: https://origin.invalid/x"), None);
     }
 
     #[test]
