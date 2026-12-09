@@ -16,15 +16,6 @@ class SharedPrefFavoriteStatusStore(context: Context) : FavoriteStatusStore {
         .filterValues { it is String }
         .mapValues { it.value as String }
 
-    override fun status(id: String): String = prefs.getString(id, "").orEmpty()
-
-    override fun setStatus(id: String, status: String) {
-        prefs.edit().apply {
-            if (status.isEmpty()) remove(id) else putString(id, status)
-            apply()
-        }
-    }
-
     private companion object {
         const val PREFS_NAME = "favorite_status"
     }

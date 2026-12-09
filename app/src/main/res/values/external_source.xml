@@ -1,0 +1,5 @@
+<resources>
+    <string name="source_open_externally">Open site externally</string>
+    <string name="source_open_externally_confirm">Android will share %1$s with the app you choose. It can use its own cookies and network settings. No item, search, or playback information is sent.</string>
+    <string name="source_external_unavailable">No available app could open this site.</string>
+</resources>

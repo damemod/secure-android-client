@@ -3,6 +3,7 @@
 //! app-private directory under a hash-derived name. The UI then loads the local
 //! file: no remote image request and no site JavaScript ever reaches the view.
 
+use crate::download::{DownloadAccess, Unrestricted};
 use crate::error::{CoreError, Result};
 use crate::net;
 use crate::sanitize::clean_text;
@@ -64,6 +65,30 @@ fn fetch_thumbnail_with(
     allowed: &[String],
     fetch: impl FnOnce(&str, &[String]) -> Result<(String, Vec<u8>)>,
 ) -> Result<String> {
+    fetch_thumbnail_checked(root, url, allowed, &mut Unrestricted, |url, allowed, _| {
+        fetch(url, allowed)
+    })
+}
+
+pub(crate) fn fetch_authorized_thumbnail(
+    root: &Path,
+    url: &str,
+    allowed: &[String],
+    access: &mut impl DownloadAccess,
+) -> Result<String> {
+    fetch_thumbnail_checked(root, url, allowed, access, |url, allowed, access| {
+        net::fetch_authorized_image(url, allowed, MAX_IMAGE, || access.check())
+    })
+}
+
+fn fetch_thumbnail_checked<A: DownloadAccess>(
+    root: &Path,
+    url: &str,
+    allowed: &[String],
+    access: &mut A,
+    fetch: impl FnOnce(&str, &[String], &mut A) -> Result<(String, Vec<u8>)>,
+) -> Result<String> {
+    access.check()?;
     let url = clean_text(url, 1024);
     if url.is_empty() {
         return Err(CoreError::Parse("empty image url".into()));
@@ -73,11 +98,12 @@ fn fetch_thumbnail_with(
     // TLS handshake or JNI round trip. Re-check the allowlist first so a cached
     // hit never bypasses a domain the user has since unconfirmed.
     if !net::is_allowed_url(&url, allowed) {
-        return Err(CoreError::HostNotAllowed(url));
+        return Err(CoreError::HostNotAllowed("thumbnail source".into()));
     }
-    let generation = *THUMBNAIL_GENERATION
+    let generation_guard = THUMBNAIL_GENERATION
         .lock()
         .map_err(|_| CoreError::Storage("thumbnail lock unavailable".into()))?;
+    let generation = *generation_guard;
     for ext in ["png", "jpg", "webp", "gif"] {
         let cached_rel = format!("thumbs/{}", image_name(&url, ext));
         if let Ok(cached_path) = image_path(root, &cached_rel) {
@@ -90,12 +116,14 @@ fn fetch_thumbnail_with(
                 // the oldest by mtime, so eviction deletes it while it is
                 // still shown in the current list and the card has no local
                 // image to load.
+                let _permit = access.lock()?;
                 let _ = touch(&cached_path, SystemTime::now());
                 return Ok(cached_rel);
             }
         }
     }
-    let (content_type, bytes) = fetch(&url, allowed)?;
+    drop(generation_guard);
+    let (content_type, bytes) = fetch(&url, allowed, access)?;
     let ext = allowed_image_type(&content_type)
         .ok_or_else(|| CoreError::Parse("image content type rejected".into()))?;
     if bytes.is_empty() || bytes.len() as u64 > MAX_IMAGE {
@@ -109,6 +137,7 @@ fn fetch_thumbnail_with(
     if *guard != generation {
         return Err(CoreError::Storage("thumbnail cache was cleared".into()));
     }
+    let _permit = access.lock()?;
     let path = image_path(root, &rel)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -200,8 +229,44 @@ mod tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
 
+    // These tests share the process-wide thumbnail generation.
+    static GENERATION_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn revoked_thumbnail_response_is_not_cached() {
+        let _serial = GENERATION_TEST_LOCK.lock().unwrap();
+        struct Access(bool);
+        impl DownloadAccess for Access {
+            fn check(&mut self) -> Result<()> {
+                if self.0 {
+                    Err(CoreError::CapabilityDenied("revoked".into()))
+                } else {
+                    Ok(())
+                }
+            }
+            fn lock(&mut self) -> Result<impl Drop + '_> {
+                self.check()?;
+                Ok(Unrestricted)
+            }
+        }
+        let root = std::env::temp_dir().join(format!("revoked-thumbnail-{}", std::process::id()));
+        let result = fetch_thumbnail_checked(
+            &root,
+            "https://example.invalid/image",
+            &["example.invalid".into()],
+            &mut Access(false),
+            |_, _, access| {
+                access.0 = true;
+                Ok(("image/png".into(), vec![1]))
+            },
+        );
+        assert!(matches!(result, Err(CoreError::CapabilityDenied(_))));
+        assert!(!root.join("thumbs").exists());
+    }
+
     #[test]
     fn a_fetch_started_before_purge_cannot_publish_afterward() {
+        let _serial = GENERATION_TEST_LOCK.lock().unwrap();
         let root = std::env::temp_dir().join(format!("thumb-purge-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let allowed = ["example.invalid".to_owned()];
@@ -245,6 +310,7 @@ mod tests {
 
     #[test]
     fn cached_thumbnail_is_reused_without_refetch() {
+        let _serial = GENERATION_TEST_LOCK.lock().unwrap();
         let root = std::env::temp_dir().join(format!("thumb-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(root.join("thumbs"));
         let url = "https://example.invalid/a.png";
@@ -255,6 +321,25 @@ mod tests {
         // is_allowed_url passes for the allowed host; existing file short-circuits
         // before any network call, so this returns the cached path.
         assert_eq!(fetch_thumbnail(&root, url, &allowed).unwrap(), rel);
+        struct RevokedAtUse;
+        impl DownloadAccess for RevokedAtUse {
+            fn check(&mut self) -> Result<()> {
+                Ok(())
+            }
+            fn lock(&mut self) -> Result<impl Drop + '_> {
+                Err::<Unrestricted, _>(CoreError::CapabilityDenied("revoked".into()))
+            }
+        }
+        assert!(matches!(
+            fetch_thumbnail_checked(&root, url, &allowed, &mut RevokedAtUse, |_, _, _| {
+                panic!("a cache hit must not fetch")
+            }),
+            Err(CoreError::CapabilityDenied(_))
+        ));
+        assert!(matches!(
+            fetch_thumbnail(&root, url, &[]),
+            Err(CoreError::HostNotAllowed(_))
+        ));
         let _ = std::fs::remove_dir_all(&root);
     }
 

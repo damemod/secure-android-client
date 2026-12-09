@@ -1,0 +1,37 @@
+{
+  "schema": "2",
+  "id": "example.detail-metadata-slot",
+  "name": "Detail metadata slot",
+  "version": "1.0.0",
+  "kind": "presentation",
+  "permissions": [],
+  "presentation": {
+    "layout": "grid",
+    "metadata": "sheet",
+    "detail_metadata_slot_v1": {
+      "type": "replace",
+      "layout": {
+        "type": "row",
+        "children": [
+          {
+            "type": "field",
+            "field": "description"
+          },
+          {
+            "type": "column",
+            "children": [
+              {
+                "type": "field",
+                "field": "author"
+              },
+              {
+                "type": "field",
+                "field": "tags"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

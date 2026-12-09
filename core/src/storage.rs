@@ -1,14 +1,17 @@
 //! App-private storage. Every path is derived from a caller-supplied root and
 //! checked to remain inside it, so a stored name can never escape the sandbox.
 
+pub mod recovery;
+
 use crate::error::{CoreError, Result};
 use crate::model::{Card, DownloadRecord, InstalledPlugin, Settings};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 /// Reject any relative path that tries to leave `root`. Absolute paths,
 /// `..`, and prefix lookalikes are all denied before touching the filesystem.
@@ -68,14 +71,62 @@ pub fn confined_path(root: &Path, relative: &str) -> Result<PathBuf> {
     Ok(out)
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
-    if !path.exists() {
-        return Ok(None);
+const LOCAL_JSON_BYTES: u64 = 8 * 1024 * 1024;
+
+fn open_regular_file(path: &Path) -> Result<Option<(File, fs::Metadata)>> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let raw = fs::read(path)?;
-    serde_json::from_slice(&raw)
-        .map(Some)
-        .map_err(CoreError::Json)
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(CoreError::Storage("expected regular storage file".into()));
+    }
+    Ok(Some((file, metadata)))
+}
+
+pub(crate) fn read_bounded_file(path: &Path, limit: u64) -> Result<Option<Vec<u8>>> {
+    let Some((file, metadata)) = open_regular_file(path)? else {
+        return Ok(None);
+    };
+    read_bounded_regular_file(file, &metadata, limit).map(Some)
+}
+
+fn read_bounded_regular_file(file: File, metadata: &fs::Metadata, limit: u64) -> Result<Vec<u8>> {
+    if metadata.len() > limit {
+        return Err(CoreError::Storage("storage file exceeds size limit".into()));
+    }
+    let mut raw = Vec::new();
+    // The opened file may grow after metadata is read.
+    file.take(limit + 1).read_to_end(&mut raw)?;
+    if raw.len() as u64 > limit {
+        return Err(CoreError::Storage("storage file exceeds size limit".into()));
+    }
+    Ok(raw)
+}
+
+#[cfg(any(target_os = "android", target_os = "linux"))]
+pub(crate) fn read_download_index_file(file: File) -> Result<Vec<DownloadRecord>> {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(CoreError::Storage("expected regular download index".into()));
+    }
+    let raw = read_bounded_regular_file(file, &metadata, LOCAL_JSON_BYTES)?;
+    Ok(serde_json::from_slice(&raw)?)
+}
+
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+    read_bounded_file(path, LOCAL_JSON_BYTES)?
+        .map(|raw| serde_json::from_slice(&raw).map_err(CoreError::Json))
+        .transpose()
 }
 
 /// Remove only the temporary file owned by this write on failure or unwind.
@@ -97,6 +148,22 @@ fn atomic_write_with(
     path: &Path,
     write: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> io::Result<()> {
+    publish_with_directory_sync(path, write, |parent| File::open(parent)?.sync_all())
+}
+
+fn publish_with_directory_sync(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+    sync: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let (parent, temp) = stage_atomic(path, write)?;
+    publish_staged(path, parent, temp, sync)
+}
+
+fn stage_atomic(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<(&Path, TempPath)> {
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::other("missing parent directory"))?;
@@ -129,85 +196,383 @@ fn atomic_write_with(
             Err(error) => return Err(error),
         }
     }
-    let (mut temp, mut file) = opened.ok_or_else(|| {
+    let (temp, mut file) = opened.ok_or_else(|| {
         io::Error::new(io::ErrorKind::AlreadyExists, "temporary file unavailable")
     })?;
     write(&mut file)?;
     file.sync_all()?;
     drop(file);
+    Ok((parent, temp))
+}
+
+fn publish_staged(
+    path: &Path,
+    parent: &Path,
+    mut temp: TempPath,
+    sync: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     fs::rename(&temp.path, path)?;
     temp.published = true;
+    // The new file is already visible. A sync failure must not undo its rename.
+    sync(parent)
+}
+
+pub(crate) fn write_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
+    write_json_with_format(path, value, true)
+}
+
+fn write_json_with_format<T: serde::Serialize + ?Sized>(
+    path: &Path,
+    value: &T,
+    pretty: bool,
+) -> Result<()> {
+    atomic_write_with(path, |file| encode_bounded(file, value, pretty))?;
     Ok(())
 }
 
-fn write_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
-    let raw = serde_json::to_vec_pretty(value)?;
+fn encode_bounded<T: serde::Serialize + ?Sized>(
+    file: &mut File,
+    value: &T,
+    pretty: bool,
+) -> io::Result<()> {
+    struct BoundedWriter<'a> {
+        file: &'a mut File,
+        remaining: u64,
+    }
+
+    impl Write for BoundedWriter<'_> {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if bytes.len() as u64 > self.remaining {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "storage JSON exceeds size limit",
+                ));
+            }
+            let written = self.file.write(bytes)?;
+            self.remaining -= written as u64;
+            Ok(written)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    let mut writer = io::BufWriter::new(BoundedWriter {
+        file,
+        remaining: LOCAL_JSON_BYTES,
+    });
+    if pretty {
+        serde_json::to_writer_pretty(&mut writer, value)
+    } else {
+        serde_json::to_writer(&mut writer, value)
+    }
+    .map_err(io::Error::from)?;
+    writer.flush()
+}
+
+// Earlier test builds saved false as their default. Only a settings write
+// from the new confirmation flow may preserve a stored opt-out on restart.
+#[derive(serde::Deserialize, serde::Serialize)]
+struct SettingsOnDisk<T> {
+    #[serde(flatten)]
+    settings: T,
+    #[serde(default)]
+    relay_http_opt_out_confirmed: bool,
+}
+
+pub fn load_settings(root: &Path) -> Result<Settings> {
+    let Some(saved) =
+        read_json::<SettingsOnDisk<Settings>>(&confined_path(root, "settings.json")?)?
+    else {
+        return Ok(Settings::default());
+    };
+    let mut settings = saved.settings;
+    settings.relay_https_only |= !saved.relay_http_opt_out_confirmed;
+    Ok(settings)
+}
+
+pub fn save_settings(root: &Path, settings: &Settings) -> Result<()> {
+    write_json(
+        &confined_path(root, "settings.json")?,
+        &SettingsOnDisk {
+            settings,
+            relay_http_opt_out_confirmed: !settings.relay_https_only,
+        },
+    )
+}
+
+const SOURCE_REGISTRY: &str = "source-registry.json";
+const REGISTRY_BYTES: u64 = 8 * 1024 * 1024;
+static SOURCE_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceRegistry {
+    version: u8,
+    plugins: Vec<InstalledPlugin>,
+}
+
+fn read_registry_json(path: &Path) -> Result<Option<SourceRegistry>> {
+    read_bounded_file(path, REGISTRY_BYTES)?
+        .map(|bytes| serde_json::from_slice(&bytes).map_err(CoreError::Json))
+        .transpose()
+}
+
+/// Consume JSON whitespace without buffering the entire legacy array.
+fn legacy_token(reader: &mut impl BufRead) -> Result<Option<u8>> {
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            return Ok(None);
+        }
+        let spaces = buf
+            .iter()
+            .take_while(|b| matches!(b, b' ' | b'\n' | b'\r' | b'\t'))
+            .count();
+        let token = buf.get(spaces).copied();
+        reader.consume(spaces);
+        if token.is_some() {
+            return Ok(token);
+        }
+    }
+}
+
+/// Visit old entries one at a time. The old writer capped individual imports,
+/// but did not cap the length of the array. Keep each decoder individually bounded.
+pub fn visit_legacy_plugins(
+    file: File,
+    visit: impl FnMut(InstalledPlugin, bool) -> Result<()>,
+) -> Result<()> {
+    visit_legacy_plugins_with_checksum(file, LegacyChecksum::SkipUnverified, visit)
+}
+
+enum LegacyChecksum {
+    SkipUnverified,
+    RequireMatch,
+}
+
+fn visit_legacy_plugins_with_checksum(
+    file: File,
+    checksum: LegacyChecksum,
+    mut visit: impl FnMut(InstalledPlugin, bool) -> Result<()>,
+) -> Result<()> {
+    use serde::Deserialize;
+    let mut reader = BufReader::new(file);
+    let invalid = || CoreError::Storage("malformed legacy source array".into());
+    if legacy_token(&mut reader)? != Some(b'[') {
+        return Err(invalid());
+    }
+    reader.consume(1);
+    if legacy_token(&mut reader)? != Some(b']') {
+        loop {
+            if legacy_token(&mut reader)? != Some(b'{') {
+                return Err(invalid());
+            }
+            let mut decoder =
+                serde_json::Deserializer::from_reader(reader.by_ref().take(REGISTRY_BYTES));
+            let mut plugin = InstalledPlugin::deserialize(&mut decoder)?;
+            if matching_checksum(&plugin) {
+                let compatible = crate::plugin::validate_manifest(&plugin.manifest).is_ok();
+                plugin.enabled = false;
+                plugin.domain_confirmed = false;
+                plugin.installation_id.clear();
+                visit(plugin, compatible)?;
+            } else if matches!(checksum, LegacyChecksum::RequireMatch) {
+                return Err(CoreError::Storage(
+                    "legacy manifest checksum mismatch; preserve plugins.json and review recovery"
+                        .into(),
+                ));
+            }
+            match legacy_token(&mut reader)? {
+                Some(b',') => reader.consume(1),
+                Some(b']') => break,
+                _ => return Err(invalid()),
+            }
+        }
+    }
+    reader.consume(1);
+    if legacy_token(&mut reader)?.is_some() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn matching_checksum(plugin: &InstalledPlugin) -> bool {
+    serde_json::to_vec(&plugin.manifest)
+        .is_ok_and(|bytes| crate::plugin::checksum(&bytes) == plugin.checksum)
+}
+
+fn valid_plugin(plugin: &InstalledPlugin) -> bool {
+    // A matching checksum proves the stored bytes are unchanged, but does not
+    // prove that they were sanitized by the importer. Require the same
+    // canonical, validated manifest that recovery would accept, without
+    // replacing the stored record or its authorization.
+    matching_checksum(plugin)
+        && crate::plugin::revalidate_stored_manifest(plugin.manifest.clone())
+            .is_ok_and(|candidate| candidate.checksum == plugin.checksum)
+}
+
+fn check_registry(plugins: &[InstalledPlugin]) -> Result<()> {
+    let mut ids = BTreeSet::new();
+    if plugins.iter().any(|p| {
+        !ids.insert(p.manifest.id.as_str())
+            || !valid_plugin(p)
+            || (p.enabled && !p.domain_confirmed)
+    }) {
+        return Err(CoreError::Storage("invalid source registry entry".into()));
+    }
+    Ok(())
+}
+
+fn persist_registry(path: &Path, plugins: &[InstalledPlugin]) -> Result<()> {
+    check_registry(plugins)?;
+    #[derive(serde::Serialize)]
+    struct RegistryRef<'a> {
+        version: u8,
+        plugins: &'a [InstalledPlugin],
+    }
+    let raw = serde_json::to_vec(&RegistryRef {
+        version: 1,
+        plugins,
+    })?;
+    if raw.len() as u64 > REGISTRY_BYTES {
+        return Err(CoreError::Storage(
+            "source registry exceeds size limit".into(),
+        ));
+    }
     atomic_write_with(path, |file| file.write_all(&raw))?;
     Ok(())
 }
 
-pub fn load_settings(root: &Path) -> Result<Settings> {
-    Ok(read_json::<Settings>(&confined_path(root, "settings.json")?)?.unwrap_or_default())
+fn sync_registry_directory(path: &Path) -> Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("missing source registry parent"))?;
+    File::open(parent)?.sync_all()?;
+    Ok(())
 }
 
-pub fn save_settings(root: &Path, settings: &Settings) -> Result<()> {
-    write_json(&confined_path(root, "settings.json")?, settings)
+fn source_lock() -> Result<std::sync::MutexGuard<'static, ()>> {
+    SOURCE_LOCK
+        .lock()
+        .map_err(|_| CoreError::Storage("source registry unavailable".into()))
 }
 
 pub fn load_plugins(root: &Path) -> Result<Vec<InstalledPlugin>> {
-    let plugins = read_json::<Vec<InstalledPlugin>>(&confined_path(root, "plugins.json")?)?
-        .unwrap_or_default();
-    // plugins.json lives in app-private storage, but a tampered or partially
-    // written file must never reach the runtime allowlist. Re-validate every
-    // manifest and drop entries whose stored checksum no longer matches the
-    // canonical manifest bytes.
-    let mut verified = Vec::with_capacity(plugins.len());
-    for plugin in plugins {
-        if crate::plugin::validate_manifest(&plugin.manifest).is_err() {
-            continue;
+    let _lock = source_lock()?;
+    // Resolve the app root, but leave the final component for O_NOFOLLOW.
+    let path = confined_path(root, ".")?.join(SOURCE_REGISTRY);
+    if let Some(registry) = read_registry_json(&path)? {
+        if registry.version != 1 {
+            return Err(CoreError::Storage("unknown source registry version".into()));
         }
-        let canonical = serde_json::to_vec(&plugin.manifest)?;
-        let expected = crate::plugin::checksum(&canonical);
-        if expected != plugin.checksum {
-            continue;
-        }
-        verified.push(plugin);
+        check_registry(&registry.plugins)?;
+        // Recovery after a rename whose directory sync reported an error.
+        sync_registry_directory(&path)?;
+        // A receipt repair failure must not hide an already validated registry.
+        // A later save retries the repair before it can replace those bytes.
+        let _ = recovery::settle_primary(root);
+        return Ok(registry.plugins);
     }
-    Ok(verified)
+    let legacy = confined_path(root, ".")?.join("plugins.json");
+    let Some((file, _)) = open_regular_file(&legacy)? else {
+        return Ok(Vec::new());
+    };
+    let mut ids = BTreeSet::new();
+    let mut plugins = Vec::new();
+    let mut size = br#"{"version":1,"plugins":[]}"#.len();
+    visit_legacy_plugins_with_checksum(file, LegacyChecksum::RequireMatch, |p, compatible| {
+        if !compatible {
+            return Err(CoreError::Storage(
+                "legacy manifest requires review; preserve plugins.json and run recover-plugins"
+                    .into(),
+            ));
+        }
+        if !ids.insert(p.manifest.id.clone()) {
+            return Err(CoreError::Storage(
+                "duplicate legacy source id; preserve plugins.json and review recovery".into(),
+            ));
+        }
+        size += serde_json::to_vec(&p)?.len() + usize::from(!plugins.is_empty());
+        if size as u64 > REGISTRY_BYTES {
+            return Err(CoreError::Storage("legacy library exceeds active registry capacity; preserve plugins.json and recover manifests with recover-plugins".into()));
+        }
+        plugins.push(p);
+        Ok(())
+    })?;
+    persist_registry(&path, &plugins)?;
+    Ok(plugins)
 }
 
 pub fn save_plugins(root: &Path, plugins: &[InstalledPlugin]) -> Result<()> {
-    write_json(&confined_path(root, "plugins.json")?, &plugins)
+    let _lock = source_lock()?;
+    recovery::settle_primary(root)?;
+    // Resolve the app root, but leave the final component for O_NOFOLLOW.
+    let path = confined_path(root, ".")?.join(SOURCE_REGISTRY);
+    // Ordinary saves must never erase the evidence needed by explicit recovery.
+    if let Some(existing) = read_registry_json(&path)? {
+        if existing.version != 1 {
+            return Err(CoreError::Storage("unknown source registry version".into()));
+        }
+        check_registry(&existing.plugins)?;
+    } else {
+        // A legacy file is still the recovery authority until a successful
+        // load/migration or explicit recovery creates the primary registry.
+        let legacy = confined_path(root, ".")?.join("plugins.json");
+        if open_regular_file(&legacy)?.is_some() {
+            return Err(CoreError::Storage(
+                "legacy source library must be migrated or recovered before saving".into(),
+            ));
+        }
+    }
+    persist_registry(&path, plugins)
 }
 
 pub fn watched_set(root: &Path) -> Result<BTreeSet<String>> {
     Ok(read_json::<BTreeSet<String>>(&confined_path(root, "watched.json")?)?.unwrap_or_default())
 }
 
-pub fn mark_watched(root: &Path, id: &str, watched: bool) -> Result<()> {
-    let mut set = watched_set(root)?;
-    if watched {
-        set.insert(id.to_string());
-    } else {
-        set.remove(id);
-    }
-    write_json(&confined_path(root, "watched.json")?, &set)
-}
+pub mod favorites_v2;
+pub mod marks;
+pub use favorites_v2::{load as favorites, set as set_favorite, Library as Favorites};
 
 pub fn favorite_set(root: &Path) -> Result<BTreeSet<String>> {
     Ok(read_json::<BTreeSet<String>>(&confined_path(root, "favorites.json")?)?.unwrap_or_default())
 }
 
-pub fn toggle_favorite(root: &Path, id: &str) -> Result<bool> {
-    let mut set = favorite_set(root)?;
-    let now = if set.remove(id) {
-        false
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct LegacyFavorites {
+    pub ids: BTreeSet<String>,
+    pub cards: Vec<Card>,
+}
+
+fn card_identity(card: &Card) -> String {
+    if card.source_id.is_empty() {
+        card.id.clone()
     } else {
-        set.insert(id.to_string());
-        true
-    };
-    write_json(&confined_path(root, "favorites.json")?, &set)?;
-    Ok(now)
+        format!(
+            "v1:{}:{}:{}",
+            card.source_id.encode_utf16().count(),
+            card.source_id,
+            card.id
+        )
+    }
+}
+
+static FAVORITES_LOCK: Mutex<()> = Mutex::new(());
+
+fn legacy_favorites(root: &Path) -> Result<LegacyFavorites> {
+    let path = confined_path(root, "favorite_library.json")?;
+    if let Some(state) = read_json(&path)? {
+        return Ok(state);
+    }
+    let ids = favorite_set(root)?;
+    let cards = load_cards(root, "favorites")?
+        .into_iter()
+        .filter(|c| ids.contains(&card_identity(c)))
+        .collect();
+    Ok(LegacyFavorites { ids, cards })
 }
 
 /// Cached card snapshots keep favorites/history usable after a restart. The
@@ -237,7 +602,7 @@ pub fn save_cards(root: &Path, name: &str, cards: &[Card]) -> Result<()> {
     write_json(&confined_path(root, file)?, &capped)
 }
 
-fn read_downloads(root: &Path) -> Result<Vec<DownloadRecord>> {
+pub(crate) fn read_downloads(root: &Path) -> Result<Vec<DownloadRecord>> {
     Ok(
         read_json::<Vec<DownloadRecord>>(&confined_path(root, "downloads.json")?)?
             .unwrap_or_default(),
@@ -248,21 +613,47 @@ pub fn save_downloads(root: &Path, records: &[DownloadRecord]) -> Result<()> {
     write_json(&confined_path(root, "downloads.json")?, records)
 }
 
+// Media is complete and the download permit is still held. Only a failed
+// *staging* operation is repeatable: once rename is attempted, return its
+// outcome without replaying even if a later directory sync was interrupted.
+#[cfg(any(test, feature = "jni-bridge"))]
+pub(crate) fn publish_download_index(root: &Path, records: &[DownloadRecord]) -> Result<()> {
+    let path = confined_path(root, "downloads.json")?;
+    stage_index_with_retry(
+        &path,
+        |f| encode_bounded(f, records, true),
+        |parent| File::open(parent)?.sync_all(),
+    )?;
+    Ok(())
+}
+
+#[cfg(any(test, feature = "jni-bridge"))]
+fn stage_index_with_retry(
+    path: &Path,
+    mut write: impl FnMut(&mut File) -> io::Result<()>,
+    sync: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let (parent, temp) = match stage_atomic(path, &mut write) {
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+            ) =>
+        {
+            stage_atomic(path, write)?
+        }
+        other => other?,
+    };
+    publish_staged(path, parent, temp, sync)
+}
+
 /// Offline library records. Each entry is re-verified on load so a record
 /// whose media file was removed or truncated never reaches the UI as playable.
 pub fn load_downloads(root: &Path) -> Result<Vec<DownloadRecord>> {
-    let mut verified = Vec::new();
-    for record in read_downloads(root)? {
-        if let Some(key) = download_storage_name(&record) {
-            if crate::download::verify_file(root, key).unwrap_or(0) > 0 {
-                verified.push(record);
-            }
-        }
-    }
-    Ok(verified)
+    crate::offline::list(root)
 }
 
-fn download_storage_name(record: &DownloadRecord) -> Option<&str> {
+pub(crate) fn download_storage_name(record: &DownloadRecord) -> Option<&str> {
     if record.storage_key.is_empty() {
         return Some(&record.title);
     }
@@ -277,17 +668,27 @@ fn download_storage_name(record: &DownloadRecord) -> Option<&str> {
 /// Add or replace one record keyed by storage identity, bounded to the newest 200. Uses
 /// the raw store, not the UI-filtered view, so in-progress entries survive.
 pub fn upsert_download(root: &Path, record: DownloadRecord) -> Result<Vec<DownloadRecord>> {
+    let mut records = read_downloads(root)?;
+    apply_download_upsert(&mut records, record)?;
+    save_downloads(root, &records)?;
+    Ok(records)
+}
+
+/// Plan the publication without touching disk, so the caller can durably
+/// record any legacy storage paths the new index would stop referencing.
+pub(crate) fn apply_download_upsert(
+    records: &mut Vec<DownloadRecord>,
+    record: DownloadRecord,
+) -> Result<()> {
     let key = download_storage_name(&record)
         .ok_or_else(|| CoreError::Storage("invalid download storage key".into()))?;
-    let mut records = read_downloads(root)?;
     records.retain(|r| download_storage_name(r) != Some(key));
     records.push(record);
     if records.len() > 200 {
         let excess = records.len() - 200;
         records.drain(..excess);
     }
-    save_downloads(root, &records)?;
-    Ok(records)
+    Ok(())
 }
 
 /// Remove a record and its app-private media file. Deletion goes through the
@@ -303,6 +704,256 @@ pub fn remove_download(root: &Path, key: &str) -> Result<Vec<DownloadRecord>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_index_only_repeats_transient_staging_before_rename() {
+        use std::io::ErrorKind;
+        for case in ["short", "persistent", "full", "after"] {
+            let root = std::env::temp_dir().join(format!("p3-stage-{case}-{}", std::process::id()));
+            fs::create_dir(&root).unwrap();
+            let path = root.join("downloads.json");
+            fs::write(&path, b"old").unwrap();
+            let mut attempts = 0;
+            let mut syncs = 0;
+            let result = stage_index_with_retry(
+                &path,
+                |f| {
+                    attempts += 1;
+                    assert_eq!(fs::read(&path)?, b"old");
+                    if case == "full" {
+                        return Err(io::Error::from_raw_os_error(28));
+                    }
+                    if case == "persistent" || (case == "short" && attempts == 1) {
+                        f.write_all(b"incomplete-temp")?;
+                        return Err(ErrorKind::WouldBlock.into());
+                    }
+                    f.write_all(b"new")
+                },
+                |_| {
+                    syncs += 1;
+                    if case == "after" {
+                        return Err(ErrorKind::Interrupted.into());
+                    }
+                    Ok(())
+                },
+            );
+            assert_eq!(result.is_ok(), case == "short");
+            assert_eq!(
+                attempts,
+                if matches!(case, "persistent" | "short") {
+                    2
+                } else {
+                    1
+                }
+            );
+            let published = matches!(case, "short" | "after");
+            assert_eq!(syncs, usize::from(published));
+            assert_eq!(
+                fs::read(&path).unwrap(),
+                if published { b"new" } else { b"old" }
+            );
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+    #[test]
+    fn directory_sync_failure_reports_error_without_reverting_publication() {
+        let root = std::env::temp_dir().join(format!("sync-after-publish-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("state.json");
+        fs::write(&path, b"old").unwrap();
+        let error = publish_with_directory_sync(
+            &path,
+            |file| file.write_all(b"new"),
+            |parent| {
+                assert_eq!(parent, root);
+                assert_eq!(fs::read(&path).unwrap(), b"new");
+                Err(io::Error::other("injected directory sync failure"))
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), "injected directory sync failure");
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn simultaneous_watched_writers_preserve_distinct_updates() {
+        let root = std::env::temp_dir().join(format!("watched-race-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        marks::access(
+            &root,
+            marks::Kind::Watched,
+            marks::Change::Read { legacy: None },
+        )
+        .unwrap();
+        let start = std::sync::Barrier::new(12);
+        std::thread::scope(|scope| {
+            for i in 0..12 {
+                let (root, start) = (&root, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    marks::access(
+                        root,
+                        marks::Kind::Watched,
+                        marks::Change::Set {
+                            key: format!("u:item-{i}"),
+                            value: "1".into(),
+                        },
+                    )
+                    .unwrap();
+                });
+            }
+        });
+        assert_eq!(
+            marks::access(
+                &root,
+                marks::Kind::Watched,
+                marks::Change::Read { legacy: None }
+            )
+            .unwrap()
+            .unwrap()
+            .active
+            .into_keys()
+            .collect::<BTreeSet<_>>(),
+            (0..12).map(|i| format!("u:item-{i}")).collect()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_favorites_keep_scoped_membership_on_first_new_write() {
+        let root = std::env::temp_dir().join(format!("favorite-import-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let a = Card {
+            source_id: "a".into(),
+            id: "1".into(),
+            ..Default::default()
+        };
+        let b = Card {
+            source_id: "b".into(),
+            ..a.clone()
+        };
+        let unbound = Card {
+            source_id: String::new(),
+            ..a.clone()
+        };
+        let ids = BTreeSet::from(["v1:1:a:1".to_string(), "1".to_string()]);
+        save_cards(&root, "favorites", &[a.clone(), b.clone(), unbound.clone()]).unwrap();
+        write_json(&confined_path(&root, "favorites.json").unwrap(), &ids).unwrap();
+        assert_eq!(
+            legacy_favorites(&root).unwrap().cards,
+            vec![a.clone(), unbound.clone()]
+        );
+        set_favorite(&root, b.clone(), true).unwrap();
+        let stored = favorites(&root).unwrap();
+        assert_eq!(stored.cards, vec![unbound, b]);
+        assert_eq!(stored.unresolved["v1:1:a:1"], vec![a]);
+        assert_eq!(stored.ids.len() + stored.unresolved.len(), 3);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn explicit_missing_favorite_removal_frees_one_slot_and_survives_reopen() {
+        let root = std::env::temp_dir().join(format!("missing-favorite-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let ids: BTreeSet<_> = (0..200).map(|i| format!("v1:4:site:{i}")).collect();
+        write_json(&confined_path(&root, "favorites.json").unwrap(), &ids).unwrap();
+        let card = Card {
+            id: "new".into(),
+            ..Default::default()
+        };
+        assert!(set_favorite(&root, card.clone(), true).is_err());
+        let removed = "v1:4:site:27";
+        favorites_v2::resolve(&root, removed, favorites_v2::Action::RemoveLegacy).unwrap();
+        let state = favorites(&root).unwrap();
+        assert!(state.cards.is_empty() && state.ids.is_empty());
+        assert_eq!(
+            state.unresolved.keys().cloned().collect::<BTreeSet<_>>(),
+            ids.into_iter().filter(|id| id != removed).collect()
+        );
+        let saved = set_favorite(&root, card, true).unwrap();
+        assert_eq!(saved.ids.len() + saved.unresolved.len(), 200);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn favorite_publication_is_idempotent_and_source_scoped() {
+        let root = std::env::temp_dir().join(format!("favorite-tx-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let a = Card {
+            source_id: "site-a".into(),
+            id: "1".into(),
+            ..Default::default()
+        };
+        let b = Card {
+            source_id: "site-b".into(),
+            ..a.clone()
+        };
+        set_favorite(&root, a.clone(), true).unwrap();
+        set_favorite(&root, a.clone(), true).unwrap();
+        assert_eq!(set_favorite(&root, b.clone(), true).unwrap().ids.len(), 2);
+        set_favorite(&root, a, false).unwrap();
+        let state = favorites(&root).unwrap();
+        assert_eq!(state.cards, vec![b.clone()]);
+        assert!(state.ids.contains("s:6:site-b:1"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_json_only_treats_not_found_as_missing() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("sc-read-json-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        assert!(read_json::<serde_json::Value>(&root.join("missing"))
+            .unwrap()
+            .is_none());
+        symlink("loop", root.join("loop")).unwrap();
+        assert!(read_json::<serde_json::Value>(&root.join("loop")).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn local_json_size_budget_preserves_existing_publication() {
+        let root = std::env::temp_dir().join(format!("sc-json-budget-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("settings.json");
+        let at_limit = "x".repeat(LOCAL_JSON_BYTES as usize - 2);
+        write_json(&path, &at_limit).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), LOCAL_JSON_BYTES);
+        assert!(write_json(&path, &(at_limit.clone() + "x")).is_err());
+        let loaded: String = read_json(&path).unwrap().unwrap();
+        assert_eq!(loaded, at_limit);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+
+        let file = OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(LOCAL_JSON_BYTES + 1).unwrap();
+        assert!(matches!(
+            read_json::<String>(&path),
+            Err(CoreError::Storage(_))
+        ));
+        assert_eq!(file.metadata().unwrap().len(), LOCAL_JSON_BYTES + 1);
+        drop(file);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bounded_read_rejects_fifo_without_waiting_for_a_writer() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = std::env::temp_dir().join(format!("sc-json-fifo-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("settings.json");
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(matches!(
+            read_json::<String>(&path),
+            Err(CoreError::Storage(_))
+        ));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn interrupted_write_keeps_existing_json_and_removes_temporary_file() {
@@ -368,10 +1019,49 @@ mod tests {
         assert_eq!(s.theme_mode, "system");
         assert_eq!(s.palette, "dynamic");
         assert_eq!(s.connection_mode, "direct");
+        assert!(s.relay_https_only);
 
         // Even an empty object falls back entirely to defaults.
         let empty: Settings = serde_json::from_str("{}").expect("empty settings must parse");
         assert_eq!(empty, Settings::default());
+    }
+
+    #[test]
+    fn strict_relay_survives_restart_without_rewriting_the_legacy_endpoint() {
+        let root = std::env::temp_dir().join(format!("sc-strict-relay-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let configured = Settings {
+            bridge_url: "http://127.0.0.1:8787/fetch".into(),
+            connection_mode: "auto".into(),
+            relay_https_only: true,
+            ..Settings::default()
+        };
+        save_settings(&root, &configured).unwrap();
+        let restarted = load_settings(&root).unwrap();
+        assert_eq!(restarted, configured);
+        assert!(matches!(
+            crate::bridge::validate_bridge_policy(
+                &restarted.bridge_url,
+                restarted.relay_https_only
+            ),
+            Err(CoreError::RelayHttpsRequired)
+        ));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn old_false_needs_confirmation_but_confirmed_opt_out_survives_restart() {
+        let root = std::env::temp_dir().join(format!("sc-relay-optout-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("settings.json"), r#"{"relay_https_only":false,"bridge_url":"http://127.0.0.1:8787/fetch","connection_mode":"relay"}"#).unwrap();
+        let mut configured = load_settings(&root).unwrap();
+        assert!(configured.relay_https_only);
+        assert_eq!(configured.connection_mode, "relay");
+        assert_eq!(configured.bridge_url, "http://127.0.0.1:8787/fetch");
+        configured.relay_https_only = false;
+        save_settings(&root, &configured).unwrap();
+        assert_eq!(load_settings(&root).unwrap(), configured);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -407,8 +1097,74 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
-    fn tampered_plugin_checksum_is_dropped_on_load() {
+    fn ordinary_registry_access_rejects_final_symlinks_without_touching_backups() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("sc-registry-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let backup = root.join("source-registry-recovery-backup.json");
+        let original = br#"{"version":1,"plugins":[]}"#;
+        fs::write(&backup, original).unwrap();
+        symlink(
+            "source-registry-recovery-backup.json",
+            root.join(SOURCE_REGISTRY),
+        )
+        .unwrap();
+        assert!(load_plugins(&root).is_err());
+        assert!(save_plugins(&root, &[]).is_err());
+        assert_eq!(fs::read(&backup).unwrap(), original);
+        assert!(fs::symlink_metadata(root.join(SOURCE_REGISTRY))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+
+        fs::remove_file(root.join(SOURCE_REGISTRY)).unwrap();
+        symlink("missing.json", root.join(SOURCE_REGISTRY)).unwrap();
+        assert!(load_plugins(&root).is_err());
+        assert!(save_plugins(&root, &[]).is_err());
+        assert!(!root.join("missing.json").exists());
+
+        fs::remove_file(root.join(SOURCE_REGISTRY)).unwrap();
+        fs::write(&backup, b"[]").unwrap();
+        symlink(
+            "source-registry-recovery-backup.json",
+            root.join("plugins.json"),
+        )
+        .unwrap();
+        assert!(load_plugins(&root).is_err());
+        assert!(save_plugins(&root, &[]).is_err());
+        assert_eq!(fs::read(&backup).unwrap(), b"[]");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn registry_and_legacy_migration_reject_fifos() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = std::env::temp_dir().join(format!("sc-registry-fifo-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let legacy = root.join("plugins.json");
+        fs::write(&legacy, b"[]").unwrap();
+        let path = root.join(SOURCE_REGISTRY);
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(matches!(load_plugins(&root), Err(CoreError::Storage(_))));
+
+        fs::remove_file(&legacy).unwrap();
+        fs::rename(&path, &legacy).unwrap();
+        assert!(matches!(load_plugins(&root), Err(CoreError::Storage(_))));
+
+        fs::remove_file(&legacy).unwrap();
+        fs::write(&legacy, b"[]").unwrap();
+        assert!(load_plugins(&root).unwrap().is_empty());
+        assert!(path.is_file());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn registry_rejects_tampered_plugins_on_write_and_on_load() {
         let root = std::env::temp_dir().join(format!("sc-plugin-{}", std::process::id()));
         let _ = fs::create_dir_all(&root);
         let raw = r#"{
@@ -433,12 +1189,132 @@ mod tests {
         // A stored plugin whose checksum no longer matches its manifest must
         // never reach the runtime allowlist.
         plugin.checksum = "deadbeef".into();
-        save_plugins(&root, &[plugin]).unwrap();
+        assert!(save_plugins(&root, std::slice::from_ref(&plugin)).is_err());
+        write_json(
+            &root.join(SOURCE_REGISTRY),
+            &SourceRegistry {
+                version: 1,
+                plugins: vec![plugin],
+            },
+        )
+        .unwrap();
         assert!(
-            load_plugins(&root).unwrap().is_empty(),
-            "tampered plugin dropped"
+            load_plugins(&root).is_err(),
+            "tampered plugin must not authorize requests"
         );
+        let original = fs::read(root.join(SOURCE_REGISTRY)).unwrap();
+        assert!(save_plugins(&root, &[]).is_err());
+        assert_eq!(fs::read(root.join(SOURCE_REGISTRY)).unwrap(), original);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ordinary_save_preserves_malformed_and_unknown_registry_for_recovery() {
+        let root =
+            std::env::temp_dir().join(format!("sc-registry-ordinary-save-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join(SOURCE_REGISTRY);
+        for raw in [b"{".as_slice(), br#"{"version":2,"plugins":[]}"#.as_slice()] {
+            fs::write(&path, raw).unwrap();
+            assert!(save_plugins(&root, &[]).is_err());
+            assert_eq!(fs::read(&path).unwrap(), raw);
+        }
+        fs::remove_file(&path).unwrap();
+        save_plugins(&root, &[]).unwrap();
+        assert!(load_plugins(&root).unwrap().is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn ordinary_save_cannot_hide_an_unmigrated_legacy_library() {
+        let root =
+            std::env::temp_dir().join(format!("sc-registry-legacy-save-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let legacy = root.join("plugins.json");
+        let broken = b"{broken";
+        fs::write(&legacy, broken).unwrap();
+        assert!(load_plugins(&root).is_err());
+        assert!(save_plugins(&root, &[]).is_err());
+        assert!(!root.join(SOURCE_REGISTRY).exists());
+        assert_eq!(fs::read(&legacy).unwrap(), broken);
+
+        // A valid legacy library is migrated by load before normal saves.
+        fs::write(&legacy, b"[]").unwrap();
+        assert!(save_plugins(&root, &[]).is_err());
+        assert!(load_plugins(&root).unwrap().is_empty());
+        save_plugins(&root, &[]).unwrap();
+        assert_eq!(fs::read(&legacy).unwrap(), b"[]");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_install_is_retained_without_consent_and_never_overrides_registry() {
+        let root =
+            std::env::temp_dir().join(format!("sc-registry-migration-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut plugin = crate::plugin::import_manifest(include_bytes!(
+            "../../examples/plugins/title-sort.json"
+        ))
+        .unwrap();
+        plugin.enabled = true;
+        plugin.domain_confirmed = true;
+        write_json(&root.join("plugins.json"), &[plugin.clone()]).unwrap();
+        fs::write(
+            root.join("settings.json"),
+            r#"{"theme_mode":"dark","confirmed_domains":["example.invalid"]}"#,
+        )
+        .unwrap();
+        // A legacy pretty-printed array can exceed the new on-disk byte limit
+        // while the migrated registry still fits. Leave the legacy file intact.
+        let legacy_path = root.join("plugins.json");
+        OpenOptions::new()
+            .append(true)
+            .open(&legacy_path)
+            .unwrap()
+            .write_all(&vec![b' '; REGISTRY_BYTES as usize])
+            .unwrap();
+        let original_len = fs::metadata(&legacy_path).unwrap().len();
+        assert!(original_len > REGISTRY_BYTES);
+        let migrated = load_plugins(&root).unwrap();
+        assert_eq!(fs::metadata(&legacy_path).unwrap().len(), original_len);
+        assert_eq!(migrated[0].checksum, plugin.checksum);
+        assert!(!migrated[0].domain_confirmed && !migrated[0].enabled);
+        assert_eq!(load_settings(&root).unwrap().theme_mode, "dark");
+
+        save_plugins(&root, std::slice::from_ref(&plugin)).unwrap();
+        assert_eq!(load_plugins(&root).unwrap(), vec![plugin.clone()]);
+        save_plugins(&root, &[]).unwrap();
+        assert!(load_plugins(&root).unwrap().is_empty());
+        fs::write(root.join(SOURCE_REGISTRY), r#"{"version":2,"plugins":[]}"#).unwrap();
+        assert!(load_plugins(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn duplicate_legacy_source_ids_fail_without_publishing_or_changing_the_legacy_file() {
+        let root =
+            std::env::temp_dir().join(format!("sc-registry-duplicates-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let plugin = crate::plugin::import_manifest(include_bytes!(
+            "../../examples/plugins/title-sort.json"
+        ))
+        .unwrap();
+        let mut distinct = plugin.clone();
+        distinct.manifest.version = "2.0.0".into();
+        distinct.checksum =
+            crate::plugin::checksum(&serde_json::to_vec(&distinct.manifest).unwrap());
+        let legacy = root.join("plugins.json");
+        let raw = serde_json::to_vec(&[plugin, distinct]).unwrap();
+        fs::write(&legacy, &raw).unwrap();
+
+        let err = load_plugins(&root).unwrap_err();
+        assert!(err.to_string().contains("duplicate legacy source id"));
+        assert_eq!(fs::read(&legacy).unwrap(), raw);
+        assert!(!root.join(SOURCE_REGISTRY).exists());
+        assert!(load_plugins(&root).is_err());
+        assert_eq!(fs::read(&legacy).unwrap(), raw);
+        assert!(!root.join(SOURCE_REGISTRY).exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -446,10 +1322,12 @@ mod tests {
         let root = std::env::temp_dir().join(format!("sc-dl-{}", std::process::id()));
         let _ = fs::create_dir_all(&root);
         let good = DownloadRecord {
+            generation: String::new(),
+            source_id: String::new(),
             title: "video one".into(),
             storage_key: String::new(),
             quality: 720,
-            total: 100,
+            total: 11,
             created_at: 1,
         };
         let ghost = DownloadRecord {

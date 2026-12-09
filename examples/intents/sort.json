@@ -1,0 +1,6 @@
+{
+  "id": "com.example.sort-titles",
+  "name": "Sort by title",
+  "version": "1.0.0",
+  "action": {"sort": {"by": "title", "order": "asc"}}
+}

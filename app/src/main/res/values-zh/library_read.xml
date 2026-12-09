@@ -1,0 +1,6 @@
+<resources>
+    <string name="library_read_error">无法读取%1$s。</string>
+    <string name="library_read_retry">重试</string>
+    <string name="library_watched_marks">观看标记</string>
+    <string name="library_collection_status">收藏标签</string>
+</resources>

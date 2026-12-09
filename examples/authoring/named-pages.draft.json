@@ -1,0 +1,19 @@
+{
+  "format": "pages_draft1",
+  "entry": "my_shelf",
+  "pages": [
+    {"id":"my_shelf","context":"catalog","controls":[
+      {"id":"watch_now","action":"play_video","target":"screening"},
+      {"id":"show_seasons","action":"open_series","target":"season_list"},
+      {"id":"article_body","action":"read_article","target":"story"},
+      {"id":"comic_pages","action":"read_chapter","target":"comic"},
+      {"id":"more","action":"open_page","target":"about_source"}
+    ]},
+    {"id":"season_list","context":"episodes","controls":[{"id":"start_episode","action":"play_video","target":"screening"}]},
+    {"id":"screening","context":"player","controls":[{"id":"show_info","action":"inspect_video","target":"credits"}]},
+    {"id":"credits","context":"video_info","controls":[{"id":"watch","action":"play_video","target":"screening"}]},
+    {"id":"story","context":"article"},
+    {"id":"comic","context":"chapter"},
+    {"id":"about_source","context":"info"}
+  ]
+}

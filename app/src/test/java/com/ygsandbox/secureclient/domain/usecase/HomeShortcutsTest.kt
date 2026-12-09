@@ -35,11 +35,10 @@ class HomeShortcutsTest {
                 site = SiteSpec(domains = listOf("example.invalid"), endpoints = mapOf("search" to "template"))),
             enabled = true, domainConfirmed = true,
         )
-        assertTrue(HomeShortcuts.canSearch(source, listOf("example.invalid")))
-        assertFalse(HomeShortcuts.canSearch(source, emptyList()))
-        assertFalse(HomeShortcuts.canSearch(source.copy(domainConfirmed = false), listOf("example.invalid")))
-        assertFalse(HomeShortcuts.canSearch(source.copy(enabled = false), listOf("example.invalid")))
-        assertFalse(HomeShortcuts.canSearch(source.copy(manifest = source.manifest.copy(site = source.manifest.site!!.copy(endpoints = emptyMap()))), listOf("example.invalid")))
+        assertTrue(HomeShortcuts.canSearch(source))
+        assertFalse(HomeShortcuts.canSearch(source.copy(domainConfirmed = false)))
+        assertFalse(HomeShortcuts.canSearch(source.copy(enabled = false)))
+        assertFalse(HomeShortcuts.canSearch(source.copy(manifest = source.manifest.copy(site = source.manifest.site!!.copy(endpoints = emptyMap())))))
     }
 
     @Test
@@ -50,14 +49,14 @@ class HomeShortcutsTest {
                 site = SiteSpec(domains = listOf("example.invalid"), endpoints = mapOf("search" to "template"))),
             checksum = "source-v1", enabled = true, domainConfirmed = true,
         )
-        fun resolve(plugins: List<InstalledPlugin>, current: InstalledPlugin, grants: List<String>) =
-            HomeShortcuts.resolve(plugins, "entry", entry.checksum, current, "source", "source-v1", grants)
-        val grants = listOf("example.invalid")
-        assertEquals("science", resolve(listOf(entry), source, grants)?.query)
-        assertNull(resolve(listOf(entry.copy(checksum = "new")), source, grants))
-        assertNull(resolve(listOf(entry.copy(enabled = false)), source, grants))
-        assertNull(resolve(listOf(entry), source.copy(checksum = "source-v2"), grants))
-        assertNull(resolve(listOf(entry), source.copy(manifest = source.manifest.copy(id = "other")), grants))
-        assertNull(resolve(listOf(entry), source, emptyList()))
+        fun resolve(plugins: List<InstalledPlugin>, current: InstalledPlugin) =
+            HomeShortcuts.resolve(plugins, "entry", entry.checksum, current, "source", "source-v1")
+
+        assertEquals("science", resolve(listOf(entry), source)?.query)
+        assertNull(resolve(listOf(entry.copy(checksum = "new")), source))
+        assertNull(resolve(listOf(entry.copy(enabled = false)), source))
+        assertNull(resolve(listOf(entry), source.copy(checksum = "source-v2")))
+        assertNull(resolve(listOf(entry), source.copy(manifest = source.manifest.copy(id = "other"))))
+        assertNull(resolve(listOf(entry), source.copy(domainConfirmed = false)))
     }
 }

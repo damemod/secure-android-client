@@ -1,0 +1,15 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "work-b",
+        "title": "Blue Tides",
+        "author": "Bo Reed",
+        "tags": [
+          "Oceans"
+        ],
+        "duration": "07:40"
+      }
+    ]
+  }
+}

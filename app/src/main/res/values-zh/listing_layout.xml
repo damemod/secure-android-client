@@ -1,0 +1,4 @@
+<resources>
+    <string name="listing_categories_to_top">分类移到顶部</string>
+    <string name="listing_categories_to_rail">分类移到侧栏</string>
+</resources>

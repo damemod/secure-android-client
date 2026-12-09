@@ -15,7 +15,7 @@ internal class ThumbnailLoader(
     suspend fun load(
         candidates: List<Pair<String, String>>,
         allowed: List<String>,
-        publish: (Map<String, String>) -> Unit,
+        publish: suspend (Map<String, String>) -> Unit,
     ) {
         // A single page often repeats thumbnails. Fetch once per URL and
         // give every matching card the result.

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_open">Open same-source recommendations</string>
+    <string name="profile_heading">Same-source recommendations</string>
+    <string name="profile_current">Current work: %1$s</string>
+    <string name="profile_author">Author: %1$s</string>
+    <string name="profile_tags">Tags</string>
+    <string name="profile_unknown">Not provided</string>
+    <string name="profile_empty">No recommendations from this source</string>
+    <string name="profile_failed">Could not load recommendations</string>
+    <string name="profile_retry">Retry</string>
+    <string name="profile_unavailable">Recommendations unavailable for this source</string>
+    <string name="profile_details_unavailable">Work details are unavailable</string>
+    <string name="profile_view_details">View details: %1$s</string>
+    <string name="profile_play">Play this work</string>
+</resources>

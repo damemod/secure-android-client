@@ -7,6 +7,4 @@ package com.ygsandbox.secureclient.domain.store
  */
 interface FavoriteStatusStore {
     fun all(): Map<String, String>
-    fun status(id: String): String
-    fun setStatus(id: String, status: String)
 }

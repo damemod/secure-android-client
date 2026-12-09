@@ -1,0 +1,34 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "work-a",
+        "title": "Amber Skies",
+        "author": "Ada Vale",
+        "tags": [
+          "Clouds"
+        ],
+        "duration": "03:05"
+      },
+      {
+        "id": "work-b",
+        "title": "Blue Tides",
+        "author": "Bo Reed",
+        "tags": [
+          "Oceans"
+        ],
+        "duration": "07:40"
+      },
+      {
+        "id": "work-b",
+        "title": "Duplicate listing title"
+      },
+      {
+        "title": "Orphan"
+      },
+      {
+        "id": "work-a"
+      }
+    ]
+  }
+}

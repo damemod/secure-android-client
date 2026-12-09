@@ -1,6 +1,7 @@
 package com.ygsandbox.secureclient.presentation
 
 import android.content.Context
+import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -73,9 +74,20 @@ internal class PlaybackProgressStore(private val prefs: ProgressPreferences) {
     }
 }
 
+/** Null is a private epoch. Crossing a privacy boundary permanently retires this lease. */
+internal fun playbackProgressPermission(epoch: Long?, current: () -> Long?): () -> Boolean =
+    { epoch != null && current() == epoch }
+
 internal object PlaybackProgressPolicy {
     private const val MIN_POSITION = 5_000L
     private const val END_MARGIN = 10_000L
+
+    /** Keep legacy title-based progress while separating independently stored downloads. */
+    fun localIdentity(record: DownloadRecord): String = if (record.storageKey.isEmpty()) {
+        "local:" + record.title
+    } else {
+        "local-download:" + record.storageKey
+    }
 
     fun resumable(position: Long, duration: Long, seekable: Boolean, live: Boolean): Long? {
         if (!seekable || live || duration <= END_MARGIN || position < MIN_POSITION) return null

@@ -7,14 +7,16 @@ import com.ygsandbox.secureclient.domain.model.PluginKind
 
 /** Applies enabled declarative list rules without I/O or new capabilities. */
 class ApplyFeaturePlugins {
-    operator fun invoke(cards: List<Card>, plugins: List<InstalledPlugin>): List<Card> {
+    operator fun invoke(
+        cards: List<Card>, plugins: List<InstalledPlugin>, option: (InstalledPlugin) -> String? = { null },
+    ): List<Card> {
         var result = cards
         for (plugin in plugins) {
             if (!plugin.enabled || plugin.manifest.kind != PluginKind.Feature) continue
             val feature = plugin.manifest.feature ?: continue
             result = when (feature.extensionPoint) {
-                "sort" -> applySort(result, feature.config)
-                "filter" -> applyFilter(result, feature.config)
+                "sort" -> applySort(result, feature.config, option(plugin))
+                "filter" -> applyFilter(result, feature.config, option(plugin))
                 "duration_range" -> applyDurationRange(result, feature.config)
                 else -> result
             }
@@ -22,8 +24,8 @@ class ApplyFeaturePlugins {
         return result
     }
 
-    private fun applySort(cards: List<Card>, config: Map<String, String>): List<Card> {
-        val descending = when (config["order"]?.lowercase() ?: "asc") {
+    private fun applySort(cards: List<Card>, config: Map<String, String>, order: String?): List<Card> {
+        val descending = when (order ?: config["order"]?.lowercase() ?: "asc") {
             "asc" -> false
             "desc" -> true
             else -> return cards
@@ -43,10 +45,10 @@ class ApplyFeaturePlugins {
         }
     }
 
-    private fun applyFilter(cards: List<Card>, config: Map<String, String>): List<Card> {
+    private fun applyFilter(cards: List<Card>, config: Map<String, String>, mode: String?): List<Card> {
         val needle = config["contains"]?.trim().orEmpty()
         if (needle.isEmpty()) return cards
-        val include = when (config["mode"]?.lowercase() ?: "include") {
+        val include = when (mode ?: config["mode"]?.lowercase() ?: "include") {
             "include" -> true
             "exclude" -> false
             else -> return cards

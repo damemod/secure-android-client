@@ -68,6 +68,7 @@ fun VideoCard(
     statusLabel: String? = null,
     onStatusClick: (() -> Unit)? = null,
     opening: Boolean = false,
+    compact: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -95,9 +96,9 @@ fun VideoCard(
                 indication = ripple(color = MaterialTheme.colorScheme.primary),
                 onClick = onOpen,
             ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -106,7 +107,7 @@ fun VideoCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -182,7 +183,7 @@ fun VideoCard(
             }
         }
 
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 2.dp, vertical = if (compact) 6.dp else 8.dp)) {
             Text(
                 text = card.title,
                 style = MaterialTheme.typography.titleSmall,

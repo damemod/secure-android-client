@@ -1,0 +1,47 @@
+{
+  "schema": "1",
+  "id": "com.example.article-json",
+  "version": "1.0.0",
+  "kind": "site",
+  "name": "JSON article reading example",
+  "description": "Offline reader fixture. Hosts use reserved test names.",
+  "permissions": [
+    "network:example.invalid"
+  ],
+  "site": {
+    "domains": [
+      "example.invalid"
+    ],
+    "endpoints": {
+      "home": "https://{domain}/articles",
+      "detail": "https://{domain}/article?id={id}"
+    },
+    "selectors": {
+      "card": {
+        "selector": "/items",
+        "multiple": true
+      },
+      "cardTitle": {
+        "selector": "/title"
+      },
+      "cardId": {
+        "selector": "/id"
+      },
+      "detailTitle": {
+        "selector": "/article/title"
+      },
+      "detailAuthor": {
+        "selector": "/article/by"
+      }
+    },
+    "catalog_detail_v1": {
+      "id": "article_detail",
+      "title": "Read article"
+    },
+    "article_body_v1": {
+      "format": "article_json1",
+      "blocks": "/article/blocks"
+    },
+    "document_format": "json"
+  }
+}

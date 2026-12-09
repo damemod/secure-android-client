@@ -1,0 +1,5 @@
+<resources>
+    <string name="source_open_externally">在外部打开站点</string>
+    <string name="source_open_externally_confirm">Android 会把 %1$s 交给你选择的应用。对方可使用自己的 Cookie 和网络设置。不会传递条目、搜索或播放信息。</string>
+    <string name="source_external_unavailable">没有可用的应用打开此站点。</string>
+</resources>

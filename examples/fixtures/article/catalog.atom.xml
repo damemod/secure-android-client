@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<a:feed xmlns:a="http://www.w3.org/2005/Atom" xmlns:m="urn:example:metadata">
+  <a:title>Test catalog</a:title>
+  <a:entry>
+    <a:title>Field &amp; notes</a:title>
+    <m:title>Wrong namespace</m:title>
+    <a:link rel="enclosure" href="https://images.invalid/cover" />
+    <a:link href="https://example.invalid/story/entry-1?source=feed" />
+  </a:entry>
+  <a:entry>
+    <a:title>Field &amp; notes</a:title>
+    <a:link rel="alternate" href="https://example.invalid/story/entry-2" />
+  </a:entry>
+</a:feed>

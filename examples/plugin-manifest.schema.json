@@ -1,0 +1,1601 @@
+{
+  "$defs": {
+    "ArticleRecipe": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "body_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            "format": {
+              "const": "article_html1",
+              "type": "string"
+            }
+          },
+          "required": [
+            "format",
+            "body_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "blocks": {
+              "maxLength": 160,
+              "type": "string"
+            },
+            "format": {
+              "const": "article_json1",
+              "type": "string"
+            }
+          },
+          "required": [
+            "format",
+            "blocks"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CatalogDetailPage": {
+      "additionalProperties": false,
+      "properties": {
+        "direct_play": {
+          "type": "boolean"
+        },
+        "id": {
+          "not": {
+            "enum": [
+              "settings",
+              "back",
+              "permissions",
+              "privacy"
+            ]
+          },
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "CategoryRecipe": {
+      "additionalProperties": false,
+      "description": "A bounded source-local dictionary. Category values do not grant navigation.",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "field",
+        "labels"
+      ],
+      "type": "object"
+    },
+    "DetailField": {
+      "enum": [
+        "description",
+        "author",
+        "tags"
+      ],
+      "type": "string"
+    },
+    "DetailLayoutNode": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/DetailLayoutNode"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            "type": {
+              "const": "column",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/DetailLayoutNode"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            "type": {
+              "const": "row",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/DetailField"
+            },
+            "type": {
+              "const": "field",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "field"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "child": {
+              "$ref": "#/$defs/DetailLayoutNode"
+            },
+            "field": {
+              "$ref": "#/$defs/DetailField"
+            },
+            "type": {
+              "const": "when_present",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "field",
+            "child"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DetailMetadataSlotPatch": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "remove",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "layout": {
+              "$ref": "#/$defs/DetailLayoutNode"
+            },
+            "type": {
+              "const": "replace",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "layout"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EpisodeSpec": {
+      "additionalProperties": false,
+      "description": "Field meanings depend only on the site's declared document format.",
+      "properties": {
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "items": {
+          "type": "string"
+        },
+        "thumb": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "FeatureSpec": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "extension_point": {
+                "const": "sort"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "pattern": "^([tT][iI][tT][lL][eE]|[dD][uU][rR][aA][tT][iI][oO][nN]|[aA][uU][tT][hH][oO][rR])$",
+                    "type": "string"
+                  },
+                  "order": {
+                    "pattern": "^([aA][sS][cC]|[dD][eE][sS][cC])$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "by"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "config"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "extension_point": {
+                "const": "filter"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "additionalProperties": false,
+                "properties": {
+                  "contains": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "key": {
+                    "pattern": "^([tT][iI][tT][lL][eE]|[dD][uU][rR][aA][tT][iI][oO][nN]|[bB][aA][dD][gG][eE][sS]|[aA][uU][tT][hH][oO][rR])$",
+                    "type": "string"
+                  },
+                  "mode": {
+                    "pattern": "^([iI][nN][cC][lL][uU][dD][eE]|[eE][xX][cC][lL][uU][dD][eE])$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "contains"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "config"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "extension_point": {
+                "const": "duration_range"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "min-seconds"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "max-seconds"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "include-unknown": {
+                    "pattern": "^([tT][rR][uU][eE]|[fF][aA][lL][sS][eE])$",
+                    "type": "string"
+                  },
+                  "max-seconds": {
+                    "pattern": "^[0-9]{1,10}$",
+                    "type": "string"
+                  },
+                  "min-seconds": {
+                    "pattern": "^[0-9]{1,10}$",
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              }
+            },
+            "required": [
+              "config"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "extension_point": {
+                "const": "category_map"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "to": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "config"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "extension_point": {
+                "const": "home_shortcut"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "additionalProperties": false,
+                "properties": {
+                  "query": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "config"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "extension_point": {
+                "const": "category_map"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mount": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "mount"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "extension_point": {
+          "enum": [
+            "category_map",
+            "sort",
+            "filter",
+            "duration_range",
+            "home_shortcut",
+            "theme",
+            "metadata"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "mount": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "extension_point",
+        "label"
+      ],
+      "type": "object"
+    },
+    "FeedCatalog": {
+      "additionalProperties": false,
+      "properties": {
+        "path_prefix": {
+          "description": "A source-owned path prefix reduces feed links to the same typed ID\nthat an HTML or JSON catalog would provide.",
+          "maxLength": 128,
+          "pattern": "^/(?:[A-Za-z0-9_-]+/)*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path_prefix"
+      ],
+      "type": "object"
+    },
+    "HomeCategoryPlacement": {
+      "enum": [
+        "top",
+        "rail"
+      ],
+      "type": "string"
+    },
+    "HomeGroups": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "categories": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "categories"
+          ]
+        },
+        {
+          "properties": {
+            "announcements": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "announcements"
+          ]
+        }
+      ],
+      "description": "Document root JSON pointers to optional groups on Home.",
+      "properties": {
+        "announcements": {
+          "description": "Array of plain text notices in source order.",
+          "maxLength": 160,
+          "not": {
+            "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+          },
+          "pattern": "^(/([^/~]|~[01])*){0,16}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "categories": {
+          "description": "Array of rows with the exact declared category ID and a display label.",
+          "maxLength": 160,
+          "not": {
+            "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+          },
+          "pattern": "^(/([^/~]|~[01])*){0,16}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LocalPage": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "maxLength": 1600,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/LocalPageLink"
+          },
+          "maxItems": 6,
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 160,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "links"
+      ],
+      "type": "object"
+    },
+    "LocalPageLink": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 160,
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "target"
+      ],
+      "type": "object"
+    },
+    "LocalPages": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "pages": {
+          "items": {
+            "$ref": "#/$defs/LocalPage"
+          },
+          "maxItems": 12,
+          "minItems": 2,
+          "type": "array"
+        },
+        "version": {
+          "const": 1,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "entry",
+        "pages"
+      ],
+      "type": "object"
+    },
+    "PluginKind": {
+      "enum": [
+        "site",
+        "feature",
+        "presentation",
+        "theme"
+      ],
+      "type": "string"
+    },
+    "PresentationSpec": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "detail_layout": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail_layout"
+            ]
+          },
+          "then": {
+            "properties": {
+              "detail_fields": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "detail_metadata_slot_v1": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "detail_metadata_slot_v1"
+            ]
+          },
+          "then": {
+            "properties": {
+              "detail_fields": {
+                "type": "null"
+              },
+              "detail_layout": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "detail_fields": {
+          "items": {
+            "$ref": "#/$defs/DetailField"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true
+        },
+        "detail_layout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DetailLayoutNode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Native metadata layout; player and navigation are not part of this tree."
+        },
+        "detail_metadata_slot_v1": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DetailMetadataSlotPatch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "home_category_placement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HomeCategoryPlacement"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "layout": {
+          "type": "string"
+        },
+        "metadata": {
+          "type": "string"
+        },
+        "page_layouts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "layout",
+        "metadata"
+      ],
+      "type": "object"
+    },
+    "SectionMode": {
+      "enum": [
+        "episodes",
+        "recommendations",
+        "both",
+        "neither"
+      ],
+      "type": "string"
+    },
+    "SectionPolicy": {
+      "additionalProperties": false,
+      "description": "Local, ordered rules; no field can construct a request.",
+      "properties": {
+        "otherwise": {
+          "$ref": "#/$defs/SectionMode"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/SectionRule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "rules",
+        "otherwise"
+      ],
+      "type": "object"
+    },
+    "SectionRule": {
+      "additionalProperties": false,
+      "properties": {
+        "content_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "show": {
+          "$ref": "#/$defs/SectionMode"
+        },
+        "tag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "show"
+      ],
+      "type": "object"
+    },
+    "SelectorRule": {
+      "additionalProperties": false,
+      "properties": {
+        "extract": {
+          "default": "text",
+          "description": "Either \"text\" or \"attr:<name>\" where name is a lowercase HTML attribute.\nKept as a string so the validator can enforce the grammar explicitly.\nDefaults to \"text\" when omitted; unknown fields are still rejected.",
+          "type": "string"
+        },
+        "multiple": {
+          "default": false,
+          "description": "Defaults to a single match when omitted.",
+          "type": "boolean"
+        },
+        "selector": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "selector"
+      ],
+      "type": "object"
+    },
+    "SiteSpec": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "else": {
+              "else": {
+                "properties": {
+                  "selectors": {
+                    "required": [
+                      "card",
+                      "cardTitle",
+                      "cardLink",
+                      "detailTitle",
+                      "playerSource"
+                    ]
+                  }
+                }
+              },
+              "if": {
+                "properties": {
+                  "card_id_attribute": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "card_id_attribute"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "selectors": {
+                    "required": [
+                      "card",
+                      "cardTitle",
+                      "detailTitle",
+                      "playerSource"
+                    ]
+                  }
+                }
+              }
+            },
+            "if": {
+              "properties": {
+                "article_body_v1": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "article_body_v1"
+              ]
+            },
+            "then": {
+              "properties": {
+                "card_id_attribute": {
+                  "type": "string"
+                },
+                "selectors": {
+                  "required": [
+                    "card",
+                    "cardTitle",
+                    "detailTitle"
+                  ]
+                }
+              },
+              "required": [
+                "card_id_attribute"
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "document_format": {
+                "const": "json"
+              }
+            },
+            "required": [
+              "document_format"
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "else": {
+                  "properties": {
+                    "selectors": {
+                      "required": [
+                        "card",
+                        "cardTitle",
+                        "cardId",
+                        "detailTitle",
+                        "playerSource",
+                        "playerUrl"
+                      ]
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "article_body_v1": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "article_body_v1"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "selectors": {
+                      "required": [
+                        "card",
+                        "cardTitle",
+                        "cardId",
+                        "detailTitle"
+                      ]
+                    }
+                  }
+                }
+              }
+            ],
+            "properties": {
+              "card_id_attribute": {
+                "type": "null"
+              },
+              "selectors": {
+                "additionalProperties": {
+                  "properties": {
+                    "extract": {
+                      "const": "text"
+                    },
+                    "selector": {
+                      "maxLength": 160,
+                      "not": {
+                        "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+                      },
+                      "pattern": "^(/([^/~]|~[01])*){0,16}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "article_body_v1": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "article_body_v1"
+            ]
+          },
+          "then": {
+            "properties": {
+              "catalog_detail_v1": {
+                "properties": {
+                  "direct_play": {
+                    "const": false
+                  }
+                },
+                "type": "object"
+              },
+              "detail_sections": {
+                "type": "null"
+              },
+              "endpoints": {
+                "not": {
+                  "required": [
+                    "related"
+                  ]
+                }
+              },
+              "episodes": {
+                "type": "null"
+              },
+              "media_hosts": {
+                "maxItems": 0
+              },
+              "recommendations": {
+                "type": "null"
+              },
+              "selectors": {
+                "propertyNames": {
+                  "not": {
+                    "pattern": "^(player|relatedCard$)"
+                  }
+                }
+              }
+            },
+            "required": [
+              "catalog_detail_v1"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "selectors": {
+                "required": [
+                  "playerSource"
+                ]
+              }
+            },
+            "required": [
+              "selectors"
+            ]
+          },
+          "then": {
+            "properties": {
+              "media_hosts": {
+                "minItems": 1
+              }
+            },
+            "required": [
+              "media_hosts"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "home_groups": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "home_groups"
+            ]
+          },
+          "then": {
+            "properties": {
+              "document_format": {
+                "const": "json"
+              },
+              "endpoints": {
+                "required": [
+                  "home"
+                ]
+              },
+              "selectors": {
+                "properties": {
+                  "card": {
+                    "properties": {
+                      "multiple": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "multiple"
+                    ]
+                  }
+                },
+                "required": [
+                  "card"
+                ]
+              }
+            },
+            "required": [
+              "document_format"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "home_groups": {
+                "properties": {
+                  "categories": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "categories"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "home_groups"
+            ]
+          },
+          "then": {
+            "properties": {
+              "categories": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "categories"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "feed_catalog_v1": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "feed_catalog_v1"
+            ]
+          },
+          "then": {
+            "properties": {
+              "article_body_v1": {
+                "type": "object"
+              },
+              "domains": {
+                "maxItems": 1,
+                "minItems": 1
+              },
+              "home_groups": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "article_body_v1"
+            ]
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "selectors": {
+                "additionalProperties": {
+                  "properties": {
+                    "extract": {
+                      "not": {
+                        "pattern": "[\\r\\n\\u2028\\u2029]"
+                      },
+                      "pattern": "^(text|attr:[a-z][a-z0-9-]{0,31})$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "document_format": {
+                "const": "json"
+              }
+            },
+            "required": [
+              "document_format"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "article_body_v1": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArticleRecipe"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "card_id_attribute": {
+          "allOf": [
+            {
+              "if": {
+                "type": "string"
+              },
+              "then": {
+                "anyOf": [
+                  {
+                    "const": "id"
+                  },
+                  {
+                    "pattern": "^data-"
+                  }
+                ],
+                "not": {
+                  "pattern": "[\\r\\n\\u2028\\u2029]"
+                },
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              }
+            }
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "catalog_detail_v1": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogDetailPage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "categories": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CategoryRecipe"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail_sections": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SectionPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "document_format": {
+          "description": "The host fetch remains the same; only the local parser changes.",
+          "enum": [
+            "html",
+            "json"
+          ],
+          "type": "string"
+        },
+        "domains": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "endpoints": {
+          "additionalProperties": {
+            "pattern": "^https://",
+            "type": "string"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "home",
+              "search",
+              "detail",
+              "tag",
+              "author",
+              "related"
+            ]
+          },
+          "type": "object"
+        },
+        "episodes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EpisodeSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "feed_catalog_v1": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FeedCatalog"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "field_aliases": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
+        "home_groups": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HomeGroups"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "local_pages": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalPages"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_age_seconds": {
+          "additionalProperties": {
+            "format": "uint32",
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "propertyNames": {
+            "enum": [
+              "home",
+              "search",
+              "detail",
+              "tag",
+              "author",
+              "related"
+            ]
+          },
+          "type": "object"
+        },
+        "media_hosts": {
+          "default": [],
+          "description": "Hosts allowed to serve media in detail pages. Empty means no media.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "recommendations": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EpisodeSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selectors": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SelectorRule"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "domains",
+        "endpoints",
+        "selectors"
+      ],
+      "type": "object"
+    },
+    "ThemeSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "palette": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "palette"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "feature": {
+          "type": "null"
+        },
+        "kind": {
+          "const": "site"
+        },
+        "presentation": {
+          "type": "null"
+        },
+        "schema": {
+          "const": "1"
+        },
+        "site": {
+          "type": "object"
+        },
+        "theme": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "site"
+      ]
+    },
+    {
+      "properties": {
+        "feature": {
+          "type": "object"
+        },
+        "kind": {
+          "const": "feature"
+        },
+        "presentation": {
+          "type": "null"
+        },
+        "schema": {
+          "const": "1"
+        },
+        "site": {
+          "type": "null"
+        },
+        "theme": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "feature"
+      ]
+    },
+    {
+      "properties": {
+        "feature": {
+          "type": "null"
+        },
+        "kind": {
+          "const": "presentation"
+        },
+        "permissions": {
+          "maxItems": 0
+        },
+        "presentation": {
+          "type": "object"
+        },
+        "schema": {
+          "const": "2"
+        },
+        "site": {
+          "type": "null"
+        },
+        "theme": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "presentation"
+      ]
+    },
+    {
+      "properties": {
+        "feature": {
+          "type": "null"
+        },
+        "kind": {
+          "const": "theme"
+        },
+        "permissions": {
+          "maxItems": 0
+        },
+        "presentation": {
+          "type": "null"
+        },
+        "schema": {
+          "const": "2"
+        },
+        "site": {
+          "type": "null"
+        },
+        "theme": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "theme"
+      ]
+    }
+  ],
+  "properties": {
+    "description": {
+      "default": "",
+      "type": "string"
+    },
+    "feature": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FeatureSpec"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "id": {
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,79}$",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/PluginKind"
+    },
+    "name": {
+      "type": "string"
+    },
+    "permissions": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "presentation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PresentationSpec"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schema": {
+      "type": "string"
+    },
+    "site": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SiteSpec"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "theme": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ThemeSpec"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "version": {
+      "pattern": "^[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "name",
+    "version",
+    "kind"
+  ],
+  "title": "PluginManifest",
+  "type": "object"
+}

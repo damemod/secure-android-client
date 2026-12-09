@@ -1,28 +1,58 @@
-//! JNI bridge. Values cross the boundary as UTF-8 JSON strings; no Java object
-//! is dereferenced beyond string conversion. A malformed call returns a JSON
-//! error object instead of touching native memory out of bounds.
+//! JNI bridge. Media range bodies cross as JVM byte arrays; other application
+//! values use JSON, strings or an Android file descriptor. Revocation signals
+//! are borrowed for the synchronous call; native code retains no reference.
 
-use jni::objects::{JClass, JString};
-use jni::sys::jstring;
+use crate::download::DownloadAccess;
+use jni::objects::{JClass, JObject, JString};
+use jni::sys::{jboolean, jstring, JNI_FALSE};
 use jni::JNIEnv;
 
 fn encode<T: serde::Serialize>(value: &crate::Result<T>) -> String {
     match value {
         Ok(v) => serde_json::json!({ "ok": true, "data": v }).to_string(),
+        Err(crate::CoreError::ManifestImport(report)) => serde_json::json!(report).to_string(),
+        Err(crate::CoreError::FullMediaResponseTooLarge) => serde_json::json!({
+            "ok": false, "code": "media_range_required", "error": "full media response exceeded read cap"
+        }).to_string(),
+        Err(crate::CoreError::DownloadStorageLimit) =>
+            serde_json::json!({"ok": false, "code": "download_storage_limit", "error": "offline download storage limit reached"}).to_string(),
+        Err(crate::CoreError::HtmlWorkLimit) =>
+            serde_json::json!({"ok": false, "code": "html_work_limit", "error": "HTML work limit exceeded"}).to_string(),
+        Err(crate::CoreError::RelayHttpsRequired) =>
+            serde_json::json!({"ok": false, "code": "relay_https_required", "error": "relay requires HTTPS"}).to_string(),
         Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }).to_string(),
     }
 }
 
-/// Upper bound for every string crossing the JNI boundary. A single page of
-/// HTML or a plugin manifest is well below this; anything larger is rejected
-/// before it can drive unbounded native allocation or parsing work.
+/// Maximum decoded UTF-8 bytes in a JNI string argument.
 const MAX_ARG_BYTES: usize = 16 * 1024 * 1024;
 
 fn arg(env: &mut JNIEnv, value: JString) -> crate::Result<String> {
+    let parse_error = |e| crate::CoreError::Parse(format!("jni string: {e}"));
+    // Each UTF-16 code unit accounts for at least one decoded UTF-8 byte.
+    // Checking this lower bound before GetStringUTFChars caps the temporary
+    // modified UTF-8 copy at three bytes per code unit, plus its terminator.
+    // Keep null on the existing error path.
+    if !value.is_null() {
+        let raw_env = env.get_raw();
+        // SAFETY: env is live on this thread, and the JNI entry points declare
+        // these arguments as java.lang.String. The null case is excluded.
+        let units = unsafe {
+            let length = (**raw_env)
+                .GetStringLength
+                .ok_or(jni::errors::Error::JNIEnvMethodNotFound("GetStringLength"))
+                .map_err(parse_error)?;
+            length(raw_env, value.as_raw())
+        };
+        if units as usize > MAX_ARG_BYTES {
+            return Err(crate::CoreError::CapabilityDenied("input too large".into()));
+        }
+    }
+
     let s: String = env
         .get_string(&value)
-        .map(|s| s.into())
-        .map_err(|e| crate::CoreError::Parse(format!("jni string: {e}")))?;
+        .map(Into::into)
+        .map_err(parse_error)?;
     if s.len() > MAX_ARG_BYTES {
         return Err(crate::CoreError::CapabilityDenied("input too large".into()));
     }
@@ -46,9 +76,9 @@ fn protected<T: serde::Serialize>(work: impl FnOnce() -> crate::Result<T>) -> St
     guarded(|| encode(&work()))
 }
 
-fn reply<T: serde::Serialize>(
-    env: &mut JNIEnv,
-    work: impl FnOnce(&mut JNIEnv) -> crate::Result<T>,
+fn reply<'local, T: serde::Serialize>(
+    env: &mut JNIEnv<'local>,
+    work: impl FnOnce(&mut JNIEnv<'local>) -> crate::Result<T>,
 ) -> jstring {
     let text = protected(|| work(env));
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -71,7 +101,7 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_importP
     raw: JString,
 ) -> jstring {
     reply(&mut env, |env| {
-        arg(env, raw).and_then(|s| crate::plugin::import_manifest(s.as_bytes()))
+        crate::plugin::diagnose_import(arg(env, raw)?.as_bytes()).map_err(Into::into)
     })
 }
 
@@ -90,6 +120,20 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseLi
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseHome(
+    mut env: JNIEnv,
+    _class: JClass,
+    document: JString,
+    plugin: JString,
+) -> jstring {
+    reply(&mut env, |env| {
+        let document = arg(env, document)?;
+        let manifest: crate::model::PluginManifest = json_arg(env, plugin)?;
+        crate::parse::parse_home(&document, &manifest)
+    })
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseDetail(
     mut env: JNIEnv,
     _class: JClass,
@@ -104,49 +148,147 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_parseDe
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_validateBridgeUrl(
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_validateRelayPolicy(
     mut env: JNIEnv,
     _class: JClass,
     raw: JString,
+    https_only: jboolean,
 ) -> jstring {
     reply(&mut env, |env| {
-        arg(env, raw).and_then(|s| crate::bridge::validate_bridge_url(&s))
+        arg(env, raw)
+            .and_then(|s| crate::bridge::validate_bridge_policy(&s, https_only != JNI_FALSE))
     })
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchDocument(
-    mut env: JNIEnv,
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchDocumentWithPolicy<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
     _class: JClass,
     url: JString,
     allowed: JString,
     mode: JString,
     relay: JString,
+    https_only: jboolean,
+    revoked: JObject<'local>,
+    transport_revoked: JObject<'local>,
+    remaining_ms: jni::sys::jlong,
 ) -> jstring {
     reply(&mut env, |env| {
         let url = arg(env, url)?;
         let allowed: Vec<String> = json_arg(env, allowed)?;
         let mode = arg(env, mode)?;
         let relay = arg(env, relay)?;
-        crate::net::fetch_text_mode(&url, &allowed, &mode, &relay)
+        check_signal_type(env, &revoked)?;
+        check_signal_type(env, &transport_revoked)?;
+        crate::net::fetch_document_receipt_with_budget(
+            &url,
+            &allowed,
+            &mode,
+            &relay,
+            https_only != JNI_FALSE,
+            std::time::Duration::from_millis(remaining_ms.clamp(0, 20_000) as u64),
+            || {
+                check_signal(env, &transport_revoked)?;
+                check_signal(env, &revoked)
+            },
+        )
     })
 }
 
+struct JniDownloadAccess<'env, 'local> {
+    env: &'env mut JNIEnv<'local>,
+    revoked: JObject<'local>,
+}
+
+fn download_revoked() -> crate::CoreError {
+    crate::CoreError::CapabilityDenied("download authorization revoked".into())
+}
+
+fn check_signal_type(env: &mut JNIEnv, revoked: &JObject) -> crate::Result<()> {
+    if revoked.is_null()
+        || !env
+            .is_instance_of(revoked, "java/util/concurrent/atomic/AtomicBoolean")
+            .map_err(|_| download_revoked())?
+    {
+        return Err(download_revoked());
+    }
+    Ok(())
+}
+
+fn check_signal(env: &mut JNIEnv, revoked: &JObject) -> crate::Result<()> {
+    if env
+        .call_method(revoked, "get", "()Z", &[])
+        .and_then(|value| value.z())
+        .map_err(|_| download_revoked())?
+    {
+        return Err(download_revoked());
+    }
+    Ok(())
+}
+
+impl<'env, 'local> JniDownloadAccess<'env, 'local> {
+    fn new(env: &'env mut JNIEnv<'local>, revoked: JObject<'local>) -> crate::Result<Self> {
+        check_signal_type(env, &revoked)?;
+        Ok(Self { env, revoked })
+    }
+}
+
+impl DownloadAccess for JniDownloadAccess<'_, '_> {
+    fn check(&mut self) -> crate::Result<()> {
+        check_signal(self.env, &self.revoked)
+    }
+
+    fn lock(&mut self) -> crate::Result<impl Drop + '_> {
+        let guard = self
+            .env
+            .lock_obj(&self.revoked)
+            .map_err(|_| download_revoked())?;
+        self.check()?;
+        Ok(guard)
+    }
+}
+
 #[no_mangle]
-pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeDownload(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeAuthorizedDownload<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _bridge: JObject,
     root: JString,
-    title: JString,
+    record: JString,
     url: JString,
     allowed: JString,
+    revoked: JObject<'local>,
 ) -> jstring {
     reply(&mut env, |env| {
         let root = arg(env, root)?;
-        let title = arg(env, title)?;
+        let mut record: crate::model::DownloadRecord = json_arg(env, record)?;
         let url = arg(env, url)?;
         let allowed: Vec<String> = json_arg(env, allowed)?;
-        crate::download::resume_download(std::path::Path::new(&root), &title, &url, &allowed)
+        let key = crate::storage::download_storage_name(&record)
+            .filter(|_| !record.storage_key.is_empty())
+            .ok_or_else(|| crate::CoreError::Storage("invalid download storage key".into()))?
+            .to_owned();
+        let root = std::path::Path::new(&root);
+        let mut access = JniDownloadAccess::new(env, revoked)?;
+        let directory = {
+            let _permit = access.lock()?;
+            crate::offline::prepare(root)?
+        };
+        crate::download::resume_managed_download(
+            &directory,
+            &key,
+            &url,
+            &allowed,
+            &mut access,
+            |total| {
+                record.total = total;
+                crate::offline::publish(root, &directory, record)?;
+                Ok(())
+            },
+        )
     })
 }
 
@@ -154,11 +296,14 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_resumeD
 /// the body. A Range 0-0 request is used because some origins reject HEAD.
 /// The same allowlist/public-IP/no-redirect rules apply as to any fetch.
 #[no_mangle]
-pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_mediaMeta(
-    mut env: JNIEnv,
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_authorizedMediaMeta<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
     _class: JClass,
     url: JString,
     allowed: JString,
+    revoked: JObject<'local>,
 ) -> jstring {
     #[derive(serde::Serialize)]
     struct Meta {
@@ -168,8 +313,9 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_mediaMe
     reply(&mut env, |env| {
         let url = arg(env, url)?;
         let allowed: Vec<String> = json_arg(env, allowed)?;
-        crate::net::assert_allowlisted(&url, &allowed)?;
-        let (length, content_type) = crate::net::media_meta(&url, &allowed)?;
+        let mut access = JniDownloadAccess::new(env, revoked)?;
+        let (length, content_type) =
+            crate::net::authorized_media_meta(&url, &allowed, || access.check())?;
         Ok(Meta {
             length,
             content_type,
@@ -177,61 +323,101 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_mediaMe
     })
 }
 
-/// Fetch one byte range of an allowlisted media URL for the local streaming
-/// proxy. ExoPlayer connects only to 127.0.0.1; the core performs the remote
-/// fetch under the same host allowlist, public-IP pinning and no-redirect rules
-/// as every other request. The response is returned as base64 plus the status
-/// so the Kotlin proxy can replay 206/200/416 semantics to the player.
+/// Convert one validated response to a JVM-owned byte array and a private carrier.
+fn media_range_reply<'local>(
+    env: &mut JNIEnv<'local>,
+    result: crate::Result<crate::net::DownloadRange>,
+) -> jni::errors::Result<JObject<'local>> {
+    use jni::objects::JValue;
+    // Keep the numeric values in sync with NativeBridge's private range carrier.
+    const RANGE_OK: i32 = 0;
+    const RANGE_FAILED: i32 = 1;
+    const RANGE_REQUIRED: i32 = 2;
+    // A callback might have left a JVM exception pending. Let it reach Java.
+    if env.exception_check()? {
+        return Err(jni::errors::Error::JavaException);
+    }
+    let (status, body, failure) = match result {
+        Ok((status, bytes, _, _)) => {
+            // The range reader guarantees at most RANGE_READ_CAP bytes, which fits jsize.
+            (
+                i32::from(status),
+                env.byte_array_from_slice(&bytes)?.into(),
+                RANGE_OK,
+            )
+        }
+        Err(crate::CoreError::FullMediaResponseTooLarge) => (0, JObject::null(), RANGE_REQUIRED),
+        Err(_) => (0, JObject::null(), RANGE_FAILED),
+    };
+    if env.exception_check()? {
+        return Err(jni::errors::Error::JavaException);
+    }
+    env.new_object(
+        "com/ygsandbox/secureclient/core/NativeBridge$NativeRangeReply",
+        "(I[BI)V",
+        &[
+            JValue::Int(status),
+            JValue::Object(&body),
+            JValue::Int(failure),
+        ],
+    )
+}
+
+/// Read a remote HTTPS byte range. The core validates the host and permit,
+/// and the binary reply owns its bytes independently of the JNI call.
 #[no_mangle]
-pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_streamRange(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_authorizedStreamRangeBinary<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
     url: JString,
     allowed: JString,
     start: jni::sys::jlong,
     end: jni::sys::jlong,
-) -> jstring {
-    #[derive(serde::Serialize)]
-    struct RangeReply {
-        status: u16,
-        body: String,
-        content_type: String,
-        content_length: u64,
-    }
-    fn b64(bytes: &[u8]) -> String {
-        use base64::Engine;
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    }
-    reply(&mut env, |env| {
-        let url = arg(env, url)?;
-        let allowed: Vec<String> = json_arg(env, allowed)?;
-        if start < 0 || end < start {
-            return Err(crate::CoreError::Network("invalid range".into()));
-        }
-        let (status, bytes, _total, _etag) =
-            crate::net::fetch_range(&url, &allowed, start as u64, end as u64)?;
-        Ok(RangeReply {
-            status,
-            body: b64(&bytes),
-            content_type: "video/mp4".into(),
-            content_length: bytes.len() as u64,
-        })
-    })
+    revoked: JObject<'local>,
+) -> jni::sys::jobject {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let result = (|| {
+            let url = arg(&mut env, url)?;
+            let allowed: Vec<String> = json_arg(&mut env, allowed)?;
+            if start < 0 || end < start {
+                return Err(crate::CoreError::Network("invalid range".into()));
+            }
+            let mut access = JniDownloadAccess::new(&mut env, revoked)?;
+            crate::net::authorized_stream_range(&url, &allowed, start as u64, end as u64, || {
+                access.check()
+            })
+        })();
+        media_range_reply(&mut env, result)
+            .map(JObject::into_raw)
+            .unwrap_or(std::ptr::null_mut())
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchThumbnail(
-    mut env: JNIEnv,
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_fetchAuthorizedThumbnail<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
     _class: JClass,
     root: JString,
     url: JString,
     allowed: JString,
+    revoked: JObject<'local>,
 ) -> jstring {
     reply(&mut env, |env| {
         let root = arg(env, root)?;
         let url = arg(env, url)?;
         let allowed: Vec<String> = json_arg(env, allowed)?;
-        crate::image::fetch_thumbnail(std::path::Path::new(&root), &url, &allowed)
+        let mut access = JniDownloadAccess::new(env, revoked)?;
+        crate::image::fetch_authorized_thumbnail(
+            std::path::Path::new(&root),
+            &url,
+            &allowed,
+            &mut access,
+        )
     })
 }
 
@@ -265,12 +451,6 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_clearTh
 }
 
 #[derive(serde::Deserialize)]
-struct IdFlag {
-    id: String,
-    watched: bool,
-}
-
-#[derive(serde::Deserialize)]
 struct IdOnly {
     id: String,
 }
@@ -280,19 +460,6 @@ struct CardStore {
     name: String,
     #[serde(default)]
     cards: Vec<crate::model::Card>,
-}
-
-#[derive(serde::Deserialize)]
-struct UpsertDownload {
-    title: String,
-    #[serde(default)]
-    storage_key: String,
-    #[serde(default)]
-    quality: u32,
-    #[serde(default)]
-    total: u64,
-    #[serde(default)]
-    created_at: u64,
 }
 
 #[no_mangle]
@@ -316,24 +483,95 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
                 )?)?)
             }
             "loadPlugins" => Ok(serde_json::to_value(crate::storage::load_plugins(&root)?)?),
+            "previewRegistryRecovery" => Ok(serde_json::to_value(
+                crate::storage::recovery::inspect_registry(&root)?,
+            )?),
+            "restoreRegistrySelection" => {
+                crate::storage::recovery::restore_registry(&root, serde_json::from_str(&payload)?)?;
+                Ok(serde_json::Value::Null)
+            }
             "savePlugins" => {
                 let p: Vec<crate::model::InstalledPlugin> = serde_json::from_str(&payload)?;
                 Ok(serde_json::to_value(crate::storage::save_plugins(
                     &root, &p,
                 )?)?)
             }
-            "watchedSet" => Ok(serde_json::to_value(crate::storage::watched_set(&root)?)?),
-            "markWatched" => {
-                let a: IdFlag = serde_json::from_str(&payload)?;
-                Ok(serde_json::to_value(crate::storage::mark_watched(
-                    &root, &a.id, a.watched,
-                )?)?)
+            "localMarks" => {
+                #[derive(serde::Deserialize)]
+                struct Request {
+                    kind: crate::storage::marks::Kind,
+                    change: crate::storage::marks::Change,
+                }
+                let request: Request = serde_json::from_str(&payload)?;
+                let marks = crate::storage::marks::access(&root, request.kind, request.change)?;
+                Ok(serde_json::json!({"marks":marks}))
             }
-            "favoriteSet" => Ok(serde_json::to_value(crate::storage::favorite_set(&root)?)?),
-            "toggleFavorite" => {
-                let a: IdOnly = serde_json::from_str(&payload)?;
-                Ok(serde_json::to_value(crate::storage::toggle_favorite(
-                    &root, &a.id,
+            "favorites" => Ok(serde_json::to_value(crate::storage::favorites_v2::load(
+                &root,
+            )?)?),
+            "resolveFavorite" => {
+                #[derive(serde::Deserialize)]
+                struct Choice {
+                    key: String,
+                    action: crate::storage::favorites_v2::Action,
+                }
+                let choice: Choice = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(
+                    crate::storage::favorites_v2::resolve(&root, &choice.key, choice.action)?,
+                )?)
+            }
+            "removeUnavailableFavorites" => {
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Selection {
+                    missing: Vec<String>,
+                    unresolved: Vec<String>,
+                }
+                let selection: Selection = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(
+                    crate::storage::favorites_v2::remove_unavailable(
+                        &root,
+                        &selection.missing,
+                        &selection.unresolved,
+                    )?,
+                )?)
+            }
+            "previewFavoriteBulkRecovery" => {
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Request {
+                    scope: crate::storage::favorites_v2::RecoveryScope,
+                }
+                let request: Request = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(
+                    crate::storage::favorites_v2::preview_bulk_recovery(&root, request.scope)?,
+                )?)
+            }
+            "applyFavoriteBulkRecovery" => {
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Request {
+                    scope: crate::storage::favorites_v2::RecoveryScope,
+                    snapshot: String,
+                }
+                let request: Request = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(
+                    crate::storage::favorites_v2::apply_bulk_recovery(
+                        &root,
+                        request.scope,
+                        &request.snapshot,
+                    )?,
+                )?)
+            }
+            "setFavorite" => {
+                #[derive(serde::Deserialize)]
+                struct Selection {
+                    card: crate::model::Card,
+                    wanted: bool,
+                }
+                let a: Selection = serde_json::from_str(&payload)?;
+                Ok(serde_json::to_value(crate::storage::favorites_v2::set(
+                    &root, a.card, a.wanted,
                 )?)?)
             }
             "loadCards" => {
@@ -356,23 +594,13 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
             "loadDownloads" => Ok(serde_json::to_value(crate::storage::load_downloads(
                 &root,
             )?)?),
-            "upsertDownload" => {
-                let a: UpsertDownload = serde_json::from_str(&payload)?;
-                Ok(serde_json::to_value(crate::storage::upsert_download(
-                    &root,
-                    crate::model::DownloadRecord {
-                        title: a.title,
-                        storage_key: a.storage_key,
-                        quality: a.quality,
-                        total: a.total,
-                        created_at: a.created_at,
-                    },
-                )?)?)
-            }
+            "discardUnindexedStaging" => Ok(serde_json::to_value(
+                crate::offline::discard_unindexed_staging(&root)?,
+            )?),
             "removeDownload" => {
-                let title = serde_json::from_str::<String>(&payload)?;
-                Ok(serde_json::to_value(crate::storage::remove_download(
-                    &root, &title,
+                let record = serde_json::from_str::<crate::model::DownloadRecord>(&payload)?;
+                Ok(serde_json::to_value(crate::offline::remove_record(
+                    &root, &record,
                 )?)?)
             }
             other => Err(crate::CoreError::CapabilityDenied(format!(
@@ -382,9 +610,64 @@ pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_storage
     })
 }
 
+/// Duplicate an already verified read-only descriptor into Android's owning wrapper.
+/// Rust retains and closes its original descriptor on every success and failure path.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_ygsandbox_secureclient_core_NativeBridge_openDownloadDescriptor(
+    mut env: JNIEnv,
+    _class: JClass,
+    root: JString,
+    record: JString,
+) -> jni::sys::jobject {
+    use std::os::fd::AsRawFd;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let root = std::path::PathBuf::from(arg(&mut env, root).map_err(|_| ())?);
+        let expected: crate::model::DownloadRecord = json_arg(&mut env, record).map_err(|_| ())?;
+        let file = crate::offline::open_verified_record(&root, &expected).map_err(|_| ())?;
+        let descriptor = env
+            .call_static_method(
+                "android/os/ParcelFileDescriptor",
+                "fromFd",
+                "(I)Landroid/os/ParcelFileDescriptor;",
+                &[jni::objects::JValue::Int(file.as_raw_fd())],
+            )
+            .map_err(|_| ())?
+            .l()
+            .map_err(|_| ())?;
+        if descriptor.is_null() {
+            return Err(());
+        }
+        // fromFd duplicates the descriptor; dropping file closes only the original.
+        Ok(descriptor.into_raw())
+    }));
+    match result {
+        Ok(Ok(descriptor)) => descriptor,
+        _ => {
+            if !env.exception_check().unwrap_or(true) {
+                let _ = env.throw_new("java/io/IOException", "offline media unavailable");
+            }
+            std::ptr::null_mut()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn import_diagnostic_envelope_matches_native_report() {
+        let raw = br#"{"private-user-field":"private-user-value"}"#;
+        let native = crate::plugin::diagnose_import(raw);
+        let expected = serde_json::json!(native.as_ref().unwrap_err());
+        let android = protected(|| native.map_err(Into::into));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&android).unwrap(),
+            expected
+        );
+        assert!(!android.contains("private-user"));
+    }
 
     #[test]
     fn protected_work_preserves_success_errors_and_hides_panic_payloads() {

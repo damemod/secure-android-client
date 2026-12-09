@@ -1,0 +1,436 @@
+//! Local socket matrix for the production document router. A fixture resolver
+//! and CA are installed only on the test Agent, never the production Agent.
+use super::*;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::Duration;
+
+const TARGET: &str = "https://origin.invalid/doc?term=safe";
+const HTTPS: &str = "https://relay.invalid/fetch";
+const EXTERNAL_HTTP: &str = "http://relay.invalid/fetch";
+
+fn read_request(mut stream: impl Read) {
+    for line in BufReader::new(&mut stream).lines() {
+        if line.unwrap().is_empty() {
+            break;
+        }
+    }
+}
+
+fn respond(mut stream: impl Read + Write, body: &[u8], status: &str) {
+    read_request(&mut stream);
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    )
+    .unwrap();
+    stream.write_all(body).unwrap();
+    stream.flush().unwrap();
+}
+
+struct Locals {
+    address: SocketAddr,
+    done: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<usize>,
+}
+
+impl Locals {
+    fn start(handler: impl Fn(TcpStream) + Send + 'static) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let shutdown = Arc::clone(&done);
+        let thread = std::thread::spawn(move || {
+            let mut count = 0;
+            loop {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        count += 1;
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(3)))
+                            .unwrap();
+                        handler(stream);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        if shutdown.load(Ordering::Acquire) {
+                            return count;
+                        }
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            }
+        });
+        Self {
+            address,
+            done,
+            thread,
+        }
+    }
+
+    fn stop(self) -> usize {
+        self.done.store(true, Ordering::Release);
+        self.thread.join().unwrap()
+    }
+}
+
+fn tls() -> (
+    Arc<ureq::rustls::ServerConfig>,
+    Arc<ureq::rustls::ClientConfig>,
+) {
+    use ureq::rustls::{
+        pki_types::{CertificateDer, PrivatePkcs8KeyDer},
+        ClientConfig, RootCertStore, ServerConfig,
+    };
+    // Test certificates generated from ephemeral keys by the local harness.
+    let fixture = std::env::var_os("SECURE_CORE_RELAY_TLS_FIXTURE").unwrap();
+    let dir = std::path::Path::new(&fixture);
+    let cert = CertificateDer::from(std::fs::read(dir.join("relay.der")).unwrap());
+    let key = PrivatePkcs8KeyDer::from(std::fs::read(dir.join("relay-key.der")).unwrap());
+    let ca = CertificateDer::from(std::fs::read(dir.join("ca.der")).unwrap());
+    let server = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key.into())
+        .unwrap();
+    let mut roots = RootCertStore::empty();
+    roots.add(ca).unwrap();
+    let client = ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    (Arc::new(server), Arc::new(client))
+}
+
+// Keep the port bound, without listening, so the kernel rejects the real
+// connection and a parallel test cannot claim the address in the meantime.
+#[cfg(unix)]
+fn refused_origin() -> (std::os::fd::OwnedFd, SocketAddr) {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // SAFETY: each socket syscall receives a live descriptor and a correctly
+    // sized IPv4 address. OwnedFd closes the socket even if a check fails.
+    unsafe {
+        let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0);
+        assert!(fd >= 0, "{}", std::io::Error::last_os_error());
+        let guard = OwnedFd::from_raw_fd(fd);
+        let mut addr: libc::sockaddr_in = std::mem::zeroed();
+        addr.sin_family = libc::AF_INET as _;
+        addr.sin_addr.s_addr = u32::from_ne_bytes([127, 0, 0, 1]);
+        let mut len = std::mem::size_of_val(&addr) as libc::socklen_t;
+        let ptr = std::ptr::addr_of_mut!(addr).cast::<libc::sockaddr>();
+        assert_eq!(libc::bind(guard.as_raw_fd(), ptr, len), 0);
+        assert_eq!(libc::getsockname(guard.as_raw_fd(), ptr, &mut len), 0);
+        (
+            guard,
+            (Ipv4Addr::LOCALHOST, u16::from_be(addr.sin_port)).into(),
+        )
+    }
+}
+
+fn direct_fixture(
+    budget: Budget,
+    client: Arc<ureq::rustls::ClientConfig>,
+    resolver: impl Fn(&str) -> std::io::Result<Vec<SocketAddr>> + Send + Sync + 'static,
+    check: &mut impl FnMut() -> Result<()>,
+) -> std::result::Result<String, DocumentFailure> {
+    let phase = Arc::new(DirectConnect::default());
+    let agent = budget.agent_with(true, Some(phase.clone()), client, move |name| {
+        assert_eq!(name, "origin.invalid:443");
+        resolver(name)
+    })?;
+    send_document(agent.get(TARGET), budget, Some(&phase), check)
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "run scripts/check-relay-matrix.sh to generate an ephemeral test CA"]
+fn transport_matrix_counts_actual_connections() {
+    use ureq::rustls::{ServerConnection, StreamOwned};
+
+    let (server, client) = tls();
+    for strict in [false, true] {
+        for mode in ["direct", "relay", "auto"] {
+            for relay_kind in ["loopback_http", "https", "external_http"] {
+                let origin_tls = Arc::clone(&server);
+                let origin = Locals::start(move |stream| {
+                    let conn = ServerConnection::new(Arc::clone(&origin_tls)).unwrap();
+                    respond(StreamOwned::new(conn, stream), b"origin", "200 OK");
+                });
+                let relay_tls = Arc::clone(&server);
+                let relay = Locals::start(move |stream| {
+                    if relay_kind == "https" {
+                        let conn = ServerConnection::new(Arc::clone(&relay_tls)).unwrap();
+                        respond(StreamOwned::new(conn, stream), b"relay", "200 OK");
+                    } else {
+                        respond(stream, b"relay", "200 OK");
+                    }
+                });
+                let local = format!("http://{}/fetch", relay.address);
+                let url = match relay_kind {
+                    "loopback_http" => local.as_str(),
+                    "https" => HTTPS,
+                    _ => EXTERNAL_HTTP,
+                };
+                let (_refusal_guard, refusal_addr) = refused_origin();
+                let origin_addr = if mode == "auto" {
+                    refusal_addr
+                } else {
+                    origin.address
+                };
+                let direct_attempted = Arc::new(AtomicBool::new(false));
+                let attempted = direct_attempted.clone();
+                let relay_addr = relay.address;
+                let budget = Budget::new(Duration::from_secs(3));
+                let result = route_document(
+                    TARGET,
+                    &["origin.invalid".into()],
+                    mode,
+                    (url, strict),
+                    || Ok(()),
+                    |check| {
+                        direct_fixture(
+                            budget,
+                            client.clone(),
+                            move |_| {
+                                assert!(!attempted.swap(true, Ordering::Relaxed));
+                                Ok(vec![origin_addr])
+                            },
+                            check,
+                        )
+                    },
+                    |route, check| {
+                        let agent = budget.agent_with(strict, None, client.clone(), move |_| {
+                            Ok(vec![relay_addr])
+                        })?;
+                        send_document(agent.get(route), budget, None, check)
+                            .map_err(DocumentFailure::into_core)
+                    },
+                );
+                let origin_count = origin.stop();
+                let relay_count = relay.stop();
+                let allowed_relay =
+                    relay_kind == "https" || (relay_kind == "loopback_http" && !strict);
+                assert_eq!(direct_attempted.load(Ordering::Relaxed), mode != "relay");
+                assert_eq!(origin_count, usize::from(mode == "direct"));
+                assert_eq!(relay_count, usize::from(mode != "direct" && allowed_relay));
+                if mode == "direct" {
+                    let receipt = result.unwrap();
+                    assert_eq!((receipt.body.as_str(), receipt.route), ("origin", "direct"));
+                } else if allowed_relay {
+                    let receipt = result.unwrap();
+                    assert_eq!((receipt.body.as_str(), receipt.route), ("relay", "relay"));
+                } else if strict && relay_kind == "loopback_http" {
+                    assert!(matches!(result, Err(CoreError::RelayHttpsRequired)));
+                } else {
+                    assert!(matches!(result, Err(CoreError::PluginInvalid(_))));
+                }
+                println!("{mode},{strict},{relay_kind},{origin_count},{relay_count}");
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "run scripts/check-relay-matrix.sh to generate an ephemeral test CA"]
+fn auto_terminal_failures_make_no_relay_connections() {
+    use std::io::{Error, ErrorKind};
+    use ureq::rustls::{ClientConfig, RootCertStore, ServerConnection, StreamOwned};
+
+    let (tls_server, tls_client) = tls();
+    let relay = Locals::start(|stream| respond(stream, b"unexpected relay", "200 OK"));
+    let relay_url = format!("http://{}/fetch", relay.address);
+    let allowed = ["origin.invalid".into()];
+    type TestResolver = Box<dyn Fn(&str) -> std::io::Result<Vec<SocketAddr>> + Send + Sync>;
+    let route = |client, resolver: TestResolver| {
+        let budget = Budget::new(Duration::from_secs(3));
+        route_document(
+            TARGET,
+            &allowed,
+            "auto",
+            (&relay_url, false),
+            || budget.remaining().map(|_| ()),
+            |check| direct_fixture(budget, client, resolver, check),
+            |url, check| fetch_relay_text(budget, url, false, check),
+        )
+    };
+
+    for (label, raw) in [
+        ("direct success", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_owned()),
+        ("redirect", format!("HTTP/1.1 302 Found\r\nLocation: {relay_url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")),
+        ("403", "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()),
+        ("404", "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()),
+        ("500", "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()),
+        ("429", "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()),
+        ("503", "HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()),
+        ("malformed HTTP", "invalid HTTP response\r\n".to_owned()),
+        ("malformed gzip", "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbad".to_owned()),
+        ("truncated body", "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\na".to_owned()),
+    ] {
+        let config = tls_server.clone();
+        let origin = Locals::start(move |stream| {
+            let conn = ServerConnection::new(config.clone()).unwrap();
+            let mut tls = StreamOwned::new(conn, stream);
+            read_request(&mut tls);
+            tls.write_all(raw.as_bytes()).unwrap();
+            tls.flush().unwrap();
+            tls.conn.send_close_notify();
+            let _ = tls.flush();
+        });
+        let addr = origin.address;
+        let result = route(tls_client.clone(), Box::new(move |_| Ok(vec![addr])));
+        assert_eq!(origin.stop(), 1, "{label}");
+        if label == "direct success" {
+            let receipt = result.unwrap();
+            assert_eq!((receipt.body.as_str(), receipt.route), ("ok", "direct"));
+        } else if let Ok(status) = label.parse::<u16>() {
+            assert!(matches!(result, Err(CoreError::HttpStatus(code)) if code == status));
+        } else {
+            assert!(result.is_err(), "{label}: {result:?}");
+        }
+    }
+
+    let untrusted_client = Arc::new(
+        ClientConfig::builder()
+            .with_root_certificates(RootCertStore::empty())
+            .with_no_client_auth(),
+    );
+    let origin = Locals::start(move |mut stream| {
+        let mut conn = ServerConnection::new(tls_server.clone()).unwrap();
+        let _ = conn.complete_io(&mut stream);
+    });
+    let addr = origin.address;
+    assert!(route(untrusted_client, Box::new(move |_| Ok(vec![addr]))).is_err());
+    assert_eq!(origin.stop(), 1);
+
+    for kind in [
+        ErrorKind::ConnectionRefused,
+        ErrorKind::PermissionDenied,
+        ErrorKind::TimedOut,
+        ErrorKind::WouldBlock,
+    ] {
+        // DNS failures remain terminal even when their source happens to
+        // carry the same I/O kind as an eligible TCP refusal.
+        assert!(route(
+            tls_client.clone(),
+            Box::new(move |_| Err(Error::from(kind)))
+        )
+        .is_err());
+    }
+    let (_guard1, addr1) = refused_origin();
+    let (_guard2, addr2) = refused_origin();
+    assert!(route(tls_client, Box::new(move |_| Ok(vec![addr1, addr2]))).is_err());
+    assert_eq!(relay.stop(), 0);
+}
+
+#[test]
+fn revoked_direct_attempt_never_contacts_relay() {
+    let relay = Locals::start(|stream| respond(stream, b"unexpected relay", "200 OK"));
+    let revoked = std::cell::Cell::new(false);
+    let budget = Budget::new(Duration::from_secs(3));
+    let result = route_document(
+        TARGET,
+        &["origin.invalid".into()],
+        "auto",
+        (&format!("http://{}/fetch", relay.address), false),
+        || {
+            if revoked.get() {
+                return Err(CoreError::CapabilityDenied("revoked".into()));
+            }
+            budget.remaining().map(|_| ())
+        },
+        |_| {
+            revoked.set(true);
+            Err(DocumentFailure::ConnectUnavailable(CoreError::Network(
+                "fixture".into(),
+            )))
+        },
+        |url, check| fetch_relay_text(budget, url, false, check),
+    );
+    assert!(matches!(result, Err(CoreError::CapabilityDenied(_))));
+    assert_eq!(relay.stop(), 0);
+}
+
+#[test]
+fn in_flight_http_relay_is_revoked_and_strict_retries_make_no_connections() {
+    let revoked = Arc::new(AtomicBool::new(false));
+    let switch = Arc::clone(&revoked);
+    let relay = Locals::start(move |stream| {
+        // The request reached the old relay before the policy change. A late
+        // response must be discarded, and the new policy must not reconnect.
+        switch.store(true, Ordering::Release);
+        respond(stream, b"late response", "200 OK");
+    });
+    let url = format!("http://{}/fetch", relay.address);
+    let allowed = ["origin.invalid".into()];
+    let stale = fetch_authorized_text(TARGET, &allowed, "relay", &url, false, || {
+        if revoked.load(Ordering::Acquire) {
+            Err(CoreError::CapabilityDenied("revoked".into()))
+        } else {
+            Ok(())
+        }
+    });
+    assert!(matches!(stale, Err(CoreError::CapabilityDenied(_))));
+    let current = fetch_authorized_text(TARGET, &allowed, "relay", &url, true, || Ok(()));
+    assert!(matches!(current, Err(CoreError::RelayHttpsRequired)));
+    assert_eq!(relay.stop(), 1);
+}
+
+#[test]
+fn exhausted_direct_budget_never_contacts_relay() {
+    let relay = Locals::start(|_| panic!("expired fallback connected"));
+    let budget = Budget::new(Duration::from_millis(30));
+    let result = route_document(
+        TARGET,
+        &["origin.invalid".into()],
+        "auto",
+        (&format!("http://{}/", relay.address), false),
+        || budget.remaining().map(|_| ()),
+        |_| {
+            std::thread::sleep(Duration::from_millis(40));
+            Err(DocumentFailure::ConnectUnavailable(CoreError::Network(
+                "fixture".into(),
+            )))
+        },
+        |route, check| fetch_relay_text(budget, route, false, check),
+    );
+    assert!(matches!(result, Err(CoreError::Network(message)) if message.contains("deadline")));
+    assert_eq!(relay.stop(), 0);
+}
+
+#[test]
+fn trickling_relay_response_expires_with_progress() {
+    let relay = Locals::start(|mut stream| {
+        for line in BufReader::new(&mut stream).lines() {
+            if line.unwrap().is_empty() {
+                break;
+            }
+        }
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 50\r\n\r\n"
+        )
+        .unwrap();
+        for _ in 0..50 {
+            if stream.write_all(b"a").is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let receipt = fetch_document_receipt_with_budget(
+        TARGET,
+        &["origin.invalid".into()],
+        "relay",
+        &format!("http://{}/", relay.address),
+        false,
+        Duration::from_millis(200),
+        || Ok(()),
+    );
+    assert!(matches!(receipt, Err(CoreError::Network(_))));
+    assert_eq!(relay.stop(), 1);
+}

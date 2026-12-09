@@ -11,21 +11,20 @@ import com.ygsandbox.secureclient.domain.model.MediaDuration
  * core and its confirmed allowlist.
  */
 object CardCategories {
-    /** Categories come only from the site-declared badge selector. When a
-     * source declares no badges the list is empty and the UI hides the chip
-     * row. Title-initial schemes were tried and dropped: they describe text
-     * formatting, not content. */
-    fun collect(cards: List<Card>): List<String> = cards.asSequence()
-        .flatMap { it.badges.asSequence() }
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .distinct()
-        .sortedBy { it.lowercase() }
-        .take(24)
-        .toList()
+    // A declared category recipe owns this field, even for an empty result.
+    // Legacy sources keep their badge-based filters.
+    private fun keys(card: Card, names: Map<String, String>): List<String> =
+        card.categoryIds ?: card.badges.map { badge ->
+            val key = badge.trim()
+            names.entries.lastOrNull { it.key.equals(key, ignoreCase = true) }?.value ?: key
+        }
 
-    fun matches(card: Card, category: String): Boolean =
-        category.isBlank() || card.badges.any { it.equals(category, ignoreCase = true) }
+    fun collect(cards: List<Card>, names: Map<String,String> = emptyMap()): List<String> = cards.asSequence()
+        .flatMap { keys(it, names).asSequence() }
+        .filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }.take(24).toList()
+
+    fun matches(card: Card, category: String, names: Map<String,String> = emptyMap()): Boolean =
+        category.isBlank() || keys(card,names).any { it.equals(category, ignoreCase = card.categoryIds == null) }
 }
 
 /**
@@ -84,11 +83,12 @@ internal fun filterListing(
     duration: String,
     title: String,
     order: ListingOrder,
+    names: Map<String,String> = emptyMap(),
 ): List<Card> {
     val term = title.trim()
     val filtered = if (category.isBlank() && duration == CardDurationFilter.ALL && term.isEmpty()) cards
     else cards.filter { card ->
-        CardCategories.matches(card, category) && CardDurationFilter.matches(card, duration) &&
+        CardCategories.matches(card, category,names) && CardDurationFilter.matches(card, duration) &&
             (term.isEmpty() || card.title.contains(term, ignoreCase = true))
     }
     return when (order) {

@@ -8,12 +8,19 @@ use crate::sanitize::valid_host;
 use std::net::IpAddr;
 use url::Url;
 
-/// Validate a relay base URL. Accepted:
-///   http://127.0.0.1:PORT/...   (app-owned local service)
-///   https://user-controlled-host/...
-/// Rejected: any other http host, IP literal on https, userinfo, public CORS
-/// relay patterns, and credentials.
+/// Validate a relay base URL using the default HTTPS-only policy.
+/// The explicit opt-out policy additionally accepts numeric HTTP loopback;
+/// plaintext external hosts, HTTPS IP literals and userinfo remain blocked.
 pub fn validate_bridge_url(raw: &str) -> Result<String> {
+    validate_bridge_policy(raw, true)
+}
+
+/// Same validation at settings entry and immediately before relay dispatch.
+pub(crate) fn validate_bridge_policy(raw: &str, https_only: bool) -> Result<String> {
+    Ok(parse_bridge_url(raw, https_only)?.to_string())
+}
+
+fn parse_bridge_url(raw: &str, https_only: bool) -> Result<Url> {
     let url = Url::parse(raw).map_err(|e| CoreError::PluginInvalid(format!("bridge url: {e}")))?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err(CoreError::CapabilityDenied(
@@ -27,7 +34,13 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
     let bare_host = host.trim_start_matches('[').trim_end_matches(']');
     let is_loopback = bare_host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
     match url.scheme() {
+        "http" if is_loopback && https_only => return Err(CoreError::RelayHttpsRequired),
         "http" if is_loopback => {}
+        "http" => {
+            return Err(CoreError::PluginInvalid(
+                "HTTP relay must use loopback".into(),
+            ));
+        }
         "https" => {
             if bare_host.parse::<IpAddr>().is_ok() {
                 return Err(CoreError::PluginInvalid(
@@ -48,7 +61,7 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
             ))
         }
     }
-    Ok(url.to_string())
+    Ok(url)
 }
 
 /// Attach a target URL as a percent-encoded `url` query parameter to a
@@ -61,9 +74,15 @@ pub fn validate_bridge_url(raw: &str) -> Result<String> {
 /// parameter to preserve. String-level splitting would fold that fragment
 /// into the outgoing query and change its meaning.
 pub fn build_relay_url(base: &str, target: &str) -> Result<String> {
-    let validated = validate_bridge_url(base)?;
-    let mut url =
-        Url::parse(&validated).map_err(|e| CoreError::PluginInvalid(format!("bridge url: {e}")))?;
+    build_relay_url_with_policy(base, target, true)
+}
+
+pub(crate) fn build_relay_url_with_policy(
+    base: &str,
+    target: &str,
+    https_only: bool,
+) -> Result<String> {
+    let mut url = parse_bridge_url(base, https_only)?;
     let existing: Vec<(String, String)> = url.query_pairs().into_owned().collect();
     let mut replaced = false;
     {
@@ -95,8 +114,17 @@ mod tests {
 
     #[test]
     fn local_bridge_is_accepted() {
-        assert!(validate_bridge_url("http://127.0.0.1:8787/relay?u=").is_ok());
-        assert!(validate_bridge_url("http://[::1]:8787/relay?u=").is_ok());
+        for local in [
+            "http://127.0.0.1:8787/relay?u=",
+            "http://[::1]:8787/relay?u=",
+        ] {
+            assert!(matches!(
+                validate_bridge_url(local),
+                Err(CoreError::RelayHttpsRequired)
+            ));
+            assert!(validate_bridge_policy(local, false).is_ok());
+        }
+        assert!(validate_bridge_policy("http://relay.example.invalid/", false).is_err());
         assert!(validate_bridge_url("http://[fe80::1]:8787/").is_err());
     }
 

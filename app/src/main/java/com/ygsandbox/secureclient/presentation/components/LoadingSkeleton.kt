@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
  * left-to-right sweep and reads calmly in both light and dark themes.
  */
 @Composable
-fun SkeletonGrid(minCardWidth: Dp, count: Int = 6) {
+fun SkeletonGrid(columns: GridCells, gap: Dp, count: Int = 6) {
     val transition = rememberInfiniteTransition(label = "skeleton-shimmer")
     val alpha by transition.animateFloat(
         initialValue = 0.5f,
@@ -45,11 +45,11 @@ fun SkeletonGrid(minCardWidth: Dp, count: Int = 6) {
     )
     val block = MaterialTheme.colorScheme.surfaceVariant
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = minCardWidth),
+        columns = columns,
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(gap),
         userScrollEnabled = false,
     ) {
         items(count) {

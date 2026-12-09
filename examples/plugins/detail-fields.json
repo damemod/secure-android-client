@@ -1,0 +1,17 @@
+{
+  "schema": "2",
+  "id": "example.detail-order",
+  "name": "Detail fields",
+  "version": "1.0.0",
+  "kind": "presentation",
+  "permissions": [],
+  "presentation": {
+    "layout": "grid",
+    "metadata": "sheet",
+    "detail_fields": [
+      "tags",
+      "description",
+      "author"
+    ]
+  }
+}

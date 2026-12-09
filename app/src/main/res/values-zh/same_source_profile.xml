@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_open">打开同源推荐</string>
+    <string name="profile_heading">同源推荐</string>
+    <string name="profile_current">当前作品：%1$s</string>
+    <string name="profile_author">作者：%1$s</string>
+    <string name="profile_tags">标签</string>
+    <string name="profile_unknown">未提供</string>
+    <string name="profile_empty">暂无同源推荐</string>
+    <string name="profile_failed">推荐加载失败</string>
+    <string name="profile_retry">重试</string>
+    <string name="profile_unavailable">此来源的推荐不可用</string>
+    <string name="profile_details_unavailable">作品资料不可用</string>
+    <string name="profile_view_details">查看资料：%1$s</string>
+    <string name="profile_play">播放此作品</string>
+</resources>

@@ -1,0 +1,26 @@
+{
+  "data": {
+    "items": [
+      {
+        "sourceId": "foreign-sentinel",
+        "id": "work-b",
+        "title": "Blue Tides"
+      },
+      {
+        "sourceId": "com.example.playback-fixture",
+        "id": "https://untrusted.invalid/videos/work-b",
+        "title": "Blue Tides"
+      },
+      {
+        "sourceId": "com.example.playback-fixture",
+        "id": "https://playback.example.invalid/videos/work-b",
+        "title": "Blue Tides"
+      },
+      {
+        "sourceId": "com.example.playback-fixture",
+        "id": "/videos/work-b",
+        "title": "Blue Tides"
+      }
+    ]
+  }
+}

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -35,12 +36,32 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ygsandbox.secureclient.R
 import com.ygsandbox.secureclient.domain.usecase.Subscriptions
+import com.ygsandbox.secureclient.domain.model.InstalledPlugin
+import com.ygsandbox.secureclient.domain.model.Subscription
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SubscriptionsScreen(state: AppState, vm: AppViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf("all") }
+    var pendingBinding by remember { mutableStateOf<Pair<Subscription, InstalledPlugin>?>(null) }
+    pendingBinding?.let { (subscription, candidate) ->
+        AlertDialog(
+            onDismissRequest = { pendingBinding = null },
+            title = { Text(stringResource(R.string.subscription_rebind_title)) },
+            text = {
+                Text(stringResource(R.string.subscription_rebind_message,
+                    candidate.manifest.name, candidate.manifest.site?.domains.orEmpty().joinToString(", ")))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingBinding = null
+                    vm.rebindSubscription(subscription, candidate)
+                }) { Text(stringResource(R.string.subscription_rebind_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { pendingBinding = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     val sourceNames = remember(state.plugins) { state.plugins.associate { it.manifest.id to it.manifest.name } }
     val filtered = remember(state.settings.subscriptions, sourceNames, query, kind) {
         Subscriptions.filter(state.settings.subscriptions, sourceNames, query, kind)
@@ -90,6 +111,7 @@ internal fun SubscriptionsScreen(state: AppState, vm: AppViewModel) {
         items(filtered) { item ->
             val sourceName = sourceNames[item.sourceId] ?: item.sourceId
             val available = Subscriptions.source(item, state.plugins) != null
+            val candidate = Subscriptions.candidate(item, state.plugins)
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -107,9 +129,15 @@ internal fun SubscriptionsScreen(state: AppState, vm: AppViewModel) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!available) Text(stringResource(R.string.subscription_source_unavailable), style = MaterialTheme.typography.bodySmall)
+                    if (!available && candidate != null) Text(stringResource(R.string.subscription_rebind_required), style = MaterialTheme.typography.bodySmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = { vm.openSubscription(item) }, enabled = available) {
                             Text(stringResource(R.string.metadata_search))
+                        }
+                        if (!available && candidate != null) {
+                            TextButton(onClick = { pendingBinding = item to candidate }) {
+                                Text(stringResource(R.string.subscription_rebind_title))
+                            }
                         }
                         TextButton(onClick = { vm.removeSubscription(item) }) {
                             Text(stringResource(R.string.subscription_remove))

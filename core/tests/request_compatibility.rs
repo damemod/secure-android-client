@@ -24,7 +24,10 @@ fn sparse_settings_preserve_explicit_values_and_default_omitted_fields() {
         "https://relay.example.invalid/fetch?url="
     );
     assert_eq!(settings.connection_mode, "relay");
-    assert_eq!(settings.confirmed_domains, ["media.example.invalid"]);
+    assert!(serde_json::to_value(&settings)
+        .unwrap()
+        .get("confirmed_domains")
+        .is_none());
     assert!(settings.show_images);
 
     assert!(!settings.autoplay);
@@ -41,7 +44,7 @@ fn malformed_settings_values_are_not_treated_as_omitted() {
     for input in [
         json!({"quality": null}),
         json!({"hide_watched": "false"}),
-        json!({"confirmed_domains": "media.example.invalid"}),
+        json!({"theme_mode": ["dark"]}),
     ] {
         assert!(
             serde_json::from_value::<Settings>(input.clone()).is_err(),

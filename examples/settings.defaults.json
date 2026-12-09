@@ -1,0 +1,20 @@
+{
+  "bridge_url": "",
+  "relay_https_only": true,
+  "autoplay": false,
+  "quality": 720,
+  "hide_watched": true,
+  "download_dir": "",
+  "enabled_plugins": [],
+  "theme_mode": "system",
+  "palette": "dynamic",
+  "eye_comfort": false,
+  "show_images": false,
+  "connection_mode": "direct",
+  "blocked_terms": [],
+  "blocked_tags": [],
+  "blocked_authors": [],
+  "subscriptions": [],
+  "pack_bindings": [],
+  "paused_visual_packs": []
+}

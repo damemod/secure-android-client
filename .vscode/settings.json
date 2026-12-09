@@ -1,0 +1,8 @@
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["/examples/authoring/*.draft.json"],
+      "url": "./examples/authoring/pages.schema.json"
+    }
+  ]
+}

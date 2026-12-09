@@ -17,7 +17,10 @@ import com.ygsandbox.secureclient.domain.model.FetchOptions
  * playback/download are unaffected and every native range request re-checks
  * the allowlist.
  */
+data class DocumentCachePolicy(val enabled: Boolean, val shareRelay: Boolean)
+
 interface DocumentCacheStore {
+    val policy: kotlinx.coroutines.flow.StateFlow<DocumentCachePolicy>? get() = null
     fun isEnabled(): Boolean
     fun setEnabled(value: Boolean)
 
@@ -30,14 +33,17 @@ interface DocumentCacheStore {
     fun isRelayCacheShared(): Boolean
     fun setRelayCacheShared(value: Boolean)
 
-    /** [parserId] binds the cached HTML to the manifest that parses it: a
-     * re-imported source with different selectors cannot replay stale markup. */
-    fun key(url: String, allowed: List<String>, options: FetchOptions, parserId: String): String
-    fun get(key: String): String?
-    /** Monotonic purge boundary. A fetch captures this before starting; if a
-     * clear or disable advances it meanwhile, that fetch's later [put] is
-     * dropped so stale markup cannot be re-published after a purge. */
-    fun currentGeneration(): Long
-    fun put(key: String, html: String, requestGeneration: Long)
+    /** Inspect the same freshness and trust policy as [begin] without reserving a write. */
+    fun findFresh(url: String, allowed: List<String>, options: FetchOptions, parserId: String,
+                  maxAgeSeconds: Int?): String?
+
+    /** Resolve trust policy, inspect freshness and reserve a write under one lock. */
+    fun begin(url: String, allowed: List<String>, options: FetchOptions, parserId: String,
+              bypass: Boolean, maxAgeSeconds: Int?): DocumentLookup
+    fun put(ticket: DocumentTicket, html: String)
+    fun finish(ticket: DocumentTicket)
     fun clear()
 }
+
+open class DocumentTicket(val key: String)
+data class DocumentLookup(val hit: String? = null, val tickets: Map<String, DocumentTicket> = emptyMap())
