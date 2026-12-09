@@ -41,7 +41,7 @@ fn lookup<T: Send + 'static>(
         return Err(timeout());
     }
     active
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
             (n < limit).then_some(n + 1)
         })
         .map_err(|_| {
