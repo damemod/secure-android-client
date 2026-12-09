@@ -213,9 +213,14 @@ fn direct_fixture(
     check: &mut impl FnMut() -> Result<()>,
 ) -> std::result::Result<String, DocumentFailure> {
     let phase = Arc::new(DirectConnect::default());
+    let recorded_phase = phase.clone();
     let verify_host = move |name: &str| {
         assert_eq!(name, "origin.invalid:443");
-        resolver(name)
+        let addresses = resolver(name)?;
+        // Mirror the production DocumentResolver: record the resolved address
+        // count so fallback eligibility reflects a single-address refusal.
+        recorded_phase.resolved(&addresses);
+        Ok(addresses)
     };
     let agent = budget.agent_with(true, Some(phase.clone()), tls, ClosureResolver(verify_host))?;
     send_document(agent.get(TARGET), budget, Some(&phase), check)
