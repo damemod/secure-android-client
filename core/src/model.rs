@@ -543,7 +543,7 @@ pub struct ThemeSpec {
 
 /// A completed local media item shown in the offline library. It carries no
 /// remote URL: playback and verification use an app-private storage key.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct DownloadRecord {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub generation: String,

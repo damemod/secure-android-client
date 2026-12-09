@@ -25,6 +25,7 @@ class MetadataWorksActions internal constructor(
     internal val supports: (MetadataLookup) -> Boolean,
     internal val load: (MetadataLookup, WindowRequest, (List<Card>?) -> Unit) -> Job?,
     internal val open: (Card) -> Unit,
+    internal val searchRelated: ((String) -> Boolean)? = null,
 )
 
 @Composable

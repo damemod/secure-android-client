@@ -7,6 +7,7 @@ use crate::model::{
     Card, Detail, Episode, EpisodeSpec, HomeContent, PluginManifest, SelectorRule, Source,
     MAX_EPISODE_ROWS,
 };
+use crate::plugin::quote_legacy_numeric_attributes;
 use crate::sanitize::{clean_text, clean_text_chars, has_visible_text};
 use scraper::{ElementRef, Html, Selector};
 use std::cell::Cell;
@@ -72,7 +73,12 @@ impl CompiledSelector {
 }
 
 fn compile(sel: &str) -> Result<CompiledSelector> {
-    let inner = Selector::parse(sel).map_err(|_| CoreError::Parse("invalid selector".into()))?;
+    // Old registry entries may contain a legacy unquoted numeric attribute
+    // value in an optional selector. Compile the quoted equivalent while
+    // keeping the stored manifest bytes intact.
+    let quoted = quote_legacy_numeric_attributes(sel);
+    let inner =
+        Selector::parse(&quoted).map_err(|_| CoreError::Parse("invalid selector".into()))?;
     Ok(CompiledSelector {
         inner,
         scans_classes: sel.contains('.'),
@@ -336,8 +342,11 @@ pub fn extract_video_id(link: &str) -> Option<String> {
 
 // No marker preserves the legacy title fallback. A present malformed value
 // must not create a different identity through a prefix or title fallback.
+// Validate the raw extracted text: trimming could turn `watch?v=abc  ` into a
+// different, publishable identity while `watch?v=abc &x=1` stays invalid, and
+// both forms must be rejected.
 fn watch_id(link: &str) -> std::result::Result<Option<&str>, ()> {
-    let Some((_, tail)) = link.trim().split_once("watch?v=") else {
+    let Some((_, tail)) = link.split_once("watch?v=") else {
         return Ok(None);
     };
     let id = tail.split(['&', '#']).next().unwrap_or_default();
@@ -992,5 +1001,13 @@ mod tests {
             extract_video_id("https://x/watch?v=abc&x=1"),
             Some("abc".into())
         );
+    }
+
+    #[test]
+    fn id_extraction_rejects_whitespace_in_the_raw_id() {
+        assert_eq!(extract_video_id("watch?v=abc  "), None);
+        assert_eq!(extract_video_id("watch?v=abc &x=1"), None);
+        assert_eq!(extract_video_id(" watch?v=abc "), None);
+        assert_eq!(extract_video_id("watch?v=abc#frag"), Some("abc".into()));
     }
 }

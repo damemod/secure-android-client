@@ -938,6 +938,7 @@ mod transaction_tests {
         .unwrap();
         (raw, previous)
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn legacy_badge_repair_requires_verified_content_and_explicit_row_consent() {
         let root = Root::new();
@@ -1000,6 +1001,7 @@ mod transaction_tests {
         assert_eq!(fs::read(primary.0.join(BACKUP)).unwrap(), active);
     }
 
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn incompatible_optional_poster_can_be_explicitly_removed_without_restoring_authority() {
         let root = Root::new();
@@ -1059,6 +1061,7 @@ mod transaction_tests {
         assert_eq!(fs::read(root.0.join(BACKUP)).unwrap(), raw);
     }
 
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn primary_author_numeric_repair_binds_snapshot_row_and_exact_edit() {
         let root = Root::new();
@@ -1108,6 +1111,7 @@ mod transaction_tests {
         assert!(restore_registry(&root.0, edit(".creator")).is_err());
     }
 
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn recovery_accepts_previously_imported_manifest_expanded_by_defaults() {
         let root = Root::new();
@@ -1166,6 +1170,7 @@ mod transaction_tests {
         assert_eq!(super::super::load_plugins(&root.0).unwrap(), result);
     }
 
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn checksum_valid_noncanonical_registry_is_recoverable_without_granting_authority() {
         let root = Root::new();
@@ -1205,6 +1210,7 @@ mod transaction_tests {
         );
     }
 
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn recovery_backups_original_and_publishes_only_inert_new_identity() {
         let root = Root::new();
@@ -1222,6 +1228,7 @@ mod transaction_tests {
         assert_eq!(super::super::load_plugins(&root.0).unwrap(), restored);
         assert!(commit_with_hook(&root.0, &snapshot, &[0], |_| Ok(())).is_err());
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn fails_before_publication_and_retry_verifies_existing_backup() {
         for stage in [
@@ -1251,6 +1258,7 @@ mod transaction_tests {
             assert!(commit_with_hook(&root.0, &snapshot, &[0], |_| Ok(())).is_ok());
         }
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn uncertain_directory_sync_keeps_original_and_never_reauthorizes() {
         let root = Root::new();
@@ -1273,6 +1281,7 @@ mod transaction_tests {
         assert!(!after[0].enabled && !after[0].domain_confirmed);
         assert!(commit_with_hook(&root.0, &snapshot, &[0], |_| Ok(())).is_err());
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn restart_repairs_receipt_and_a_later_incident_can_use_secondary_slot() {
         let root = Root::new();
@@ -1349,6 +1358,7 @@ mod transaction_tests {
         assert!(!root.0.join("source-registry-recovery-backup.json").exists());
         assert_eq!(fs::read(root.0.join("source-registry.json")).unwrap(), raw);
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn later_incident_needs_a_verified_backup_and_never_overwrites_either_slot() {
         let root = Root::new();
@@ -1374,6 +1384,7 @@ mod transaction_tests {
         assert_eq!(fs::read(root.0.join(SECOND_BACKUP)).unwrap(), second);
     }
 
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn active_registry_above_4096_rows_can_be_saved_loaded_and_reviewed() {
         let root = Root::new();
@@ -1418,6 +1429,7 @@ mod transaction_tests {
         assert_eq!(fs::read(backup).unwrap(), b"existing");
         assert_eq!(fs::read(root.0.join("source-registry.json")).unwrap(), raw);
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn concurrent_commits_have_one_winner_and_inert_state() {
         let root = Root::new();
@@ -1513,6 +1525,7 @@ mod transaction_tests {
         );
         assert!(!root.0.join("source-registry-recovery-backup.json").exists());
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn interrupted_staging_is_retryable_without_overwriting_a_completed_backup() {
         use std::io::Write;
@@ -1549,5 +1562,25 @@ mod transaction_tests {
         assert!(commit_with_hook(&root.0, &snapshot, &[0], |_| Ok(())).is_err());
         assert_eq!(fs::read(&backup).unwrap(), raw[..raw.len() / 2]);
         assert_eq!(fs::read(root.0.join("source-registry.json")).unwrap(), raw);
+    }
+
+    // Hosts without renameat2 still run preview, format validation and the
+    // pre-publication rejection cases above. This case makes the platform
+    // difference explicit: publication is unsupported, so a commit fails
+    // closed and never rewrites the original registry.
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[test]
+    fn unsupported_backup_publication_never_rewrites_the_original_registry() {
+        let root = Root::new();
+        let (raw, _) = fixture(&root.0);
+        let snapshot = preview(&root.0).unwrap();
+        assert_eq!(snapshot.digest, crate::plugin::checksum(&raw));
+        assert!(commit_with_hook(&root.0, &snapshot, &[0], |_| Ok(())).is_err());
+        assert_eq!(fs::read(root.0.join("source-registry.json")).unwrap(), raw);
+        assert!(!root.0.join(BACKUP).exists());
+        // No receipt or pending record may be left that would authorize a
+        // later slot silently.
+        assert!(!root.0.join(RECEIPT).exists());
+        assert!(!root.0.join(TRANSACTION).exists());
     }
 }

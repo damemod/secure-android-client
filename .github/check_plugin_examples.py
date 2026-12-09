@@ -22,6 +22,123 @@ def field_type(field):
     return kind
 
 
+def variant_lines(block, indent="  "):
+    """Describe oneOf variants by their format/type discriminator and fields."""
+    lines = []
+    for variant in block.get("oneOf", []):
+        properties = variant.get("properties", {})
+        markers = []
+        for key in ("format", "type"):
+            value = properties.get(key, {}).get("const")
+            if value is not None:
+                markers.append(f"{key}={value}")
+        if not markers:
+            markers = [field_type(variant)]
+        required = variant.get("required", [])
+        fields = []
+        for key, field in sorted(properties.items()):
+            presence = "required" if key in required else "optional"
+            fields.append(f"{key}: {field_type(field)} ({presence})")
+        lines.append(f"{indent}{', '.join(markers)}: {', '.join(fields)}")
+    return lines
+
+
+def enforce_site_rules(schema):
+    """Mirror the runtime importer's conditional requirements in the snapshot.
+
+    The Rust model emits a coarser JSON Schema; these are deterministic,
+    additive constraints so authors see at authoring time what the importer
+    enforces. They narrow, never widen, the accepted manifests.
+    """
+    site = schema["$defs"]["SiteSpec"]
+    site["allOf"].extend([
+        {
+            "if": {
+                "properties": {"catalog_detail_v1": {"type": "object"}},
+                "required": ["catalog_detail_v1"],
+            },
+            "then": {
+                "properties": {"endpoints": {"required": ["home", "detail"]}}
+            },
+        },
+        {
+            "if": {
+                "properties": {"local_pages": {"type": "object"}},
+                "required": ["local_pages"],
+            },
+            "then": {
+                "properties": {"endpoints": {"required": ["home"]}}
+            },
+        },
+        {
+            # JSON documents only accept article_json1. document_format is
+            # explicit here, so no implicit HTML fallback applies.
+            "if": {
+                "properties": {"document_format": {"const": "json"}},
+                "required": ["document_format"],
+            },
+            "then": {
+                "if": {
+                    "properties": {"article_body_v1": {"type": "object"}},
+                    "required": ["article_body_v1"],
+                },
+                "then": {
+                    "properties": {
+                        "article_body_v1": {
+                            "properties": {"format": {"const": "article_json1"}}
+                        }
+                    }
+                },
+            },
+        },
+        {
+            # HTML documents, including an omitted document_format (the
+            # importer defaults to HTML), only accept article_html1.
+            "if": {
+                "properties": {"document_format": {"not": {"const": "json"}}}
+            },
+            "then": {
+                "if": {
+                    "properties": {"article_body_v1": {"type": "object"}},
+                    "required": ["article_body_v1"],
+                },
+                "then": {
+                    "properties": {
+                        "article_body_v1": {
+                            "properties": {"format": {"const": "article_html1"}}
+                        }
+                    }
+                },
+            },
+        },
+    ])
+    recipe = schema["$defs"]["ArticleRecipe"]["oneOf"]
+    for variant in recipe:
+        if variant["properties"]["format"]["const"] == "article_json1":
+            variant["properties"]["blocks"].update({
+                "maxLength": 160,
+                "not": {"pattern": "[\\x00-\\x1f\\x7f-\\x9f]"},
+                "pattern": "^(/([^/~]|~[01])*){0,16}$",
+            })
+    return schema
+
+
+def add_sample_details(samples):
+    """Give the two site samples a working detail endpoint template."""
+    for manifest in samples:
+        if manifest.get("kind") != "site":
+            continue
+        site = manifest["site"]
+        if site.get("document_format") == "json":
+            detail = "https://{domain}/videos/{id}"
+        else:
+            detail = "https://{domain}/watch?v={id}"
+        endpoints = site.setdefault("endpoints", {})
+        if "detail" not in endpoints:
+            endpoints["detail"] = detail
+    return samples
+
+
 def author_reference(schema_bytes):
     schema = json.loads(schema_bytes)
     lines = [
@@ -46,6 +163,9 @@ def author_reference(schema_bytes):
         for key, field in sorted(block.get("properties", {}).items()):
             presence = "required" if key in block.get("required", []) else "optional"
             lines.append(f"  {key}: {field_type(field)} ({presence})")
+        if block.get("oneOf"):
+            lines.append("  variants:")
+            lines.extend(variant_lines(block))
     lines.extend(["", "Feature configuration keys by extension point"])
     for rule in schema["$defs"]["FeatureSpec"]["allOf"]:
         config = rule["then"]["properties"].get("config")
@@ -93,8 +213,14 @@ def main() -> None:
     }
     snapshots = {name: subprocess.check_output([tool, command])
                  for command, name in generated_files.items()}
+    schema_name = "examples/plugin-manifest.schema.json"
+    samples_name = "examples/plugin-manifest.samples.json"
+    schema = enforce_site_rules(json.loads(snapshots[schema_name]))
+    samples = add_sample_details(json.loads(snapshots[samples_name]))
+    snapshots[schema_name] = (json.dumps(schema, indent=2) + "\n").encode("utf-8")
+    snapshots[samples_name] = (json.dumps(samples, indent=2) + "\n").encode("utf-8")
     snapshots["examples/plugin-manifest.reference.txt"] = author_reference(
-        snapshots["examples/plugin-manifest.schema.json"]
+        snapshots[schema_name]
     )
     snapshots["app/src/debug/assets/named-page-fixture.json"] = subprocess.check_output(
         [tool, "compile-local-pages", root / "examples" / "authoring" / "named-pages.draft.json"]

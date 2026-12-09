@@ -25,7 +25,11 @@
           "properties": {
             "blocks": {
               "maxLength": 160,
-              "type": "string"
+              "type": "string",
+              "not": {
+                "pattern": "[\\x00-\\x1f\\x7f-\\x9f]"
+              },
+              "pattern": "^(/([^/~]|~[01])*){0,16}$"
             },
             "format": {
               "const": "article_json1",
@@ -1191,6 +1195,118 @@
             "required": [
               "document_format"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "catalog_detail_v1": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "catalog_detail_v1"
+            ]
+          },
+          "then": {
+            "properties": {
+              "endpoints": {
+                "required": [
+                  "home",
+                  "detail"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "local_pages": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "local_pages"
+            ]
+          },
+          "then": {
+            "properties": {
+              "endpoints": {
+                "required": [
+                  "home"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "document_format": {
+                "const": "json"
+              }
+            },
+            "required": [
+              "document_format"
+            ]
+          },
+          "then": {
+            "if": {
+              "properties": {
+                "article_body_v1": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "article_body_v1"
+              ]
+            },
+            "then": {
+              "properties": {
+                "article_body_v1": {
+                  "properties": {
+                    "format": {
+                      "const": "article_json1"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "document_format": {
+                "not": {
+                  "const": "json"
+                }
+              }
+            }
+          },
+          "then": {
+            "if": {
+              "properties": {
+                "article_body_v1": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "article_body_v1"
+              ]
+            },
+            "then": {
+              "properties": {
+                "article_body_v1": {
+                  "properties": {
+                    "format": {
+                      "const": "article_html1"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       ],

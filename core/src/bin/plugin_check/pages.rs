@@ -100,20 +100,31 @@ pub fn check(raw: &[u8]) -> Result<Value, Value> {
 // can load it without understanding the authoring draft or taking I/O authority.
 pub fn compile_local(raw: &[u8]) -> Result<Value, Value> {
     let (p, _) = validate(raw)?;
-    let links: BTreeMap<_, _> = p
-        .pages
-        .iter()
-        .filter(|page| matches!(page.context, Context::Catalog | Context::Info))
-        .map(|page| {
-            let controls: BTreeMap<_, _> = page
-                .controls
-                .iter()
-                .filter(|c| c.action == Action::OpenPage)
-                .map(|c| (&c.id, &c.target))
-                .collect();
-            (&page.id, controls)
-        })
-        .collect();
+    let mut links: BTreeMap<_, _> = BTreeMap::new();
+    for (i, page) in p.pages.iter().enumerate() {
+        if !matches!(page.context, Context::Catalog | Context::Info) {
+            continue;
+        }
+        let mut controls: BTreeMap<_, _> = BTreeMap::new();
+        for (j, c) in page.controls.iter().enumerate() {
+            if c.action != Action::OpenPage {
+                continue;
+            }
+            // The native NamedPageStack refuses to open the page already on
+            // top. A self-referential open_page would be a dead control once
+            // compiled, so fail the compile instead of shipping a broken link.
+            // Links between two different local pages stay valid in both
+            // directions.
+            if c.target == page.id {
+                return Err(error(
+                    "self_page_link",
+                    &format!("/pages/{i}/controls/{j}/target"),
+                ));
+            }
+            controls.insert(&c.id, &c.target);
+        }
+        links.insert(&page.id, controls);
+    }
     Ok(json!({"format":"local_page_plan1","entry":p.entry,"links":links}))
 }
 
@@ -192,6 +203,11 @@ mod tests {
         edit(&mut p);
         check(&serde_json::to_vec(&p).unwrap())
     }
+    fn compile_edited(edit: impl FnOnce(&mut Value)) -> Result<Value, Value> {
+        let mut p: Value = serde_json::from_slice(SOURCE).unwrap();
+        edit(&mut p);
+        compile_local(&serde_json::to_vec(&p).unwrap())
+    }
     #[test]
     fn four_content_paths_and_one_optional_cycle_are_reachable() {
         let r = check(SOURCE).unwrap();
@@ -216,6 +232,39 @@ mod tests {
         assert_eq!(
             compile_local(&serde_json::to_vec(&broken).unwrap()).unwrap_err()["code"],
             "unknown_target"
+        );
+    }
+
+    #[test]
+    fn compile_local_rejects_open_page_controls_pointing_at_the_current_page() {
+        let err = compile_edited(|p| {
+            p["pages"][6]["controls"] = json!([
+                {"id":"loop","action":"open_page","target":"about_source"}
+            ]);
+        })
+        .unwrap_err();
+        assert_eq!(err["code"], "self_page_link");
+        assert_eq!(err["path"], "/pages/6/controls/0/target");
+
+        let err = compile_edited(|p| {
+            p["pages"][0]["controls"][4]["target"] = "my_shelf".into();
+        })
+        .unwrap_err();
+        assert_eq!(err["code"], "self_page_link");
+    }
+
+    #[test]
+    fn compile_local_keeps_bidirectional_links_between_distinct_local_pages() {
+        let compiled = compile_edited(|p| {
+            p["pages"][6]["controls"] = json!([
+                {"id":"back_to_shelf","action":"open_page","target":"my_shelf"}
+            ]);
+        })
+        .unwrap();
+        assert_eq!(compiled["links"]["my_shelf"]["more"], "about_source");
+        assert_eq!(
+            compiled["links"]["about_source"]["back_to_shelf"],
+            "my_shelf"
         );
     }
 

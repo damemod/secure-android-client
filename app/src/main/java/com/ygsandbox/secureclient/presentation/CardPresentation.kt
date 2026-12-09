@@ -12,19 +12,21 @@ import com.ygsandbox.secureclient.domain.model.MediaDuration
  */
 object CardCategories {
     // A declared category recipe owns this field, even for an empty result.
-    // Legacy sources keep their badge-based filters.
-    private fun keys(card: Card, names: Map<String, String>): List<String> =
-        card.categoryIds ?: card.badges.map { badge ->
-            val key = badge.trim()
-            names.entries.lastOrNull { it.key.equals(key, ignoreCase = true) }?.value ?: key
-        }
+    // Legacy sources keep their badge-based filters. Filter keys stay as the
+    // source emitted them even when a pack binding renames the visible label.
+    private fun filterKeys(card: Card): List<String> =
+        card.categoryIds ?: card.badges.map { it.trim() }
 
     fun collect(cards: List<Card>, names: Map<String,String> = emptyMap()): List<String> = cards.asSequence()
-        .flatMap { keys(it, names).asSequence() }
+        .flatMap { filterKeys(it).asSequence() }
         .filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }.take(24).toList()
 
     fun matches(card: Card, category: String, names: Map<String,String> = emptyMap()): Boolean =
-        category.isBlank() || keys(card,names).any { it.equals(category, ignoreCase = card.categoryIds == null) }
+        category.isBlank() || filterKeys(card).any { it.equals(category, ignoreCase = card.categoryIds == null) }
+
+    /** Category text shown on a card; only this rendering path applies pack bindings. */
+    fun displayLabel(key: String, names: Map<String, String> = emptyMap()): String =
+        names.entries.lastOrNull { it.key.equals(key.trim(), ignoreCase = true) }?.value ?: key.trim()
 }
 
 /**

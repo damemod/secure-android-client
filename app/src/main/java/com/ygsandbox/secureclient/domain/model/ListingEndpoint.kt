@@ -3,6 +3,19 @@ package com.ygsandbox.secureclient.domain.model
 import java.net.URLEncoder
 
 private const val PAGE = "{page}"
+private const val QUERY = "{query}"
+
+internal fun SiteSpec.canListWithQuery(endpoint: String, query: String): Boolean {
+    val template = endpoints[endpoint] ?: return false
+    if (endpoint == "related") return isRelatedWorkIdentity(query)
+    val boundary = template.indexOf('?').let { if (it < 0) template.length else it }
+    // The URL rule rejects only dot segments in a path placeholder. Query values
+    // are form-encoded, so '.' and '..' remain valid there.
+    return !template.substring(0, boundary).contains(QUERY) || query != "." && query != ".."
+}
+
+internal fun SiteSpec.canListQueryPlaceholder(endpoint: String): Boolean =
+    endpoints[endpoint]?.contains(QUERY) == true
 
 internal fun SiteSpec.supportsListingPagination(endpoint: String): Boolean =
     endpoints[endpoint]?.contains(PAGE) == true
@@ -29,10 +42,10 @@ internal fun SiteSpec.listingUrl(endpoint: String, domain: String, query: String
     val expanded = template.replace("{domain}", domain)
     val boundary = expanded.indexOf('?').let { if (it < 0) expanded.length else it }
     val path = expanded.substring(0, boundary)
-    require(!path.contains("{query}") || query != "." && query != "..") { "invalid path query" }
+    require(canListWithQuery(endpoint, query)) { "invalid path query" }
     val form = URLEncoder.encode(query, "UTF-8")
-    return (path.replace("{query}", form.replace("+", "%20")) +
-        expanded.substring(boundary).replace("{query}", form))
+    return (path.replace(QUERY, form.replace("+", "%20")) +
+        expanded.substring(boundary).replace(QUERY, form))
         .replace(PAGE, page.toString())
         .replace("{id}", "")
 }

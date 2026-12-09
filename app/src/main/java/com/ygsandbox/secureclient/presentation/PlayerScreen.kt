@@ -18,6 +18,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -320,6 +321,7 @@ private fun Player.playbackUi() = PlaybackUi(
     },
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun PlayerSession(
@@ -836,11 +838,14 @@ private fun PlayerSession(
                                     var distance = 0f
                                     var horizontal: Boolean? = null
                                     detectDragGestures(
-                                        onDragStart = { offset ->
+                                        orientationLock = null,
+                                        onDragStart = { down, _, _ ->
                                             start = player.currentPosition
                                             feedbackOrigin = PlayerDisplayPolicy.seekFeedbackOrigin(seekFeedback?.start, seekFeedback?.target, start)
                                             startVolume = player.volume
-                                            brightnessSide = PlayerDisplayPolicy.brightnessSide(offset.x, size.width)
+                                            // Fix the control target from the raw down position, not the
+                                            // post-slop position (which drifts across the midpoint).
+                                            brightnessSide = PlayerDisplayPolicy.brightnessSide(down.position.x, size.width)
                                             startBrightness = if (brightnessSide && activity != null) {
                                                 activity.window.attributes.screenBrightness.takeIf { it in 0f..1f }
                                                     ?: runCatching {
@@ -1074,7 +1079,10 @@ private fun PlayerSession(
                                 unsupported -> R.string.player_range_required
                                 else -> R.string.player_failed
                             }
-                            if (!revoked && !unsupported) {
+                            if (revoked || unsupported) {
+                                PlaybackTerminalHint(message, Modifier.align(Alignment.BottomCenter))
+                            } else {
+                                PlaybackTerminalHint(message, Modifier.align(Alignment.BottomCenter))
                                 val retryLabel = stringResource(R.string.player_retry)
                                 IconButton(
                                     onClick = {
@@ -1088,8 +1096,6 @@ private fun PlayerSession(
                                 ) {
                                     Icon(Icons.Filled.Replay, retryLabel, tint = Color.White, modifier = Modifier.size(30.dp))
                                 }
-                            } else {
-                                PlaybackTerminalHint(message, Modifier.align(Alignment.BottomCenter))
                             }
                         }
                         PlaybackPhase.Ready -> Unit
@@ -1174,6 +1180,15 @@ private fun PlayerSession(
                         )
                     }
                 }
+            }
+        }
+        BackHandler(enabled = openPanel != null) {
+            val closePanel = { frameOpen = false; optionsOpen = false }
+            when {
+                frameOpen -> frameOpen = false
+                optionsOpen && !immersive && quickPage != QuickPage.Menu -> quickPage = QuickPage.Menu
+                optionsOpen -> closePanel()
+                else -> closePanel()
             }
         }
     }
@@ -1436,8 +1451,14 @@ private fun PlayerInfoTabs(
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         items(related) { card ->
-                            Text(card.title, Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                style = MaterialTheme.typography.bodyMedium)
+                            when (val searchRelated = metadataWorks?.searchRelated) {
+                                null -> Text(card.title, Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    style = MaterialTheme.typography.bodyMedium)
+                                else -> TextButton(
+                                    onClick = { searchRelated(card.title) },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                                ) { Text(card.title, style = MaterialTheme.typography.bodyMedium) }
+                            }
                         }
                     } else recommendationRows(
                         scope = "player", rows = recommendations, illustrated = effectiveVisible,
@@ -1522,8 +1543,14 @@ private fun PlayerInfoTabs(
                                     onClick = { onRecommendation(row.id) }.takeIf { recommendationEnabled })
                             }
                         } else {
-                            // A legacy title has no verified target.
-                            items(related.take(3)) { card -> RecommendationRow(card.title) }
+                            // Legacy titles have no verified target; search them in this source when allowed.
+                            items(related.take(3)) { card ->
+                                val searchRelated = metadataWorks?.searchRelated
+                                RecommendationRow(
+                                    card.title,
+                                    onClick = searchRelated?.let { search -> { search(card.title) } },
+                                )
+                            }
                         }
                     }
                 }

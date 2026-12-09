@@ -86,8 +86,25 @@ fn explicit_status_target(target: &str) -> bool {
 fn load_status(file: StatusFile) -> Result<Marks> {
     let (legacy, explicit) = match file {
         StatusFile::Tagged(data) => return Ok(data),
-        StatusFile::Flat(legacy) => (legacy, Rows::new()),
         StatusFile::Mixed(mixed) => (mixed.legacy_rows, mixed.explicit_rows),
+        StatusFile::Flat(rows) => {
+            // A compact status table written after a 1:1 reassignment stores
+            // explicit source-bound keys (`s:<len>:<source>:<id>`) verbatim:
+            // unlike legacy IDs they cannot be encoded through the `u:`
+            // prefix convention. Split them out before legacy decoding so a
+            // restart keeps the assigned identity instead of re-reading it as
+            // an unbound `u:s:...` legacy ID.
+            let mut legacy = Rows::new();
+            let mut explicit = Rows::new();
+            for (key, value) in rows {
+                if explicit_status_target(&key) {
+                    explicit.insert(key, value);
+                } else {
+                    legacy.insert(key, value);
+                }
+            }
+            (legacy, explicit)
+        }
     };
     let mut data = Marks::default();
     for (raw, value) in legacy {
@@ -150,6 +167,27 @@ fn load(path: &Path, kind: Kind) -> Result<Option<Marks>> {
 
 fn save(path: &Path, kind: Kind, data: &Marks) -> Result<()> {
     if matches!(kind, Kind::Status) {
+        // A flat legacy status table and a 1:1 remapping into an explicit key
+        // have the same information. Keeping the compact form whenever there
+        // are no unresolved rows lets a file exactly at the cap be re-owned
+        // without adding MixedStatus object wrappers or duplicate keys.
+        if data.unresolved.is_empty() {
+            let mut flat = Rows::new();
+            for (target, value) in &data.active {
+                let raw = target
+                    .strip_prefix("u:")
+                    .filter(|raw| scoped_parts(raw).is_none());
+                let raw = match raw {
+                    Some(raw) => raw.to_owned(),
+                    None if explicit_status_target(target) => target.clone(),
+                    None => {
+                        return Err(CoreError::Storage("invalid explicit status target".into()));
+                    }
+                };
+                flat.insert(raw, value.clone());
+            }
+            return write_json_with_format(path, &flat, false);
+        }
         let mut legacy_rows = BTreeMap::new();
         let mut explicit_rows = BTreeMap::new();
         for (raw, value) in &data.unresolved {
@@ -565,6 +603,48 @@ mod tests {
         }
         assert_eq!(std::fs::read(&legacy_path).unwrap(), legacy_bytes);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn bound_status_at_exact_disk_limit_can_be_reassigned_and_reopened() {
+        let root =
+            std::env::temp_dir().join(format!("status-reassign-limit-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join(Kind::Status.file());
+        let raw = "v1:1:a:1";
+        // One unresolved legacy row; pad its JSON value so the encoded legacy
+        // table is exactly at the 8 MiB cap.
+        let mut legacy = Rows::new();
+        legacy.insert(raw.into(), "planned".into());
+        legacy.insert("padding".into(), String::new());
+        // The second object member is already present; growing only its value
+        // makes the encoded table land exactly on the cap.
+        let base = serde_json::to_vec(&legacy).unwrap().len();
+        legacy.insert(
+            "padding".into(),
+            "x".repeat(LOCAL_JSON_BYTES as usize - base),
+        );
+        let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+        assert_eq!(legacy_bytes.len() as u64, LOCAL_JSON_BYTES);
+        std::fs::write(&path, &legacy_bytes).unwrap();
+
+        let loaded = access(&root, Kind::Status, Change::Read { legacy: None })
+            .unwrap()
+            .unwrap();
+        assert_eq!(loaded.unresolved[raw], "planned");
+        let reassigned = access(&root, Kind::Status, Change::UseSource { key: raw.into() })
+            .unwrap()
+            .unwrap();
+        assert!(reassigned.unresolved.is_empty());
+        assert_eq!(reassigned.active["s:1:a:1"], "planned");
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.len() as u64 <= LOCAL_JSON_BYTES);
+        // A restart must preserve the explicit `s:` identity: the compact flat
+        // save must not round-trip it as a new `u:s:...` legacy ID.
+        let reopened = load(&path, Kind::Status).unwrap().unwrap();
+        assert_eq!(reopened, reassigned);
+        assert_eq!(reopened.active["s:1:a:1"], "planned");
+        assert!(!reopened.active.contains_key("u:s:1:a:1"));
     }
 
     #[test]

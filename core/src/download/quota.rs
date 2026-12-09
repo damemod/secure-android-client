@@ -24,6 +24,11 @@ pub(super) struct Quota<'a> {
     pub dir: &'a Path,
     pub limit: u64,
     pub floor: u64,
+    // Filesystem allocation unit. A short write still consumes a whole block,
+    // and the checkpoint sidecar is itself a separate small file. Tests set
+    // this to 1 so byte-exact ledger boundaries stay meaningful; managed
+    // quotas use 4 KiB.
+    pub block_size: u64,
     pub free: fn(&Path) -> Result<u64>,
 }
 impl<'a> Quota<'a> {
@@ -33,8 +38,27 @@ impl<'a> Quota<'a> {
             dir,
             limit: 4 * 1024 * 1024 * 1024,
             floor: 64 * 1024 * 1024,
+            block_size: 4096,
             free: available,
         }
+    }
+    // Minimum free bytes this write must leave above the floor. The payload is
+    // rounded up to whole allocation units and one block is reserved for the
+    // checkpoint sidecar, so a 1-byte range cannot pass when a single block is
+    // all that remains. Zero-length probes require nothing.
+    fn disk_needed(&self, write_bytes: u64) -> Result<u64> {
+        if write_bytes == 0 {
+            return Ok(0);
+        }
+        let block = self.block_size.max(1);
+        let payload_blocks = write_bytes.div_ceil(block);
+        // The checkpoint is a short bounded JSON line, normally well inside one
+        // block, but it is a separate file and must have its own allocation.
+        let checkpoint_blocks = 1;
+        payload_blocks
+            .checked_add(checkpoint_blocks)
+            .and_then(|blocks| blocks.checked_mul(block))
+            .ok_or(CoreError::DownloadStorageLimit)
     }
     pub fn lock(&self) -> Result<GrowthGuard> {
         GROWTH
@@ -81,9 +105,10 @@ impl<'a> Quota<'a> {
         write_bytes: u64,
     ) -> Result<()> {
         debug_assert!(write_bytes <= required);
+        let needed = self.disk_needed(write_bytes)?;
         if (self.free)(self.dir)?
             .checked_sub(self.floor)
-            .is_none_or(|free| free < required)
+            .is_none_or(|free| free < needed)
         {
             return Err(CoreError::DownloadStorageLimit);
         }
@@ -212,6 +237,39 @@ pub(super) fn stage_full(
 mod tests {
     use super::*;
     #[test]
+    fn admission_reserves_payload_and_checkpoint_blocks() {
+        let dir = std::env::temp_dir().join(format!("quota-blocks-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let quota = Quota {
+            dir: &dir,
+            limit: u64::MAX,
+            floor: 64 * 1024,
+            block_size: 4 * 1024,
+            free: |_| Ok(64 * 1024 + 4 * 1024),
+        };
+        let mut locked = quota.lock().unwrap();
+        // One free block above the floor cannot hold both a 1-byte range and a
+        // checkpoint sidecar, even though the response body itself is tiny.
+        assert!(matches!(
+            quota.admit(&mut locked, 1),
+            Err(CoreError::DownloadStorageLimit)
+        ));
+        fs::remove_dir(&dir).unwrap();
+
+        let dir = std::env::temp_dir().join(format!("quota-blocks-ok-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let quota = Quota {
+            dir: &dir,
+            limit: u64::MAX,
+            floor: 64 * 1024,
+            block_size: 4 * 1024,
+            free: |_| Ok(64 * 1024 + 3 * 4 * 1024),
+        };
+        quota.admit(&mut locked, 1).unwrap();
+        fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
     fn stream_counts_competing_writes_without_rescanning_each_block() {
         let dir = std::env::temp_dir().join(format!("quota-stream-ledger-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
@@ -219,6 +277,7 @@ mod tests {
             dir: &dir,
             floor: 0,
             limit: 10,
+            block_size: 1,
             free: |_| Ok(100),
         };
         let mut locked = quota.lock().unwrap();
@@ -288,6 +347,7 @@ mod tests {
         let quota = Quota {
             limit: 10,
             floor: 0,
+            block_size: 1,
             free: |_| Ok(100),
             ..measured
         };

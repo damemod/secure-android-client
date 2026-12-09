@@ -135,12 +135,16 @@ pub(crate) fn html_blocks(body_id: &str, html: &Html) -> Result<Vec<ArticleBlock
 
     let mut out = Vec::new();
     let mut total = 0;
-    for candidate in body
-        .descendants()
-        .skip(1)
-        .take_while(|_| budget.spend(1))
-        .filter_map(ElementRef::wrap)
-    {
+    // A body root that is itself a text block has no qualifying descendant to
+    // project. Project the root once, using the same hidden-content filter as
+    // descendants; nested blocks stay owned by this outer block.
+    let candidates = std::iter::once(body).chain(
+        body.descendants()
+            .skip(1)
+            .take_while(|_| budget.spend(1))
+            .filter_map(ElementRef::wrap),
+    );
+    for candidate in candidates {
         let Some(block_kind) = kind(candidate.value().name()) else {
             continue;
         };
@@ -154,25 +158,45 @@ pub(crate) fn html_blocks(body_id: &str, html: &Html) -> Result<Vec<ArticleBlock
         {
             continue;
         }
-        let text = clean_text_chars(
-            candidate
-                .descendants()
-                .skip(1)
-                .take_while(|_| budget.spend(1))
-                .filter_map(|node| {
-                    let text = node.value().as_text()?;
-                    let suppressed = node
-                        .ancestors()
-                        .take_while(|a| a.id() != candidate.id() && budget.spend(1))
-                        .filter_map(ElementRef::wrap)
-                        .any(hidden);
-                    (!suppressed).then_some(&**text)
-                })
-                .flat_map(str::chars)
-                .take_while(|ch| budget.spend(ch.len_utf8())),
-            SCAN_BLOCK_CHARS,
-            64,
-        );
+        let mut chars = String::new();
+        let mut emitted = false;
+        let mut last_nested_block = false;
+        for node in candidate
+            .descendants()
+            .skip(1)
+            .take_while(|_| budget.spend(1))
+        {
+            let Some(text) = node.value().as_text() else {
+                continue;
+            };
+            let ancestors: Vec<_> = node
+                .ancestors()
+                .take_while(|a| a.id() != candidate.id() && budget.spend(1))
+                .filter_map(ElementRef::wrap)
+                .collect();
+            if ancestors.iter().copied().any(hidden) {
+                continue;
+            }
+            // Nested block boundaries are the only safe place to synthesize a
+            // separator. Inline element boundaries must stay as authored:
+            // "Intro <a>label</a>." must not become "Intro label .".
+            let nested_block = ancestors
+                .iter()
+                .any(|parent| kind(parent.value().name()).is_some());
+            if emitted && (nested_block || last_nested_block) {
+                chars.push(' ');
+            }
+            for ch in text.chars() {
+                if !budget.spend(ch.len_utf8()) {
+                    break;
+                }
+                chars.push(ch);
+            }
+            emitted = !text.is_empty();
+            last_nested_block = nested_block;
+            budget.check()?;
+        }
+        let text = clean_text_chars(chars.chars(), SCAN_BLOCK_CHARS, chars.len().min(64));
         budget.check()?;
         push(&mut out, &mut total, block_kind, text)?;
     }
@@ -250,6 +274,39 @@ mod tests {
         ArticleRecipe::ArticleJson1 {
             blocks: "/data/blocks".into(),
         }
+    }
+
+    #[test]
+    fn nested_block_text_keeps_word_boundaries_without_splitting_inline_text() {
+        let article = project(
+            &html(),
+            r#"<article id="entry"><blockquote><p>First.</p><p>Second.</p></blockquote><p>Intro <a>label</a>.</p></article>"#,
+        )
+        .unwrap();
+        let blocks: Vec<_> = article
+            .blocks
+            .iter()
+            .map(|b| (b.kind, b.text.as_str()))
+            .collect();
+        assert_eq!(
+            blocks,
+            vec![
+                (BlockKind::Quote, "First. Second."),
+                (BlockKind::Paragraph, "Intro label."),
+            ]
+        );
+    }
+
+    #[test]
+    fn visible_text_block_root_is_projected_once_without_duplicate_nested_blocks() {
+        let article = project(&html(), r#"<p id="entry">正文</p>"#).unwrap();
+        assert_eq!(
+            article.blocks,
+            vec![ArticleBlock {
+                kind: BlockKind::Paragraph,
+                text: "正文".into(),
+            }]
+        );
     }
 
     #[test]

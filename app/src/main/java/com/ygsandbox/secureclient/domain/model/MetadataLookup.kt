@@ -11,7 +11,7 @@ data class MetadataLookup(val kind: MetadataKind, val value: String) {
             MetadataKind.Author -> value == detail.author
         }
         if (!present) return null
-        return kind.endpoint.takeIf(site.endpoints::containsKey)
-            ?: "search".takeIf(site.endpoints::containsKey)
+        return kind.endpoint.takeIf { site.canListWithQuery(it, value) }
+            ?: "search".takeIf { site.canListWithQuery(it, value) && site.canListQueryPlaceholder(it) }
     }
 }

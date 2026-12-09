@@ -116,9 +116,12 @@ impl Drop for DownloadGuard<'_> {
 /// shorter. Restart is safe because the file is discarded before reuse.
 #[derive(Debug, PartialEq, Eq)]
 enum Range416Decision {
-    /// Local bytes are proven complete (authoritative total matches, or the
-    /// file was written from zero this session and we wrote up to this offset).
+    /// Local bytes are proven complete: an authoritative total matches cursor.
     Complete,
+    /// A 416 with no authoritative total and a restored prefix. A matching
+    /// ETag proves only the representation, not that the prefix spans the
+    /// whole resource. Keep the checkpoint; do not publish from this.
+    Unverified,
     /// Local bytes cannot be trusted; discard and fetch from offset zero.
     Restart,
     /// Even offset zero was refused; the resource cannot be downloaded.
@@ -141,8 +144,9 @@ fn decide_416(cursor: u64, total: u64, expected_total: u64) -> Range416Decision 
         // Local length disagrees with the current remote total: stale bytes.
         Range416Decision::Restart
     } else {
-        // Unknown total: the caller has already checked the prefix's version.
-        Range416Decision::Complete
+        // No authoritative total and a restored prefix: the version matches,
+        // but a 416 alone cannot prove the prefix covers the whole resource.
+        Range416Decision::Unverified
     }
 }
 
@@ -506,6 +510,20 @@ fn resume_with_quota<A: DownloadAccess>(
                 Range416Decision::Complete => {
                     return finalize_download(file, &path, final_path, cursor, publish)
                 }
+                Range416Decision::Unverified => {
+                    // An ETag identifies a representation, not the length of
+                    // this particular stored prefix. A 416 without a total
+                    // cannot prove that the resumed bytes cover the entire
+                    // resource (the server may simply have advanced past our
+                    // cursor). Publish only on a known total equal to cursor.
+                    // Keep the verified prefix and checkpoint intact so a
+                    // later call can retry or validate with a complete GET.
+                    save_verified_length(&path, url, cursor, expected_total, &version);
+                    drop(file);
+                    return Err(CoreError::Network(
+                        "416 without total cannot verify resumed prefix".into(),
+                    ));
+                }
                 Range416Decision::Fail => {
                     drop(file);
                     remove_if_present(&resume_sidecar(&path))?;
@@ -561,6 +579,19 @@ fn resume_with_quota<A: DownloadAccess>(
             206 => {
                 // The old marker describes exactly cursor bytes. It stays valid
                 // if a short OS write has to be rolled back before publication.
+                let effective_total = if total > 0 { total } else { expected_total };
+                if let Some(next_cursor) = cursor.checked_add(bytes.len() as u64) {
+                    if effective_total > 0 && next_cursor > effective_total {
+                        // Reject before touching the file or its checkpoint:
+                        // otherwise a truncated .part with an outdated marker
+                        // would destroy a still-recoverable verified prefix.
+                        drop(file);
+                        return Err(CoreError::Network("range exceeded resource length".into()));
+                    }
+                } else {
+                    drop(file);
+                    return Err(CoreError::Network("range length overflow".into()));
+                }
                 if let Err(error) = file.write_all(&bytes) {
                     file.set_len(cursor)?;
                     return Err(error.into());
@@ -568,9 +599,6 @@ fn resume_with_quota<A: DownloadAccess>(
                 cursor += bytes.len() as u64;
                 if total > 0 {
                     expected_total = total;
-                }
-                if cursor > expected_total && expected_total > 0 {
-                    return Err(CoreError::Network("range exceeded resource length".into()));
                 }
                 if reached_total(cursor, expected_total) {
                     return finalize_download(file, &path, final_path, cursor, publish);
@@ -858,6 +886,38 @@ pub fn verify_file(root: &Path, title: &str) -> Result<u64> {
     })
 }
 
+/// Non-blocking variant for read-only library validation (e.g. `list`). A
+/// media path with no writer holding a FIFO open must never stall the caller:
+/// `list` runs under the offline index lock, so a blocking open would freeze
+/// playback, publication and deletion for every other record too. The
+/// descriptor is checked to be a regular file before any read is attempted,
+/// so an anomalous entry is skipped without consuming a queued byte.
+pub fn verify_file_nonblocking(root: &Path, title: &str) -> Result<u64> {
+    let path = media_path(root, title)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let mut file = options.open(&path)?;
+    // Inspect the opened descriptor, not the path: the type check must apply
+    // to the exact object we will read from, even if the path is raced.
+    if !file.metadata()?.is_file() {
+        return Err(CoreError::Storage(
+            "media path is not a regular file".into(),
+        ));
+    }
+    let mut buf = [0u8; 16];
+    let n = file.read(&mut buf)?;
+    if n == 0 {
+        return Err(CoreError::Storage("empty file".into()));
+    }
+    file.seek(SeekFrom::End(0))?;
+    Ok(file.stream_position()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1046,6 +1106,7 @@ mod tests {
             dir: &root,
             limit: length + 10,
             floor: 0,
+            block_size: 1,
             free: |_| Ok(u64::MAX),
         };
         let size = resume_with_quota(
@@ -1092,6 +1153,7 @@ mod tests {
             dir: &root,
             limit: length + 10,
             floor: 0,
+            block_size: 1,
             free: |_| Ok(u64::MAX),
         };
         let result = resume_with_quota(
@@ -1144,6 +1206,7 @@ mod tests {
                 dir: &root,
                 limit: quota_limit,
                 floor: 0,
+                block_size: 1,
                 free: |_| Ok(u64::MAX),
             };
             let result = resume_with_quota(
@@ -1379,6 +1442,7 @@ mod tests {
                 dir: &root,
                 limit: 20,
                 floor: 0,
+                block_size: 1,
                 free: |_| Ok(100),
             };
             let mut access = Access(std::rc::Rc::new(std::cell::Cell::new(false)));
@@ -1764,6 +1828,7 @@ mod tests {
             dir: &root,
             limit: 11, // old generation, other key's staging and three new bytes
             floor: 0,
+            block_size: 1,
             free: |_| Ok(100),
         };
         let url = "https://example.invalid/video";
@@ -1827,6 +1892,7 @@ mod tests {
                 dir: &root,
                 limit: if low_space { 100 } else { 16 },
                 floor: 10,
+                block_size: 1,
                 free: if low_space { |_| Ok(15) } else { |_| Ok(100) },
             };
             let result = resume_with_quota(
@@ -1893,6 +1959,7 @@ mod tests {
                 dir: &root,
                 limit: 16,
                 floor: 4,
+                block_size: 1,
                 free: if status == 0 {
                     |dir| {
                         Ok(
@@ -1955,6 +2022,7 @@ mod tests {
             dir: &root,
             limit: 10,
             floor: 0,
+            block_size: 1,
             free: |_| Ok(100),
         };
         let run = |name| {
@@ -1997,6 +2065,7 @@ mod tests {
             dir: &root,
             limit: 10,
             floor: 0,
+            block_size: 1,
             free: |_| Ok(100),
         };
         let result = resume_with_quota(
@@ -2049,6 +2118,7 @@ mod tests {
             dir: &root,
             limit: 4,
             floor: 0,
+            block_size: 1,
             free: |_| Ok(100),
         };
         let result = resume_with_quota(
@@ -2077,8 +2147,9 @@ mod tests {
         assert_eq!(decide_416(5 * 1024, 3 * 1024, 0), Range416Decision::Restart);
         // Local file shorter than the remote total: incomplete, restart.
         assert_eq!(decide_416(2 * 1024, 3 * 1024, 0), Range416Decision::Restart);
-        // Unknown total, bytes written this session: a 416 is the true EOF.
-        assert_eq!(decide_416(3 * 1024, 0, 0), Range416Decision::Complete);
+        // Unknown total, bytes written this session: a 416 alone proves only
+        // EOF at the cursor, not that every byte before it was received.
+        assert_eq!(decide_416(3 * 1024, 0, 0), Range416Decision::Unverified);
         // Offset zero refused: nothing to restart from, fail.
         assert_eq!(decide_416(0, 0, 0), Range416Decision::Fail);
         assert_eq!(decide_416(0, 3 * 1024, 0), Range416Decision::Fail);
@@ -2237,8 +2308,81 @@ mod tests {
             }
         });
         assert!(result.is_err());
-        assert_eq!(offsets, [0, 3, 0, 3]);
+        assert_eq!(offsets, [0, 3]);
         assert!(!path.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unknown_total_416_keeps_prefix_and_checkpoint_without_publishing() {
+        let root = std::env::temp_dir().join(format!("dl-416-unverified-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = media_path(&root, "clip").unwrap();
+        let url = "https://example.invalid/clip";
+        let tag = Some(r#""v1""#.to_owned());
+        let mut offsets = Vec::new();
+        let mut published = false;
+        let result = resume_authorized_with(
+            &path,
+            url,
+            &mut Unrestricted,
+            |start, _, _| {
+                offsets.push(start);
+                match start {
+                    // Total is `*`; the checkpoint records an unknown length.
+                    0 => Ok((206, b"abc".to_vec(), 0, tag.clone())),
+                    3 => Ok((416, Vec::new(), 0, tag.clone())),
+                    _ => panic!("unexpected request offset: {start}"),
+                }
+            },
+            |_| {
+                published = true;
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(offsets, [0, 3]);
+        assert!(!published);
+        assert!(!path.exists());
+        let part = part_path(&path);
+        assert_eq!(std::fs::read(&part).unwrap(), b"abc");
+        assert_eq!(
+            verified_length(&part, url),
+            Some((3, 0, Some(r#""v1""#.to_owned())))
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn overlong_206_is_rejected_before_it_touches_verified_prefix() {
+        let root = std::env::temp_dir().join(format!("dl-long-206-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = media_path(&root, "clip").unwrap();
+        let url = "https://example.invalid/clip";
+        let tag = Some(r#""v1""#.to_owned());
+        assert!(resume_with(&path, url, |start, _| match start {
+            0 => Ok((206, b"abcdefgh".to_vec(), 10, tag.clone())),
+            8 => Ok((206, b"jklm".to_vec(), 0, tag.clone())),
+            _ => panic!("unexpected offset: {start}"),
+        })
+        .is_err());
+
+        let part = part_path(&path);
+        assert_eq!(std::fs::read(&part).unwrap(), b"abcdefgh");
+        assert_eq!(
+            verified_length(&part, url),
+            Some((8, 10, Some(r#""v1""#.to_owned())))
+        );
+
+        let len = resume_with(&path, url, |start, _| match start {
+            // Only the remaining two bytes now complete the same version.
+            8 => Ok((206, b"ij".to_vec(), 10, tag.clone())),
+            _ => panic!("unexpected offset: {start}"),
+        })
+        .unwrap();
+        assert_eq!(len, 10);
+        assert_eq!(std::fs::read(&path).unwrap(), b"abcdefghij");
+        assert!(!part.exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -37,7 +37,11 @@ internal fun PlayerRelatedProfiles(
     }
     fun allowed(card: Card, policy: Settings) = !BlockedContent(policy).matches(card.title, card.badges, card.author)
     fun allowed(detail: Detail, policy: Settings) = !BlockedContent(policy).matches(detail.title, detail.tags, detail.author)
-    val visibleCards = cards.filter { allowed(it, settings) }
+    // The displayed list is derived once per settings change; interaction and async
+    // eligibility still read live settings so a mid-flight policy change takes effect.
+    val visibleCards = remember(cards, settings.blockedTerms, settings.blockedTags, settings.blockedAuthors) {
+        BlockedContent(settings).visible(cards)
+    }
     val currentProfile = WorkProfile(parent.title, parent.author, parent.tags)
     val display = if (status is SameSourceProfileState.Ready) {
         if (visibleCards.isEmpty()) SameSourceProfileState.Empty(currentProfile)

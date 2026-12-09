@@ -808,7 +808,8 @@ class AppViewModel(
                     val previous = if (kind == ReferenceKind.Recommendation && !fromPlayer)
                         (it.previousDetails + DetailLoadTarget(plugin, Card(id = current.detailOriginId, title = expectedDetail.title,
                             thumb = expectedDetail.poster, badges = expectedDetail.tags, author = expectedDetail.author,
-                            sourceId = plugin.manifest.id, sourceChecksum = plugin.checksum))).takeLast(16)
+                            sourceId = plugin.manifest.id, sourceChecksum = plugin.checksum),
+                            catalogPage = current.catalogDetailPage)).takeLast(16)
                     else it.previousDetails
                     AppStateTransitions.detailResolved(it.copy(detailOriginId = episode.id, previousDetails = previous), resolved)
                 }
@@ -1212,7 +1213,8 @@ class AppViewModel(
             sourceId = source.manifest.id, sourceChecksum = source.checksum)
         beforeOpen()
         loadCardDetail(DetailLoadTarget(source, card), false,
-            (now.previousDetails + DetailLoadTarget(source, origin)).takeLast(16))
+            (now.previousDetails + DetailLoadTarget(source, origin,
+                catalogPage = now.catalogDetailPage)).takeLast(16))
     }
 
     fun searchMetadata(name: String) = searchMetadata(name, _state.value.activePlugin)

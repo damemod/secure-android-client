@@ -183,6 +183,17 @@ fun AppScreen(
         )
     }
 
+    // A catalog-card playback consumes pendingPlayer and lives only in this
+    // composition's playerTarget. If the Activity is recreated while the ViewModel
+    // survives, there is no playerTarget to restore: leave no half state where the
+    // list is shown but the detail toolbar claims a catalog playback. Ordinary
+    // detail rebuilds (catalogPlayback == false) are untouched.
+    LaunchedEffect(playerTarget, state.pendingPlayer, state.catalogPlayback) {
+        if (playerTarget == null && state.pendingPlayer == null && state.catalogPlayback) {
+            vm.closeDetail()
+        }
+    }
+
     LaunchedEffect(state.message) {
         state.message?.let {
             snackbar.showSnackbar(it.resolve(appContext))
@@ -254,7 +265,11 @@ fun AppScreen(
         detail?.let { item -> EpisodeSelection.visible(plugin, item, state.settings,
             com.ygsandbox.secureclient.domain.usecase.ReferenceKind.Recommendation, state.detailOriginId).filterNot { it.id == state.detailOriginId } }.orEmpty()
     }
-    fun metadataActions(item: Detail, beforeOpen: () -> Unit = {}): MetadataWorksActions? {
+    fun metadataActions(
+        item: Detail,
+        beforeOpen: () -> Unit = {},
+        relatedGrant: DownloadAuthorization? = null,
+    ): MetadataWorksActions? {
         val source = plugin ?: return null
         val site = source.manifest.site ?: return null
         if (!source.enabled || !source.domainConfirmed) return null
@@ -264,6 +279,16 @@ fun AppScreen(
             supports = { it.resolve(site, item) != null },
             load = { lookup, requests, result -> vm.loadMetadataWorks(source, item, lookup, requests, result) },
             open = { card -> vm.openMetadataWork(source, item, card, beforeOpen) },
+            searchRelated = relatedGrant?.let { grant ->
+                { title ->
+                    val submitted = vm.searchPlaybackRelated(source, grant, state.detailOriginId, title)
+                    if (submitted) {
+                        stopQueue()
+                        playerTarget = null
+                    }
+                    submitted
+                }
+            },
         )
     }
     val target = playerTarget
@@ -370,7 +395,7 @@ fun AppScreen(
                 detailTags = panelDetail?.tags.orEmpty(),
                 detailAuthor = panelDetail?.author.orEmpty(),
                 metadataWorks = panelDetail?.takeIf { target.source === plugin }?.let { item ->
-                    metadataActions(item) { stopQueue(); playerTarget = null }
+                    metadataActions(item, relatedGrant = target.authorization) { stopQueue(); playerTarget = null }
                 },
                 isFavorite = com.ygsandbox.secureclient.domain.model.MediaIdentity
                     .favoriteKey(target.sourceId, target.detailOriginId) in state.favoriteIds,

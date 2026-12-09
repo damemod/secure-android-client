@@ -181,7 +181,16 @@ fn project(input: &str, policy: &PathPolicy<'_>) -> Result<Vec<Card>> {
                     root = Some(current);
                 }
                 match current {
-                    Node::Title | Node::LinkText => text.clear(),
+                    Node::Title => {
+                        if atom
+                            && parent == Some(Node::AtomItem)
+                            && !attr("type").is_none_or(|value| value == "text")
+                        {
+                            return Err(FeedError::Shape);
+                        }
+                        text.clear();
+                    }
+                    Node::LinkText => text.clear(),
                     Node::Channel => {
                         channels += 1;
                         if channels != 1 {
@@ -427,6 +436,32 @@ mod tests {
         );
         let two = "<feed xmlns='http://www.w3.org/2005/Atom'><entry><title>A</title><link href='https://example.invalid/story/a'/><link href='https://example.invalid/story/b'/></entry></feed>";
         assert_eq!(project(two, &POLICY), Err(FeedError::Shape));
+    }
+
+    #[test]
+    fn atom_titles_accept_only_text_type() {
+        let entry = |title: &str| {
+            format!(
+                "<feed xmlns='http://www.w3.org/2005/Atom'><entry>{title}<link href='https://example.invalid/story/a'/></entry></feed>"
+            )
+        };
+        for title in [
+            "<title>A &lt;tag&gt; B</title>",
+            "<title type='text'>A &lt;tag&gt; B</title>",
+        ] {
+            assert_eq!(
+                project(&entry(title), &POLICY).unwrap()[0].title,
+                "A <tag> B"
+            );
+        }
+        for title in [
+            "<title type='html'>A &lt;tag&gt; B</title>",
+            "<title type='xhtml'>A &lt;tag&gt; B</title>",
+            "<title type='HTML'>A &lt;tag&gt; B</title>",
+            "<title type=' text '>A &lt;tag&gt; B</title>",
+        ] {
+            assert_eq!(project(&entry(title), &POLICY), Err(FeedError::Shape));
+        }
     }
 
     #[test]

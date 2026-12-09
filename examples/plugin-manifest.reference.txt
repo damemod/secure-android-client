@@ -23,8 +23,16 @@ PluginManifest
   site: SiteSpec or null (optional)
   theme: ThemeSpec or null (optional)
   version: string (required)
+  variants:
+  any: feature: null (optional), kind: any (optional), presentation: null (optional), schema: any (optional), site: object (required), theme: null (optional)
+  any: feature: object (required), kind: any (optional), presentation: null (optional), schema: any (optional), site: null (optional), theme: null (optional)
+  any: feature: null (optional), kind: any (optional), permissions: any (optional), presentation: object (required), schema: any (optional), site: null (optional), theme: null (optional)
+  any: feature: null (optional), kind: any (optional), permissions: any (optional), presentation: null (optional), schema: any (optional), site: null (optional), theme: object (required)
 
 ArticleRecipe
+  variants:
+  format=article_html1: body_id: string (required), format: string (required)
+  format=article_json1: blocks: string (required), format: string (required)
 
 CatalogDetailPage
   direct_play: boolean (optional)
@@ -40,8 +48,16 @@ DetailField
   description | author | tags
 
 DetailLayoutNode
+  variants:
+  type=column: children: array of DetailLayoutNode (required), type: string (required)
+  type=row: children: array of DetailLayoutNode (required), type: string (required)
+  type=field: field: DetailField (required), type: string (required)
+  type=when_present: child: DetailLayoutNode (required), field: DetailField (required), type: string (required)
 
 DetailMetadataSlotPatch
+  variants:
+  type=remove: type: string (required)
+  type=replace: layout: DetailLayoutNode (required), type: string (required)
 
 EpisodeSpec
 Field meanings depend only on the site's declared document format.

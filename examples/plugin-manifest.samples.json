@@ -14,7 +14,8 @@
         "example.invalid"
       ],
       "endpoints": {
-        "home": "https://{domain}/"
+        "home": "https://{domain}/",
+        "detail": "https://{domain}/watch?v={id}"
       },
       "media_hosts": [
         "media.example.invalid"
@@ -58,7 +59,8 @@
         "example.invalid"
       ],
       "endpoints": {
-        "home": "https://{domain}/"
+        "home": "https://{domain}/",
+        "detail": "https://{domain}/videos/{id}"
       },
       "media_hosts": [
         "media.example.invalid"

@@ -106,11 +106,58 @@ fn read_bounded_regular_file(file: File, metadata: &fs::Metadata, limit: u64) ->
     }
     let mut raw = Vec::new();
     // The opened file may grow after metadata is read.
-    file.take(limit + 1).read_to_end(&mut raw)?;
-    if raw.len() as u64 > limit {
+    let read = file.take(limit + 1).read_to_end(&mut raw)?;
+    if read as u64 > limit {
         return Err(CoreError::Storage("storage file exceeds size limit".into()));
     }
     Ok(raw)
+}
+
+/// Upper bound for the explicit legacy recovery seam. Deliberately far above
+/// the active 8 MiB write cap: an old per-ID file can exceed that cap, and the
+/// recovery path exists precisely to rescue such files. Bounded still, so a
+/// corrupt or hostile file cannot drive an unbounded read.
+const LEGACY_RECOVERY_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Read a legacy ID set without changing its bytes. Oversized legacy files are
+/// accepted only through this deep recovery seam; normal readers keep the
+/// 8 MiB cap. The WHOLE file is streamed within LEGACY_RECOVERY_BYTES: a bounded
+/// prefix would silently drop IDs past the active cap, which is exactly the
+/// data this path exists to recover. The legacy file is a single JSON array of
+/// strings; `from_reader` walks it element by element and inserts straight
+/// into the set, so an oversized file is never copied into memory twice and a
+/// truncated final string becomes an error rather than a partial ID.
+fn read_legacy_id_set(root: &Path, file_name: &str) -> Result<Option<BTreeSet<String>>> {
+    let path = confined_path(root, file_name)?;
+    let Some((handle, metadata)) = open_regular_file(&path)? else {
+        return Ok(None);
+    };
+    if metadata.len() == 0 || metadata.len() > LEGACY_RECOVERY_BYTES {
+        return Err(CoreError::Storage("invalid legacy id file".into()));
+    }
+    let ids: BTreeSet<String> =
+        serde_json::from_reader(BufReader::new(handle.take(LEGACY_RECOVERY_BYTES)))?;
+    if ids.is_empty() {
+        return Err(CoreError::Storage("invalid legacy id file".into()));
+    }
+    Ok(Some(ids))
+}
+
+/// Recover watched IDs from an oversized legacy `watched.json` without
+/// truncating the original file. Callers decide when to persist a new compact
+/// file; until then normal readers continue to reject the oversized legacy
+/// file under the 8 MiB cap.
+pub fn recover_legacy_watched(root: &Path) -> Result<BTreeSet<String>> {
+    read_legacy_id_set(root, "watched.json")?
+        .ok_or_else(|| CoreError::Storage("legacy watched set not found".into()))
+}
+
+/// Recover favorite IDs from an oversized legacy `favorites.json`. The legacy
+/// file remains in place; the returned set is only a recovery candidate until
+/// the caller explicitly writes the compact v2 favorite state.
+pub fn recover_legacy_favorites(root: &Path) -> Result<BTreeSet<String>> {
+    read_legacy_id_set(root, "favorites.json")?
+        .ok_or_else(|| CoreError::Storage("legacy favorite set not found".into()))
 }
 
 #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -373,7 +420,12 @@ fn visit_legacy_plugins_with_checksum(
                 serde_json::Deserializer::from_reader(reader.by_ref().take(REGISTRY_BYTES));
             let mut plugin = InstalledPlugin::deserialize(&mut decoder)?;
             if matching_checksum(&plugin) {
-                let compatible = crate::plugin::validate_manifest(&plugin.manifest).is_ok();
+                // Checksum-matched entries were accepted and saved by an older
+                // importer. Revalidate them with the same narrow selector
+                // compatibility used by registry reads, not with the current
+                // strict import grammar.
+                let compatible = crate::plugin::revalidate_stored_manifest(plugin.manifest.clone())
+                    .is_ok_and(|candidate| candidate.checksum == plugin.checksum);
                 plugin.enabled = false;
                 plugin.domain_confirmed = false;
                 plugin.installation_id.clear();
@@ -616,7 +668,6 @@ pub fn save_downloads(root: &Path, records: &[DownloadRecord]) -> Result<()> {
 // Media is complete and the download permit is still held. Only a failed
 // *staging* operation is repeatable: once rename is attempted, return its
 // outcome without replaying even if a later directory sync was interrupted.
-#[cfg(any(test, feature = "jni-bridge"))]
 pub(crate) fn publish_download_index(root: &Path, records: &[DownloadRecord]) -> Result<()> {
     let path = confined_path(root, "downloads.json")?;
     stage_index_with_retry(
@@ -627,7 +678,6 @@ pub(crate) fn publish_download_index(root: &Path, records: &[DownloadRecord]) ->
     Ok(())
 }
 
-#[cfg(any(test, feature = "jni-bridge"))]
 fn stage_index_with_retry(
     path: &Path,
     mut write: impl FnMut(&mut File) -> io::Result<()>,
@@ -936,6 +986,59 @@ mod tests {
         ));
         assert_eq!(file.metadata().unwrap().len(), LOCAL_JSON_BYTES + 1);
         drop(file);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_oversized_id_sets_have_explicit_recovery_without_mutating_originals() {
+        let root = std::env::temp_dir().join(format!("sc-legacy-recovery-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut ids = Vec::new();
+        let long = "x".repeat(256);
+        for index in 0..33_000 {
+            ids.push(format!("{long}{index:05}"));
+        }
+        let encoded = serde_json::to_string(&ids).unwrap();
+        assert!(encoded.len() as u64 > LOCAL_JSON_BYTES);
+        for name in ["watched.json", "favorites.json"] {
+            let path = confined_path(&root, name).unwrap();
+            fs::write(&path, encoded.as_bytes()).unwrap();
+        }
+        let before = fs::read(confined_path(&root, "watched.json").unwrap()).unwrap();
+
+        assert!(
+            read_json::<BTreeSet<String>>(&confined_path(&root, "watched.json").unwrap()).is_err()
+        );
+        assert!(
+            read_json::<BTreeSet<String>>(&confined_path(&root, "favorites.json").unwrap())
+                .is_err()
+        );
+        let watched = recover_legacy_watched(&root).unwrap();
+        let favorites = recover_legacy_favorites(&root).unwrap();
+        assert_eq!(watched.len(), 33_000);
+        assert_eq!(favorites.len(), 33_000);
+        assert!(watched.contains(&format!("{long}32999")));
+        assert_eq!(
+            fs::read(confined_path(&root, "watched.json").unwrap()).unwrap(),
+            before
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_recovery_rejects_truncated_tail_and_invalid_ids() {
+        let root =
+            std::env::temp_dir().join(format!("sc-legacy-recovery-tail-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = confined_path(&root, "watched.json").unwrap();
+        // A truncated final string must be an explicit error, never a partial
+        // recovered ID.
+        fs::write(&path, format!("[\"a\",\"b\",\"").as_bytes()).unwrap();
+        assert!(recover_legacy_watched(&root).is_err());
+        fs::write(&path, b"[\"a\",3]").unwrap();
+        assert!(recover_legacy_watched(&root).is_err());
+        fs::write(&path, b"[]").unwrap();
+        assert!(recover_legacy_watched(&root).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -145,9 +145,13 @@ Transfer-Encoding. Managed offline downloads can stream up to the existing
 4 GiB library quota while preserving the 64 MiB free-space floor; unmanaged
 callers retain the 16 MiB cap. Its bytes are written in bounded buffers.
 A managed download also retries a too-large 200 that ignored Range as a single
-complete GET after discarding the old partial checkpoint. A failed fallback
-retains the previous playable copy. Every partial response must match the
-requested offset and the received byte count.
+complete GET, after the verified prefix has been preserved as a resumable
+checkpoint. When a prefix exists, the retry builds a separate temporary file;
+both the new full download and the original `.part` / `.resume` state occupy
+quota until the fresh download is published successfully, after which the
+prefix and checkpoint are removed. A failed fallback retains the previous
+playable copy and the retryable checkpoint. Every partial response must match
+the requested offset and the received byte count.
 
 
 

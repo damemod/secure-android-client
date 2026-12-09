@@ -8,16 +8,49 @@ use crate::sanitize::valid_host;
 use std::net::IpAddr;
 use url::Url;
 
+/// Explicit relay transport policy. `true` is the default HTTPS-only floor;
+/// `false` is an explicit opt-in that additionally allows numeric HTTP
+/// loopback. It never allows plaintext external hosts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BridgePolicy {
+    pub https_only: bool,
+}
+
+impl BridgePolicy {
+    /// Conservative default: HTTPS hosts only.
+    pub const HTTPS_ONLY: Self = Self { https_only: true };
+    /// Explicit local relay opt-in: HTTPS hosts plus numeric HTTP loopback.
+    pub const LOCAL_HTTP_RELAY: Self = Self { https_only: false };
+}
+
+// Keep the legacy `https_only: bool` call sites (JNI settings and relay
+// dispatch) working while giving crate-external Rust callers a typed policy.
+impl From<bool> for BridgePolicy {
+    fn from(https_only: bool) -> Self {
+        Self { https_only }
+    }
+}
+
 /// Validate a relay base URL using the default HTTPS-only policy.
 /// The explicit opt-out policy additionally accepts numeric HTTP loopback;
 /// plaintext external hosts, HTTPS IP literals and userinfo remain blocked.
 pub fn validate_bridge_url(raw: &str) -> Result<String> {
-    validate_bridge_policy(raw, true)
+    validate_bridge_url_with_policy(raw, BridgePolicy::HTTPS_ONLY)
+}
+
+/// Explicit validation entry for Rust callers that deliberately opt into a
+/// local HTTP relay. The default `validate_bridge_url` remains HTTPS-only.
+pub fn validate_bridge_url_with_policy(
+    raw: &str,
+    policy: impl Into<BridgePolicy>,
+) -> Result<String> {
+    let policy = policy.into();
+    Ok(parse_bridge_url(raw, policy.https_only)?.to_string())
 }
 
 /// Same validation at settings entry and immediately before relay dispatch.
 pub(crate) fn validate_bridge_policy(raw: &str, https_only: bool) -> Result<String> {
-    Ok(parse_bridge_url(raw, https_only)?.to_string())
+    validate_bridge_url_with_policy(raw, BridgePolicy { https_only })
 }
 
 fn parse_bridge_url(raw: &str, https_only: bool) -> Result<Url> {
@@ -74,15 +107,16 @@ fn parse_bridge_url(raw: &str, https_only: bool) -> Result<Url> {
 /// parameter to preserve. String-level splitting would fold that fragment
 /// into the outgoing query and change its meaning.
 pub fn build_relay_url(base: &str, target: &str) -> Result<String> {
-    build_relay_url_with_policy(base, target, true)
+    build_relay_url_with_policy(base, target, BridgePolicy::HTTPS_ONLY)
 }
 
-pub(crate) fn build_relay_url_with_policy(
+pub fn build_relay_url_with_policy(
     base: &str,
     target: &str,
-    https_only: bool,
+    policy: impl Into<BridgePolicy>,
 ) -> Result<String> {
-    let mut url = parse_bridge_url(base, https_only)?;
+    let policy = policy.into();
+    let mut url = parse_bridge_url(base, policy.https_only)?;
     let existing: Vec<(String, String)> = url.query_pairs().into_owned().collect();
     let mut replaced = false;
     {
@@ -199,5 +233,39 @@ mod tests {
         );
         assert!(built.contains("#tab&format=json"), "{built}");
         assert!(!built.contains("&format=json#"), "{built}");
+    }
+
+    #[test]
+    fn explicit_policy_supports_local_relay_without_weakening_defaults() {
+        // A crate-external Rust caller can choose the local-relay policy
+        // explicitly, while the default remains HTTPS-only.
+        assert!(validate_bridge_url_with_policy(
+            "http://127.0.0.1:8787/relay?u=",
+            BridgePolicy::LOCAL_HTTP_RELAY
+        )
+        .is_ok());
+        let built = build_relay_url_with_policy(
+            "http://[::1]:8787/relay?u=",
+            "https://example.invalid/watch",
+            BridgePolicy::LOCAL_HTTP_RELAY,
+        )
+        .unwrap();
+        assert!(built.starts_with("http://[::1]:8787/relay?u="));
+        assert!(built.contains("https%3A%2F%2Fexample.invalid%2Fwatch"));
+
+        // Turning the policy on never opens plaintext external hosts; turning
+        // it off keeps the strict default.
+        assert!(validate_bridge_url_with_policy(
+            "http://relay.example.invalid/",
+            BridgePolicy::LOCAL_HTTP_RELAY
+        )
+        .is_err());
+        assert!(matches!(
+            validate_bridge_url_with_policy(
+                "http://127.0.0.1:8787/relay?u=",
+                BridgePolicy::HTTPS_ONLY
+            ),
+            Err(CoreError::RelayHttpsRequired)
+        ));
     }
 }
