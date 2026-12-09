@@ -2048,7 +2048,7 @@ class AppViewModel(
     }
 
     /** Map a host-free transport diagnostic tag to a stable localized cause. */
-    @android.annotation.StringRes
+    @StringRes
     private fun transportError(code: String): Int = when (code.removePrefix("transport:")) {
         "dns", "dns-capacity" -> R.string.err_dns_failed
         "connect-timeout" -> R.string.err_connect_timeout

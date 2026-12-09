@@ -720,7 +720,16 @@ mod tests {
             transport_code("GET failed: transport:io-timeout extra"),
             Some("transport:io-timeout".into())
         );
-        assert_eq!(transport_code("transport:bad tag"), None);
+        // Only the first bounded, allow-listed token is forwarded.
+        assert_eq!(
+            transport_code("transport:bad tag"),
+            Some("transport:bad".into())
+        );
+        // Over-long tags are rejected.
+        assert_eq!(
+            transport_code(&format!("transport:{}", "a".repeat(33))),
+            None
+        );
         assert_eq!(transport_code("transport:origin.invalid"), None);
         assert_eq!(transport_code("GET failed: https://origin.invalid/x"), None);
     }
