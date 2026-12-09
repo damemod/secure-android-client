@@ -1,0 +1,18 @@
+<resources>
+    <string name="registry_preview">Review sources for recovery</string>
+    <string name="registry_recovery_note">Choose the sources to restore. The complete original is backed up privately. Only selected sources return to your library, disabled and without permissions.</string>
+    <string name="registry_row">%1$d. %2$s</string>
+    <string name="registry_conflict">Duplicate source ID</string>
+    <string name="registry_uncertain">Source identity cannot be verified</string>
+    <string name="registry_incompatible">Manifest or checksum is invalid</string>
+    <string name="registry_restore">Restore selected (%1$d)</string>
+    <string name="registry_recovery_error">Recovery did not finish. Review the current library again. Unreadable, unsupported, or oversized files may need manual recovery.</string>
+    <string name="registry_remove_invalid_badge">Select to remove the unreadable card badge rule and restore this source without permissions.</string>
+    <string name="registry_author_selector">Replacement card author selector</string>
+    <string name="registry_replace_invalid_author">Enter the corrected card author rule. The recovered source will start disabled and require fresh approval.</string>
+    <string name="registry_recovery_readback_warning">Recovery reported a write error. The current source library was reloaded. Review the sources before enabling them.</string>
+    <string name="registry_identity_write_warning">The source library was read, but its installation IDs could not be saved. Retry in source management to use those sources.</string>
+    <string name="registry_retry_identity_write">Retry saving source IDs</string>
+    <string name="registry_identity_readable_count">Sources read from disk: %1$d</string>
+    <string name="registry_remove_invalid_poster">Select to remove the unreadable detail cover rule. The restored source has no permissions until you approve it.</string>
+</resources>

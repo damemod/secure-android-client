@@ -11,21 +11,22 @@ import com.ygsandbox.secureclient.domain.model.MediaDuration
  * core and its confirmed allowlist.
  */
 object CardCategories {
-    /** Categories come only from the site-declared badge selector. When a
-     * source declares no badges the list is empty and the UI hides the chip
-     * row. Title-initial schemes were tried and dropped: they describe text
-     * formatting, not content. */
-    fun collect(cards: List<Card>): List<String> = cards.asSequence()
-        .flatMap { it.badges.asSequence() }
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .distinct()
-        .sortedBy { it.lowercase() }
-        .take(24)
-        .toList()
+    // A declared category recipe owns this field, even for an empty result.
+    // Legacy sources keep their badge-based filters. Filter keys stay as the
+    // source emitted them even when a pack binding renames the visible label.
+    private fun filterKeys(card: Card): List<String> =
+        card.categoryIds ?: card.badges.map { it.trim() }
 
-    fun matches(card: Card, category: String): Boolean =
-        category.isBlank() || card.badges.any { it.equals(category, ignoreCase = true) }
+    fun collect(cards: List<Card>, names: Map<String,String> = emptyMap()): List<String> = cards.asSequence()
+        .flatMap { filterKeys(it).asSequence() }
+        .filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }.take(24).toList()
+
+    fun matches(card: Card, category: String, names: Map<String,String> = emptyMap()): Boolean =
+        category.isBlank() || filterKeys(card).any { it.equals(category, ignoreCase = card.categoryIds == null) }
+
+    /** Category text shown on a card; only this rendering path applies pack bindings. */
+    fun displayLabel(key: String, names: Map<String, String> = emptyMap()): String =
+        names.entries.lastOrNull { it.key.equals(key.trim(), ignoreCase = true) }?.value ?: key.trim()
 }
 
 /**
@@ -84,11 +85,12 @@ internal fun filterListing(
     duration: String,
     title: String,
     order: ListingOrder,
+    names: Map<String,String> = emptyMap(),
 ): List<Card> {
     val term = title.trim()
     val filtered = if (category.isBlank() && duration == CardDurationFilter.ALL && term.isEmpty()) cards
     else cards.filter { card ->
-        CardCategories.matches(card, category) && CardDurationFilter.matches(card, duration) &&
+        CardCategories.matches(card, category,names) && CardDurationFilter.matches(card, duration) &&
             (term.isEmpty() || card.title.contains(term, ignoreCase = true))
     }
     return when (order) {

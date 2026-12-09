@@ -3,12 +3,96 @@
 Deferred work tracked here so it survives session restarts. Order reflects priority
 (security > privacy > features > polish) unless an item is explicitly blocked.
 
+
+
+
+
 ## Pending
 
-- Merge PR #2 and address review feedback (CodeRabbit is enabled on the PR);
-  PR #1 is already merged to `main`.
+
+
+
+
+### Declarative plugin rollout
+
+The cumulative implementation now includes a user-selected HTTPS-only document relay, shared source/policy revocation, bounded document DNS and I/O, actual-route cache partitioning, opt-in global/source presentation bindings, host-rendered configuration for supported contributions, offline manifest tools with generated examples, and an in-app recovery preview for invalid plugin registries. The host action and data boundaries are catalogued in [HOST_ACTIONS_AND_PRIVACY.md](HOST_ACTIONS_AND_PRIVACY.md). Managed offline downloads have a named-payload ceiling and a minimum remaining free-space check. On-device verification still requires a matching app build, approved source and relay, real system lifecycle transitions, and an independent durability test.
+
+
+
+- [x] M0/M1 media safety: bounded Range requests, complete response detection, and verified resume checkpoints.
+
+
+
+
+- [x] P0 host implementation: the process registry issues and revokes grants for a specific installation. Reimported legacy sources require consent. Device recovery and multi-window acceptance remain below.
+
+
+- [ ] P0 / device verification: restart and interrupted-write behavior on Android; concurrent UI owners cannot issue a stale permit.
+
+
+
+
+- [x] P1 host implementation: atomic favorite membership and cards, bounded document cache, resource-scoped download queue, generation-based publication, player file leases and typed media failures.
+
+
+
+
+
+
+
+
+
+
+- [x] Source category IDs, page-scoped local features, previewable layout/theme packages, temporary browsing and the offline fixture diagnostic are implemented.
+- [ ] M5: measure device rendering, app restarts, concurrent playback and power loss; verify the intended release signature and distribution build.
+
+
+- [x] Q2a: opt-in manual episode selection in HTML and JSON detail and playback.
+
+
+
+
+- [x] Q2b–Q4 host implementation: typed recommendations, episode groups, bounded continuation rules, draggable queues and explicit save/restore bound to the installation.
+- [ ] Validate real listing/detail pairs before enabling cross-page media reuse; the sample evaluation and memory cache prototype do not enable it in the app. Isolated script execution remains conditional on a demonstrated gap in declarative extraction.
+
+
+
+
+
+
+
+
+
+
+
+- PR #2 is merged into the baseline; validate and deliver changes on the current task branch.
+
+
+
+
+
+
+
+- [x] Metadata discovery template: optional site tag/author endpoints, fallback to search, bounded native results and a reproducible sample manifest and fixtures. See [Plugin specification](PLUGIN_SPEC.md#metadata-discovery-endpoints).
+- [ ] Device acceptance: verify detail and portrait player discovery with an approved live source, including back navigation, player continuity, request denial after source changes, and search fallback.
+- [ ] Generalize only demonstrated, bounded actions. Custom workflows, pagination of the discovery view and author IDs beyond the existing display fields are separate design work.
+
+
+
+
+
+### 累计交付的后续验证
+
+- [ ] 在 API 35 浅色模式实测系统栏对比度；单独处理 Media3 opt-in 和 Compose 资源访问的存量 Debug Lint。
+- [ ] 针对旧来源保存顺序、旧选择器和超限已看数据补齐无损恢复与迁移用例。
+- [ ] 在保留完整响应验证的前提下评估大文件和分块播放兼容性。
+- [ ] 页面组合优先验证同源多栏目，再评估用户显式绑定的跨源栏目。详见[页面组合](PAGE_COMPOSITION.md)。
 
 ## Done
+
+
+
+
 - Localization (i18n): all user-facing literals in `presentation/` are resource
   backed through `stringResource(...)`; interpolations are parameterized. Both
   `res/values/strings.xml` and `res/values-zh/strings.xml` carry the same key set.

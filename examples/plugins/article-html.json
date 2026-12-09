@@ -1,0 +1,44 @@
+{
+  "schema": "1",
+  "id": "com.example.article-html",
+  "version": "1.0.0",
+  "kind": "site",
+  "name": "HTML article reading example",
+  "description": "Offline reader fixture. Hosts use reserved test names.",
+  "permissions": [
+    "network:example.invalid"
+  ],
+  "site": {
+    "domains": [
+      "example.invalid"
+    ],
+    "endpoints": {
+      "home": "https://{domain}/articles",
+      "detail": "https://{domain}/article?id={id}"
+    },
+    "selectors": {
+      "card": {
+        "selector": ".story",
+        "multiple": true
+      },
+      "cardTitle": {
+        "selector": ".title"
+      },
+      "detailTitle": {
+        "selector": "h1"
+      },
+      "detailAuthor": {
+        "selector": ".creator"
+      }
+    },
+    "catalog_detail_v1": {
+      "id": "article_detail",
+      "title": "Read article"
+    },
+    "card_id_attribute": "data-id",
+    "article_body_v1": {
+      "format": "article_html1",
+      "body_id": "entry"
+    }
+  }
+}

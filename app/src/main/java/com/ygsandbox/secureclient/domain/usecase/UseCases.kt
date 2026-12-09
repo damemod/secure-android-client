@@ -1,6 +1,7 @@
 package com.ygsandbox.secureclient.domain.usecase
 
 import com.ygsandbox.secureclient.domain.model.Card
+import com.ygsandbox.secureclient.domain.model.HomeContent
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
@@ -14,7 +15,7 @@ class LoadHome(private val repo: ClientRepository) {
         page: Int,
         options: FetchOptions,
         bypassCache: Boolean = false,
-    ): List<Card> = repo.fetchListing(plugin, "home", "", page, options, bypassCache)
+    ): HomeContent = repo.fetchHome(plugin, page, options, bypassCache)
 }
 
 class Search(private val repo: ClientRepository) {
@@ -32,21 +33,14 @@ class LoadDetail(private val repo: ClientRepository) {
         plugin: InstalledPlugin,
         id: String,
         options: FetchOptions,
-    ): Detail = repo.fetchDetail(plugin, id, options)
+        bypassCache: Boolean = false,
+    ): Detail = repo.fetchDetail(plugin, id, options, bypassCache)
 }
 
 /** Applies the "hide watched" user setting before cards reach the UI. */
 class FilterWatched {
     operator fun invoke(cards: List<Card>, watched: Set<String>, enabled: Boolean): List<Card> =
-        if (!enabled) cards else cards.filterNot { MediaIdentity.key(it) in watched }
-}
-
-class ToggleFavorite(private val repo: ClientRepository) {
-    operator fun invoke(id: String): Boolean = repo.toggleFavorite(id)
-}
-
-class MarkWatched(private val repo: ClientRepository) {
-    operator fun invoke(id: String, watched: Boolean) = repo.markWatched(id, watched)
+        if (!enabled) cards else cards.filterNot { MediaIdentity.favoriteKey(it) in watched }
 }
 
 class ImportPlugin(private val repo: ClientRepository) {

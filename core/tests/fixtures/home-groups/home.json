@@ -1,0 +1,33 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "one",
+        "title": "Video One",
+        "categories": [
+          "weekly"
+        ]
+      },
+      {
+        "id": "two",
+        "title": "Video Two",
+        "categories": [
+          "archive"
+        ]
+      }
+    ],
+    "categories": [
+      {
+        "id": "weekly",
+        "label": "This week"
+      },
+      {
+        "id": "archive",
+        "label": "From the archive"
+      }
+    ],
+    "announcements": [
+      "The viewing schedule has changed."
+    ]
+  }
+}

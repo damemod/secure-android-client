@@ -1,5 +1,10 @@
 package com.ygsandbox.secureclient
 
+import com.ygsandbox.secureclient.core.NativeBridge
+import com.ygsandbox.secureclient.domain.usecase.RegistryRecovery
+import com.ygsandbox.secureclient.domain.usecase.RecoverySelection
+import com.ygsandbox.secureclient.domain.usecase.SourceRegistry
+import com.ygsandbox.secureclient.domain.usecase.SettingsStore
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,6 +35,11 @@ import java.io.IOException
 private const val MAX_PLUGIN_BYTES = 256 * 1024
 
 class MainActivity : ComponentActivity() {
+    private companion object {
+        var sourceRegistry: SourceRegistry? = null
+        var settingsStore: SettingsStore? = null
+    }
+
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(com.ygsandbox.secureclient.core.LocaleHelper.apply(newBase))
     }
@@ -39,8 +49,24 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
                 val root = filesDir.absolutePath
+                val repo = ClientRepositoryImpl(root, docCache = DocumentCacheStoreImpl.forApp(this@MainActivity))
+                val registry = synchronized(MainActivity::class.java) {
+                    sourceRegistry ?: ClientRepositoryImpl(root).let {
+                        SourceRegistry(it::loadPlugins, it::savePlugins, object : RegistryRecovery {
+                            override fun preview() = NativeBridge.previewRegistry(root)
+                            override fun restore(selection: RecoverySelection) = NativeBridge.restoreRegistry(root, selection)
+                        })
+                    }.also { sourceRegistry = it }
+                }
+                val settings = synchronized(MainActivity::class.java) {
+                    settingsStore ?: ClientRepositoryImpl(root).let {
+                        SettingsStore(it::loadSettings, it::saveSettings)
+                    }.also { settingsStore = it }
+                }
                 return AppViewModel(
-                    repo = ClientRepositoryImpl(root, docCache = DocumentCacheStoreImpl(this@MainActivity)),
+                    repo = repo,
+                    sourceRegistry = registry,
+                    settingsStore = settings,
                     favoriteStatusStore = SharedPrefFavoriteStatusStore(this@MainActivity),
                     onboardingStore = OnboardingStoreImpl(this@MainActivity),
                     layoutPrefsStore = SharedPrefLayoutPrefsStore(this@MainActivity),

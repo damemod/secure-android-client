@@ -1,0 +1,20 @@
+{
+  "schema": "2",
+  "id": "example.detail-layout-conditional",
+  "name": "Conditional detail layout",
+  "version": "1.0.0",
+  "kind": "presentation",
+  "permissions": [],
+  "presentation": {
+    "layout": "grid",
+    "metadata": "sheet",
+    "detail_layout": {
+      "type": "when_present",
+      "field": "author",
+      "child": {
+        "type": "field",
+        "field": "description"
+      }
+    }
+  }
+}

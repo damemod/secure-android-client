@@ -1,0 +1,3 @@
+<resources>
+    <string name="msg_download_storage_limit">Download paused. Offline media can use up to 4 GiB and needs 64 MiB of free space left. In Offline, clear unfinished downloads or remove a saved item. You can also free device space and retry.</string>
+</resources>

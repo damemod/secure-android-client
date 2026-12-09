@@ -24,19 +24,19 @@ internal object HomeShortcuts {
         .take(MAX_ENTRIES)
         .toList()
 
-    fun canSearch(source: InstalledPlugin?, confirmedDomains: List<String>): Boolean {
+    fun canSearch(source: InstalledPlugin?): Boolean {
         if (source == null || !source.enabled || !source.domainConfirmed || source.manifest.kind != PluginKind.Site) return false
         val site = source.manifest.site ?: return false
-        return site.endpoints.containsKey("search") && site.domains.any { it in confirmedDomains }
+        return site.endpoints.containsKey("search") && site.domains.isNotEmpty()
     }
 
     /** Check that the entry and source the user saw are still the active ones. */
     fun resolve(
         plugins: List<InstalledPlugin>, id: String, checksum: String,
-        source: InstalledPlugin?, sourceId: String, sourceChecksum: String, confirmedDomains: List<String>,
+        source: InstalledPlugin?, sourceId: String, sourceChecksum: String,
     ): HomeShortcut? {
         if (source == null || source.manifest.id != sourceId || source.checksum != sourceChecksum ||
-            !canSearch(source, confirmedDomains)) return null
+            !canSearch(source)) return null
         return collect(plugins).firstOrNull { it.id == id && it.checksum == checksum }
     }
 

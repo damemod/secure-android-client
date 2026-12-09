@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="favorite_bulk_review">Review bulk removal</string>
+    <string name="favorite_bulk_scope">Select a group across all sources. Usable cards and original recovery files stay where they are.</string>
+    <string name="favorite_bulk_missing">Cards with missing details</string>
+    <string name="favorite_bulk_unresolved">Unresolved legacy entries</string>
+    <string name="favorite_bulk_both">Both groups</string>
+    <string name="favorite_bulk_count">To remove: %1$d missing, %2$d unresolved.</string>
+    <string name="favorite_bulk_confirm">Remove this group</string>
+    <string name="favorite_bulk_changed">Removal could not be confirmed. Review the latest list and try again.</string>
+</resources>

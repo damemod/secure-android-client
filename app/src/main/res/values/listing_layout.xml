@@ -1,0 +1,4 @@
+<resources>
+    <string name="listing_categories_to_top">Move categories to top</string>
+    <string name="listing_categories_to_rail">Move categories to side</string>
+</resources>

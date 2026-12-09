@@ -21,15 +21,28 @@ class CardSourceTest {
         val a = source("aaa")
         val b = source("bbb")
         val card = Card(id = "shared", sourceId = "aaa", sourceChecksum = a.checksum)
-        val grants = listOf("aaa.invalid", "bbb.invalid")
-        assertEquals(a, CardSource.resolve(card, listOf(b, a), grants))
-        assertNull(CardSource.resolve(card, listOf(b), grants))
-        assertNull(CardSource.resolve(card.copy(sourceId = ""), listOf(a, b), grants))
-        assertNull(CardSource.resolve(card.copy(sourceChecksum = ""), listOf(a, b), grants))
-        assertNull(CardSource.resolve(card, listOf(a.copy(checksum = "changed"), b), grants))
-        assertNull(CardSource.resolve(card, listOf(a.copy(enabled = false), b), grants))
-        assertNull(CardSource.resolve(card, listOf(a.copy(domainConfirmed = false), b), grants))
-        assertNull(CardSource.resolve(card, listOf(a, b), listOf("bbb.invalid")))
+
+        assertEquals(a, CardSource.resolve(card, listOf(b, a)))
+        assertNull(CardSource.resolve(card, listOf(b)))
+        assertNull(CardSource.resolve(card.copy(sourceId = ""), listOf(a, b)))
+        assertNull(CardSource.resolve(card.copy(sourceChecksum = ""), listOf(a, b)))
+        assertNull(CardSource.resolve(card, listOf(a.copy(checksum = "changed"), b)))
+        assertNull(CardSource.resolve(card, listOf(a.copy(enabled = false), b)))
+        assertNull(CardSource.resolve(card, listOf(a.copy(domainConfirmed = false), b)))
+    }
+
+    @Test fun historyKeepsBothCollidingLegacySpellingsAndUpdatesTheExactRow() {
+        val scoped = Card(id = "1", sourceId = "a")
+        val literal = Card(id = "v1:1:a:1")
+        val latest = scoped.copy(title = "updated")
+        assertEquals(listOf(literal, latest), MediaIdentity.appendHistory(listOf(scoped, literal), latest))
+    }
+
+    @Test fun favoriteIdentitiesMatchNativeUtf16Vectors() {
+        assertEquals("s:1:a:1", MediaIdentity.favoriteKey("a", "1"))
+        assertEquals("u:v1:1:a:1", MediaIdentity.favoriteKey("", "v1:1:a:1"))
+        assertEquals("s:4:a:😀:x:y", MediaIdentity.favoriteKey("a:😀", "x:y"))
+        assertEquals("s:1: :x", MediaIdentity.favoriteKey(" ", "x"))
     }
 
     @Test fun favoritesAndWatchedAreScopedToSource() {
@@ -37,13 +50,13 @@ class CardSourceTest {
         val b = Card(id = "shared", sourceId = "bbb", title = "B")
         val holder = ListingStateHolder()
         holder.seed(emptySet(), emptySet(), listOf(a, b))
-        val first = holder.toggleFavorite(MediaIdentity.key(a), emptyList())
-        val second = holder.toggleFavorite(MediaIdentity.key(b), first.cards)
+        val first = holder.toggleFavorite(MediaIdentity.favoriteKey(a), emptyList())
+        val second = holder.toggleFavorite(MediaIdentity.favoriteKey(b), first.cards)
         assertEquals(listOf(a, b), second.cards)
         assertEquals(2, second.ids.size)
-        assertEquals(listOf(b), holder.toggleFavorite(MediaIdentity.key(a), second.cards).cards)
-        assertEquals(listOf(b), FilterWatched()(listOf(a, b), setOf(MediaIdentity.key(a)), true))
-        assertEquals(listOf(a, b), FilterWatched()(listOf(a, b), setOf(MediaIdentity.key(a)), false))
+        assertEquals(listOf(b), holder.toggleFavorite(MediaIdentity.favoriteKey(a), second.cards).cards)
+        assertEquals(listOf(b), FilterWatched()(listOf(a, b), setOf(MediaIdentity.favoriteKey(a)), true))
+        assertEquals(listOf(a, b), FilterWatched()(listOf(a, b), setOf(MediaIdentity.favoriteKey(a)), false))
         assertNotEquals(MediaIdentity.key("aaa", "x:bbb"), MediaIdentity.key("aaa:x", "bbb"))
     }
 }

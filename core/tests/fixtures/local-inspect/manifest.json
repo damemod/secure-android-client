@@ -1,0 +1,98 @@
+{
+  "schema": "1",
+  "id": "com.example.json-site",
+  "name": "JSON source template",
+  "version": "1.0.0",
+  "kind": "site",
+  "description": "Template for a JSON source using reserved example hosts.",
+  "permissions": [
+    "network:example.invalid",
+    "media:media.example.invalid"
+  ],
+  "site": {
+    "document_format": "json",
+    "domains": [
+      "example.invalid"
+    ],
+    "media_hosts": [
+      "media.example.invalid"
+    ],
+    "endpoints": {
+      "home": "https://{domain}/videos?page={page}",
+      "search": "https://{domain}/search?q={query}&page={page}",
+      "detail": "https://{domain}/videos/{id}"
+    },
+    "selectors": {
+      "card": {
+        "selector": "/data/items",
+        "multiple": true
+      },
+      "cardId": {
+        "selector": "/id"
+      },
+      "cardTitle": {
+        "selector": "/title"
+      },
+      "cardThumb": {
+        "selector": "/thumbnail"
+      },
+      "cardDuration": {
+        "selector": "/duration"
+      },
+      "cardAuthor": {
+        "selector": "/author"
+      },
+      "cardBadge": {
+        "selector": "/tags",
+        "multiple": true
+      },
+      "detailTitle": {
+        "selector": "/data/title"
+      },
+      "detailDescription": {
+        "selector": "/data/description"
+      },
+      "detailAuthor": {
+        "selector": "/data/author"
+      },
+      "detailTag": {
+        "selector": "/data/tags",
+        "multiple": true
+      },
+      "playerSource": {
+        "selector": "/data/sources",
+        "multiple": true
+      },
+      "playerUrl": {
+        "selector": "/url"
+      },
+      "playerQuality": {
+        "selector": "/quality"
+      }
+    },
+    "episodes": {
+      "items": "/data/episodes",
+      "id": "/id",
+      "title": "/title"
+    },
+    "recommendations": {
+      "items": "/data/related",
+      "id": "/id",
+      "title": "/title",
+      "thumb": "/image"
+    },
+    "detail_sections": {
+      "rules": [
+        {
+          "tag": "Series",
+          "show": "episodes"
+        }
+      ],
+      "otherwise": "recommendations"
+    },
+    "max_age_seconds": {
+      "detail": 0,
+      "home": 180
+    }
+  }
+}

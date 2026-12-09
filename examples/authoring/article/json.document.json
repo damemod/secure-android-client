@@ -1,0 +1,10 @@
+{
+  "data": {
+    "blocks": [
+      { "kind": "heading", "text": "Local article fixture" },
+      { "kind": "paragraph", "text": "First paragraph." },
+      { "kind": "quote", "text": "A quoted line." },
+      { "kind": "list_item", "text": "One item." }
+    ]
+  }
+}

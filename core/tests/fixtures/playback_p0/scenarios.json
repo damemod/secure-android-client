@@ -1,0 +1,24 @@
+{
+  "sourceId": "com.example.playback-fixture",
+  "works": {"A": "work-a", "B": "work-b"},
+  "requests": {
+    "home": {"kind": "home", "page": 1, "body": "current/listing.json"},
+    "detail-a": {"kind": "detail", "workId": "work-a", "body": "current/detail-a.json"},
+    "detail-b": {"kind": "detail", "workId": "work-b", "body": "current/detail-b.json"},
+    "legacy-search": {"kind": "search", "query": "Blue Tides", "page": 1, "body": "current/search-b.json"},
+    "rec-a": {"kind": "independentRecommendation", "anchorId": "work-a", "body": "candidate/recommendations-a.json"},
+    "rec-empty": {"kind": "independentRecommendation", "anchorId": "work-a", "body": "candidate/recommendations-empty.json"},
+    "rec-failure": {"kind": "independentRecommendation", "anchorId": "work-a", "status": 503, "body": "candidate/failure.json"},
+    "rec-duplicate": {"kind": "independentRecommendation", "anchorId": "work-a", "body": "candidate/recommendations-duplicate.json"},
+    "rec-missing": {"kind": "independentRecommendation", "anchorId": "work-a", "body": "candidate/recommendations-missing.json"},
+    "rec-out-of-scope": {"kind": "independentRecommendation", "anchorId": "work-a", "body": "candidate/recommendations-out-of-scope.json"},
+    "tag-specific": {"kind": "tag", "query": "Oceans", "page": 1, "body": "current/search-b.json"},
+    "tag-empty": {"kind": "tag", "query": "Oceans", "page": 1, "body": "candidate/recommendations-empty.json"},
+    "tag-failure": {"kind": "tag", "query": "Oceans", "page": 1, "status": 503, "body": "candidate/failure.json"},
+    "tag-search": {"kind": "search", "query": "Oceans", "page": 1, "body": "current/search-b.json"},
+    "author-specific": {"kind": "author", "query": "Bo Reed", "page": 1, "body": "current/search-b.json"},
+    "author-empty": {"kind": "author", "query": "Bo Reed", "page": 1, "body": "candidate/recommendations-empty.json"},
+    "author-failure": {"kind": "author", "query": "Bo Reed", "page": 1, "status": 503, "body": "candidate/failure.json"},
+    "author-search": {"kind": "search", "query": "Bo Reed", "page": 1, "body": "current/search-b.json"}
+  }
+}

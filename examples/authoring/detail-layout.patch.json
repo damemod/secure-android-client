@@ -1,0 +1,12 @@
+{
+  "format": "detail_layout_patch1",
+  "edits": [
+    { "op": "wrap", "path": [0], "group": "column" },
+    {
+      "op": "insert",
+      "path": [0],
+      "index": 0,
+      "child": { "type": "field", "field": "tags" }
+    }
+  ]
+}

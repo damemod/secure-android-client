@@ -1,0 +1,13 @@
+{
+  "schema": "2",
+  "id": "example.home-categories-rail",
+  "name": "Home category rail",
+  "version": "1.0.0",
+  "kind": "presentation",
+  "permissions": [],
+  "presentation": {
+    "layout": "grid",
+    "metadata": "sheet",
+    "home_category_placement": "rail"
+  }
+}

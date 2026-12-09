@@ -1,7 +1,9 @@
 package com.ygsandbox.secureclient.domain.store
 
+import com.ygsandbox.secureclient.domain.model.PackIdentity
+
 /**
- * Pure UI preference for card grid density. It is intentionally separate from
+ * Local UI preferences for card grid density and explicit source selection. It is intentionally separate from
  * [com.ygsandbox.secureclient.domain.model.Settings]: layout is a presentation
  * concern, never part of the network configuration the native core validates.
  * Local storage only — no network, no JNI, no host grant.
@@ -11,4 +13,8 @@ interface LayoutPrefsStore {
     fun density(): String
 
     fun setDensity(value: String)
+
+    fun selectedSource(): PackIdentity?
+
+    fun setSelectedSource(source: PackIdentity)
 }

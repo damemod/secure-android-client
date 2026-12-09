@@ -7,6 +7,9 @@ on:
       - 'app/**'
       - '.github/workflows/**'
       - '.github/check_android_manifest.py'
+      - '.github/check_plugin_examples.py'
+      - 'examples/**'
+      - 'scripts/check-relay-matrix.sh'
       - '*.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
@@ -17,6 +20,9 @@ on:
       - 'app/**'
       - '.github/workflows/**'
       - '.github/check_android_manifest.py'
+      - '.github/check_plugin_examples.py'
+      - 'examples/**'
+      - 'scripts/check-relay-matrix.sh'
       - '*.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
@@ -68,6 +74,13 @@ jobs:
         run: |
           cargo test
           cargo test --features jni-bridge jni::tests::
+      - name: Relay transport matrix
+        run: bash scripts/check-relay-matrix.sh
+      - name: Verify plugin examples, schema, author reference and settings defaults
+        run: |
+          cargo build --locked --manifest-path core/Cargo.toml --features authoring-schema --bin plugin-check
+          cargo test --locked --manifest-path core/Cargo.toml --features authoring-schema --test authoring_intent
+          python3 .github/check_plugin_examples.py core/target/debug/plugin-check
       - name: JNI bridge build
         working-directory: core
         run: cargo build --features jni-bridge --release

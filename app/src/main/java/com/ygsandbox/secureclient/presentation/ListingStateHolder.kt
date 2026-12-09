@@ -7,8 +7,7 @@ import com.ygsandbox.secureclient.domain.model.MediaIdentity
  * In-memory authority for display snapshots, kept out of the ViewModel so the
  * state transitions can be reasoned about (and tested) without Android
  * lifecycle or coroutine machinery. The native core remains the authority for
- * the watched/favorite id sets; this holder only caches display payloads and
- * generation counters used to discard stale async results.
+ * the watched/favorite id sets; this holder only caches display payloads.
  */
 class ListingStateHolder {
     private val cardCache = object : LinkedHashMap<String, Card>(16, 0.75f, true) {
@@ -19,8 +18,6 @@ class ListingStateHolder {
     private var watched: Set<String> = emptySet()
     private var favorites: Set<String> = emptySet()
     private var allCards: List<Card> = emptyList()
-    private var loadGeneration = 0
-    private var thumbGeneration = 0
 
     fun seed(
         watched: Set<String>,
@@ -29,19 +26,21 @@ class ListingStateHolder {
     ) {
         this.watched = watched
         this.favorites = favorites
-        cards.forEach { cardCache[MediaIdentity.key(it)] = it }
+        cards.forEach { cardCache[MediaIdentity.favoriteKey(it)] = it }
     }
 
     fun card(id: String): Card? = cardCache[id]
 
-    fun rememberCard(card: Card) { cardCache[MediaIdentity.key(card)] = card }
+    fun rememberCard(card: Card) { cardCache[MediaIdentity.favoriteKey(card)] = card }
 
     fun rememberCards(cards: List<Card>) {
-        cards.forEach { cardCache[MediaIdentity.key(it)] = it }
+        cards.forEach { cardCache[MediaIdentity.favoriteKey(it)] = it }
         allCards = cards
     }
 
     fun allCards(): List<Card> = allCards
+
+    fun replaceWatched(ids: Set<String>) { watched = ids }
 
     fun watched(): Set<String> = watched
 
@@ -52,9 +51,9 @@ class ListingStateHolder {
         val isNowFavorite = id !in favorites
         favorites = if (isNowFavorite) favorites + id else favorites - id
         val updated = cardCache[id]?.let { card ->
-            if (isNowFavorite) currentFavorites.filterNot { MediaIdentity.key(it) == id } + card
-            else currentFavorites.filterNot { MediaIdentity.key(it) == id }
-        } ?: currentFavorites.filterNot { MediaIdentity.key(it) == id }
+            if (isNowFavorite) currentFavorites.filterNot { MediaIdentity.favoriteKey(it) == id } + card
+            else currentFavorites.filterNot { MediaIdentity.favoriteKey(it) == id }
+        } ?: currentFavorites.filterNot { MediaIdentity.favoriteKey(it) == id }
         return FavoriteUpdate(favorites, updated, isNowFavorite)
     }
 
@@ -64,24 +63,10 @@ class ListingStateHolder {
         return watched
     }
 
-    fun nextLoadGeneration(): Int = ++loadGeneration
-
-    fun isCurrentLoad(generation: Int): Boolean = generation == loadGeneration
-
-    fun nextThumbGeneration(): Int = ++thumbGeneration
-
-    fun isCurrentThumb(generation: Int): Boolean = generation == thumbGeneration
-
-    /** Drop the source-derived card payload when the active source is removed
-     * or replaced, and advance both generations so any in-flight load or
-     * thumbnail write cannot resurrect its data. The watched/favorite id sets
-     * are user-owned (native-backed) and are deliberately retained — clearing
-     * them would make the next toggle disagree with the persisted state. */
+    /** Drop source-derived display data, preserving user-owned marks. */
     fun clearCards() {
         cardCache.clear()
         allCards = emptyList()
-        loadGeneration++
-        thumbGeneration++
     }
 
     data class FavoriteUpdate(

@@ -4,7 +4,7 @@ import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.PluginManifest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
-import org.junit.Assert.fail
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PluginImportTest {
@@ -15,7 +15,7 @@ class PluginImportTest {
     @Test
     fun identicalImportPreservesApprovedStateWithoutWriting() {
         val incoming = approved.copy(enabled = false, domainConfirmed = false)
-        val result = PluginImport.install(listOf(approved), incoming) { fail("must not rewrite approved state") }
+        val result = PluginImport.install(listOf(approved), incoming)
         assertSame(PluginImportResult.AlreadyInstalled, result)
         assertEquals(true, approved.enabled)
         assertEquals(true, approved.domainConfirmed)
@@ -24,22 +24,25 @@ class PluginImportTest {
     @Test
     fun changedChecksumRequiresConfirmationBeforeAnyWrite() {
         val incoming = approved.copy(checksum = "different", enabled = false, domainConfirmed = false)
-        val result = PluginImport.install(listOf(approved), incoming) { fail("must not replace before confirmation") }
-        assertEquals(PluginImportResult.Replacement(incoming), result)
+        val result = PluginImport.install(listOf(approved), incoming)
+        assertEquals(PluginImportResult.Replacement(approved, incoming), result)
     }
 
     @Test
-    fun newPluginIsPersistedBeforeItsResultIsReturned() {
+    fun staleConfirmationCannotOverwriteEvenAnIdenticalNewInstallation() {
+        val incoming = approved.copy(checksum = "next", enabled = false, domainConfirmed = false)
+        val replacement = PluginImport.install(listOf(approved), incoming) as PluginImportResult.Replacement
+        val other = approved.copy(manifest = approved.manifest.copy(id = "other"))
+        assertSame(approved, replacement.original)
+        assertNull(replacement.confirmedPlugins(listOf(approved.copy())))
+        assertNull(replacement.confirmedPlugins(listOf(other)))
+        assertEquals(listOf(other, incoming), replacement.confirmedPlugins(listOf(approved, other)))
+    }
+
+    @Test
+    fun newPluginProducesAnInstallCandidate() {
         val incoming = approved.copy(manifest = approved.manifest.copy(id = "other"), enabled = false, domainConfirmed = false)
-        var written: List<InstalledPlugin>? = null
-        val result = PluginImport.install(listOf(approved), incoming) { written = it }
-        assertEquals(listOf(approved, incoming), written)
-        assertEquals(PluginImportResult.Installed(written!!), result)
-        try {
-            PluginImport.install(listOf(approved), incoming) { error("write failed") }
-            fail("write failure must not produce a success result")
-        } catch (expected: IllegalStateException) {
-            assertEquals("write failed", expected.message)
-        }
+        assertEquals(PluginImportResult.Installed(listOf(approved, incoming)),
+            PluginImport.install(listOf(approved), incoming))
     }
 }

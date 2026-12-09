@@ -1,0 +1,78 @@
+{
+  "schema": "1",
+  "id": "com.example.playback-fixture",
+  "name": "Synthetic Playback",
+  "version": "1.0.0",
+  "kind": "site",
+  "description": "Offline parser fixture using reserved hosts.",
+  "permissions": [
+    "network:playback.example.invalid",
+    "media:media.playback.example.invalid"
+  ],
+  "site": {
+    "document_format": "json",
+    "domains": [
+      "playback.example.invalid"
+    ],
+    "media_hosts": [
+      "media.playback.example.invalid"
+    ],
+    "endpoints": {
+      "home": "https://{domain}/videos?page={page}",
+      "search": "https://{domain}/search?q={query}&page={page}",
+      "detail": "https://{domain}/videos/{id}"
+    },
+    "selectors": {
+      "card": {
+        "selector": "/data/items",
+        "multiple": true
+      },
+      "cardId": {
+        "selector": "/id"
+      },
+      "cardTitle": {
+        "selector": "/title"
+      },
+      "cardThumb": {
+        "selector": "/thumbnail"
+      },
+      "cardDuration": {
+        "selector": "/duration"
+      },
+      "cardAuthor": {
+        "selector": "/author"
+      },
+      "cardBadge": {
+        "selector": "/tags",
+        "multiple": true
+      },
+      "detailTitle": {
+        "selector": "/data/title"
+      },
+      "detailDescription": {
+        "selector": "/data/description"
+      },
+      "detailAuthor": {
+        "selector": "/data/author"
+      },
+      "detailTag": {
+        "selector": "/data/tags",
+        "multiple": true
+      },
+      "playerSource": {
+        "selector": "/data/sources",
+        "multiple": true
+      },
+      "playerUrl": {
+        "selector": "/url"
+      },
+      "playerQuality": {
+        "selector": "/quality"
+      },
+      "relatedCard": {
+        "selector": "/data/related",
+        "multiple": true
+      }
+    }
+  }
+}

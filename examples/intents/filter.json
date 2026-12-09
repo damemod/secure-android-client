@@ -1,0 +1,6 @@
+{
+  "id": "com.example.exclude-extras",
+  "name": "Hide extras",
+  "version": "1.0.0",
+  "action": {"filter": {"key": "badges", "mode": "exclude", "contains": "Behind the Scenes"}}
+}

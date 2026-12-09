@@ -10,7 +10,7 @@ import org.junit.Test
 
 class ThumbnailLoaderTest {
     @Test
-    fun sharedUrlsAreFetchedOnceWithTheOriginalAllowlist() = runBlocking {
+    fun coalescedRequestForwardsTheFirstAllowlistToFetcher() = runBlocking {
         val calls = ConcurrentLinkedQueue<Pair<String, List<String>>>()
         val loader = ThumbnailLoader({ url, allowed ->
             calls.add(url to allowed)

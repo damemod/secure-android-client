@@ -5,6 +5,7 @@ pub mod image;
 mod json_parse;
 pub mod model;
 pub mod net;
+pub mod offline;
 pub mod parse;
 pub mod plugin;
 pub mod sanitize;

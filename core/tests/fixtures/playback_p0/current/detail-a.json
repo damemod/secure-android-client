@@ -1,0 +1,19 @@
+{
+  "data": {
+    "title": "Amber Skies",
+    "author": "Ada Vale",
+    "tags": [
+      "Clouds"
+    ],
+    "description": "A study of evening clouds.",
+    "sources": [
+      {
+        "url": "https://media.playback.example.invalid/work-a.mp4",
+        "quality": 720
+      }
+    ],
+    "related": [
+      "Blue Tides"
+    ]
+  }
+}

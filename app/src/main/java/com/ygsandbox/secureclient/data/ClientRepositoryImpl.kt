@@ -1,17 +1,32 @@
 package com.ygsandbox.secureclient.data
+import com.ygsandbox.secureclient.domain.model.FavoriteRecoveryScope
+import com.ygsandbox.secureclient.domain.model.LocalMarks
+import com.ygsandbox.secureclient.domain.model.MarkChange
+import com.ygsandbox.secureclient.domain.model.MarkKind
+
 
 import com.ygsandbox.secureclient.core.NativeBridge
 import com.ygsandbox.secureclient.domain.model.Card
+import com.ygsandbox.secureclient.domain.model.HomeContent
 import com.ygsandbox.secureclient.domain.model.Detail
 import com.ygsandbox.secureclient.domain.model.DownloadRecord
+import com.ygsandbox.secureclient.domain.model.StagingCleanup
 import com.ygsandbox.secureclient.domain.model.FetchOptions
 import com.ygsandbox.secureclient.domain.model.InstalledPlugin
 import com.ygsandbox.secureclient.domain.model.Settings
+import com.ygsandbox.secureclient.domain.repository.CachedListing
 import com.ygsandbox.secureclient.domain.repository.ClientRepository
 import com.ygsandbox.secureclient.domain.store.DocumentCacheStore
+import com.ygsandbox.secureclient.domain.usecase.DownloadAuthorization
+import com.ygsandbox.secureclient.domain.usecase.SourceIdentityWriteException
+import com.ygsandbox.secureclient.domain.usecase.SourceIdentitySummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
+import com.ygsandbox.secureclient.domain.model.isRelatedWorkIdentity
+import com.ygsandbox.secureclient.domain.model.listingUrl
+import com.ygsandbox.secureclient.domain.model.relatedCards
 import java.net.URLEncoder
 
 /**
@@ -35,10 +50,27 @@ class ClientRepositoryImpl(
     override fun loadSettings(): Settings = native.storageLoadSettings(root)
     override fun saveSettings(settings: Settings) = native.storageSaveSettings(root, settings)
 
-    override fun loadPlugins(): List<InstalledPlugin> = native.storageLoadPlugins(root)
+    override fun loadPlugins(): List<InstalledPlugin> {
+        val stored = native.storageLoadPlugins(root)
+        if (stored.none { it.installationId.isEmpty() }) return stored
+        // SourceRegistry serializes reads and writes. Publish IDs before returning them.
+        val identified = stored.map { if (it.installationId.isEmpty()) it.copy(
+            installationId = java.util.UUID.randomUUID().toString(),
+        ) else it }
+        try {
+            native.storageSavePlugins(root, identified)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw SourceIdentityWriteException(
+                SourceIdentitySummary(stored.size, stored.take(8).map { it.manifest.name }), e,
+            )
+        }
+        return identified
+    }
 
     override fun importPlugin(rawManifest: String): InstalledPlugin =
-        native.importPluginDecoded(rawManifest)
+        native.importPluginDecoded(rawManifest).copy(installationId = java.util.UUID.randomUUID().toString())
 
     override fun savePlugins(plugins: List<InstalledPlugin>) =
         native.storageSavePlugins(root, plugins)
@@ -48,44 +80,15 @@ class ClientRepositoryImpl(
      * no network access to them. This is the single gate for every fetch. */
     private fun confirmedAllowlist(
         plugin: InstalledPlugin,
-        confirmedDomains: Set<String>,
     ): List<String> {
         val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
-        val allowed = site.domains.filter { it in confirmedDomains }
+        require(plugin.enabled && plugin.domainConfirmed) { "source has no approval" }
+        val allowed = site.domains
         require(allowed.isNotEmpty()) { "no confirmed domain for this plugin" }
         return allowed
     }
 
-    /** Fetch markup, reusing an app-private cache entry when enabled. A cache
-     * hit performs no network request, so there is no allowlist to re-check;
-     * the entry is bound to the exact url + allowlist + manifest checksum that
-     * produced it. Any actual fetch still goes through the native core, which
-     * independently re-checks the confirmed domains on every request. The
-     * cache key includes the user-selected transport and relay sharing policy. */
-    private fun loadHtml(
-        url: String,
-        allowed: List<String>,
-        options: FetchOptions,
-        parserId: String,
-        bypassCache: Boolean = false,
-    ): String {
-        val cache = docCache
-        val generation = cache?.currentGeneration()
-        if (cache == null || generation == null || !cache.isEnabled()) {
-            return native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
-        }
-        val key = cache.key(url, allowed, options, parserId)
-        if (!bypassCache) {
-            cache.get(key)?.let { return it }
-        }
-        // A pull-to-refresh skips the hit but still writes the fresh response
-        // back under the same key, so the next offline open sees current data.
-        // Capture the purge boundary before fetching: if a clear/disable wins
-        // the race, put() drops the result instead of reviving a purged page.
-        val html = native.fetchDocumentDecoded(url, allowed, options.connectionMode, options.relayUrl)
-        cache.put(key, html, generation)
-        return html
-    }
+    private val documents = AuthorizedDocuments(docCache, native::fetchDocumentDecoded)
 
     override fun fetchListing(
         plugin: InstalledPlugin,
@@ -96,72 +99,131 @@ class ClientRepositoryImpl(
         bypassCache: Boolean,
     ): List<Card> {
         val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
-        val template = requireNotNull(site.endpoints[endpoint]) { "unknown endpoint: $endpoint" }
-        val allowed = confirmedAllowlist(plugin, options.confirmedDomains)
-        val domain = allowed.first()
-        // Encode user input so #/?/& in a query cannot change the URL structure
-        // or turn the remainder into a fragment that the core rejects.
-        val encodedQuery = URLEncoder.encode(query, "UTF-8")
-        val url = template
-            .replace("{domain}", domain)
-            .replace("{query}", encodedQuery)
-            .replace("{page}", page.toString())
-            .replace("{id}", "")
-        val html = loadHtml(url, allowed, options, plugin.checksum, bypassCache)
-        return native.parseListingDecoded(html, json.encodeToString(plugin.manifest))
+        val allowed = confirmedAllowlist(plugin)
+        val url = site.listingUrl(endpoint, allowed.first(), query, page)
+        if (endpoint == "related") {
+            // Commit only after the related document has successfully parsed.
+            return documents.loadParsed(url, allowed, options, plugin.checksum, bypassCache, site.maxAgeSeconds[endpoint]) {
+                relatedCards(parseListing(plugin, url, it), query)
+            }
+        }
+        val html = documents.load(url, allowed, options, plugin.checksum, bypassCache, site.maxAgeSeconds[endpoint])
+        return parseListing(plugin, url, html)
     }
+
+    override fun fetchHome(plugin: InstalledPlugin, page: Int, options: FetchOptions, bypassCache: Boolean): HomeContent {
+        val site = requireNotNull(plugin.manifest.site)
+        val allowed = confirmedAllowlist(plugin)
+        val url = site.listingUrl("home", allowed.first(), "", page)
+        val age = site.maxAgeSeconds["home"]
+        if (site.homeGroups != null || site.feedCatalogV1 != null) {
+            return documents.loadParsed(url, allowed, options, homeCacheId(plugin), bypassCache, age) {
+                parseHome(plugin, url, it)
+            }
+        }
+        return parseHome(plugin, url, documents.load(url, allowed, options, plugin.checksum, bypassCache, age))
+    }
+
+    override fun readCachedHome(plugin: InstalledPlugin, page: Int, options: FetchOptions): CachedListing {
+        val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
+        val allowed = confirmedAllowlist(plugin)
+        val url = site.listingUrl("home", allowed.first(), "", page)
+        return when (val result = documents.readCached(url, allowed, options, homeCacheId(plugin), site.maxAgeSeconds["home"])) {
+            is CacheOnlyDocument.Loaded -> CachedListing.Loaded(parseHome(plugin, url, result.body))
+            CacheOnlyDocument.NotLoaded -> CachedListing.NotLoaded
+        }
+    }
+
+    // Other operations may use the same URL without validating the Home groups.
+    private fun homeCacheId(plugin: InstalledPlugin): String = when {
+        plugin.manifest.site?.feedCatalogV1 != null -> "home-feed-v1:${plugin.checksum}"
+        plugin.manifest.site?.homeGroups != null -> "home-groups-v1:${plugin.checksum}"
+        else -> plugin.checksum
+    }
+
+    private fun parseHome(plugin: InstalledPlugin, url: String, document: String): HomeContent {
+        val content = native.parseHomeDecoded(document, json.encodeToString(plugin.manifest))
+        return content.copy(cards = content.cards.map { it.copy(thumb = resolveThumbUrl(it.thumb, url)) })
+    }
+
+    private fun parseListing(plugin: InstalledPlugin, url: String, html: String): List<Card> =
+        native.parseListingDecoded(html, json.encodeToString(plugin.manifest)).map { card ->
+            card.copy(thumb = resolveThumbUrl(card.thumb, url))
+        }
 
     override fun fetchDetail(
         plugin: InstalledPlugin,
         id: String,
         options: FetchOptions,
+        bypassCache: Boolean,
     ): Detail {
         val site = requireNotNull(plugin.manifest.site) { "plugin has no site declaration" }
         val template = requireNotNull(site.endpoints["detail"]) { "plugin has no detail endpoint" }
-        val allowed = confirmedAllowlist(plugin, options.confirmedDomains)
+        val allowed = confirmedAllowlist(plugin)
         val domain = allowed.first()
+        val isArticle = site.articleBodyV1 != null
+        if (isArticle) require(isRelatedWorkIdentity(id)) { "invalid article identity" }
         val encodedId = URLEncoder.encode(id, "UTF-8")
         val url = template
             .replace("{domain}", domain)
             .replace("{id}", encodedId)
             .replace("{query}", "")
             .replace("{page}", "1")
-        val html = loadHtml(url, allowed, options, plugin.checksum)
-        return native.parseDetailDecoded(html, json.encodeToString(plugin.manifest))
+        val age = site.maxAgeSeconds["detail"]
+        val manifest = json.encodeToString(plugin.manifest)
+        if (isArticle) {
+            return documents.loadParsed(url, allowed, options, "article-detail-v1:${plugin.checksum}", bypassCache, age) {
+                val article = native.parseDetailDecoded(it, manifest)
+                check(!article.articleBlocks.isNullOrEmpty() && article.sources.isEmpty())
+                // The request, never display content, supplies the work identity.
+                article.copy(id = id)
+            }
+        }
+        val html = documents.load(url, allowed, options, plugin.checksum, bypassCache, age)
+        val detail = native.parseDetailDecoded(html, manifest)
+        return detail.copy(
+            poster = resolveThumbUrl(detail.poster, url),
+            recommendations = detail.recommendations.map { it.copy(thumb = resolveThumbUrl(it.thumb, url)) },
+        )
     }
 
-    override fun watchedSet(): Set<String> = native.storageWatchedSet(root)
-    override fun favoriteSet(): Set<String> = native.storageFavoriteSet(root)
-    override fun markWatched(id: String, watched: Boolean) =
-        native.storageMarkWatched(root, id, watched)
+    override fun localMarks(kind: MarkKind, change: MarkChange) = native.localMarks(root, kind, change)
+    override fun favorites() = native.favorites(root)
 
-    override fun toggleFavorite(id: String): Boolean = native.storageToggleFavorite(root, id)
+    override fun previewFavoriteBulkRecovery(scope: FavoriteRecoveryScope) =
+        native.previewFavoriteBulkRecovery(root, scope)
+
+    override fun applyFavoriteBulkRecovery(scope: FavoriteRecoveryScope, snapshot: String) =
+        native.applyFavoriteBulkRecovery(root, scope, snapshot)
+
+    override fun removeUnavailableFavorites(missing: List<String>, unresolved: List<String>) =
+        native.removeUnavailableFavorites(root, missing, unresolved)
+    override fun resolveFavorite(key: String, action: com.ygsandbox.secureclient.domain.model.FavoriteResolution) = native.resolveFavorite(root, key, action)
+    override fun setFavorite(card: Card, wanted: Boolean) = native.setFavorite(root, card, wanted)
     override fun loadCards(name: String): List<Card> = native.storageLoadCards(root, name)
     override fun saveCards(name: String, cards: List<Card>) = native.storageSaveCards(root, name, cards)
 
-    override fun validateBridgeUrl(raw: String): String = native.validateBridgeUrlDecoded(raw)
+    override fun validateBridgeUrl(raw: String, httpsOnly: Boolean): String = native.validateBridgeUrlDecoded(raw, httpsOnly)
 
-    override fun download(title: String, url: String, allowedHosts: List<String>): Long {
-        // allowedHosts is the active plugin's media hosts already intersected
-        // with user-confirmed domains. Fail closed if the caller supplies none;
-        // the native core independently re-checks every range request.
-        if (allowedHosts.isEmpty()) throw IllegalStateException("no confirmed media host")
-        return native.resumeDownloadDecoded(root, title, url, allowedHosts)
+    override fun download(record: DownloadRecord, url: String, authorization: DownloadAuthorization) {
+        require(authorization.allowedHosts.isNotEmpty()) { "no confirmed media host" }
+        native.resumeDownloadDecoded(root, record, url, authorization)
     }
 
-    override fun verifyFile(title: String): Long = native.storageVerifyFile(root, title)
+    override fun openDownload(record: DownloadRecord) = native.openDownload(root, record)
 
     override fun loadDownloads(): List<DownloadRecord> = native.storageLoadDownloads(root)
-    override fun upsertDownload(record: DownloadRecord) = native.storageUpsertDownload(root, record)
-    override fun removeDownload(title: String): List<DownloadRecord> =
-        native.storageRemoveDownload(root, title)
+    override fun discardUnindexedStaging(): StagingCleanup = native.storageDiscardUnindexedStaging(root)
+    override fun removeDownload(record: DownloadRecord): List<DownloadRecord> =
+        native.storageRemoveDownload(root, record)
     override fun mediaPath(title: String): String = native.mediaPathDecoded(root, title)
 
-    override fun fetchThumbnail(url: String, allowed: List<String>): String =
-        native.fetchThumbnailDecoded(root, url, allowed)
+    override fun fetchThumbnail(url: String, authorization: DownloadAuthorization): String =
+        native.fetchThumbnailDecoded(root, url, authorization)
 
     override fun clearThumbnails() = native.clearThumbnailsDecoded(root)
 
+    override val cachePolicy get() = docCache?.policy
     override fun isDocumentCacheEnabled(): Boolean = docCache?.isEnabled() ?: false
     override fun setDocumentCacheEnabled(value: Boolean) { docCache?.setEnabled(value) }
     override fun clearDocumentCache() { docCache?.clear() }

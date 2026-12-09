@@ -1,0 +1,3 @@
+<resources>
+    <string name="msg_download_storage_limit">下载已暂停。离线媒体最多可占用 4 GiB，设备须保留 64 MiB 可用空间。可在离线页清理未完成下载或移除已保存内容，也可释放设备空间后重试。</string>
+</resources>

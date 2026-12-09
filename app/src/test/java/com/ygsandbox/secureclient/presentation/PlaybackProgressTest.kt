@@ -1,5 +1,7 @@
 package com.ygsandbox.secureclient.presentation
 
+import com.ygsandbox.secureclient.domain.model.DownloadIdentity
+import com.ygsandbox.secureclient.domain.model.DownloadRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -8,6 +10,21 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaybackProgressTest {
+    @Test
+    fun oldProgressCallbacksCannotUseANewPublicSession() {
+        var publicEpoch: Long? = 10
+        val old = playbackProgressPermission(publicEpoch) { publicEpoch }
+        assertTrue(old())
+        publicEpoch = null
+        val privatePlayer = playbackProgressPermission(publicEpoch) { publicEpoch }
+        assertFalse(old())
+        publicEpoch = 12
+        val replacement = playbackProgressPermission(publicEpoch) { publicEpoch }
+        assertTrue(replacement())
+        assertFalse(privatePlayer())
+        assertFalse(old())
+    }
+
     @Test
     fun resumeOnlyForSeekableFiniteMediaAwayFromStartAndEnd() {
         assertEquals(8_000L, PlaybackProgressPolicy.resumable(8_000L, 60_000L, true, false))
@@ -26,6 +43,29 @@ class PlaybackProgressTest {
         assertEquals(first, PlaybackProgressPolicy.hash("site:one\u0000video"))
         assertNotEquals(first, PlaybackProgressPolicy.hash("site:two\u0000video"))
         assertNotEquals(first, PlaybackProgressPolicy.hash("site:one\u0000other"))
+    }
+
+    @Test
+    fun offlineProgressSeparatesSameTitleRecordsAndRetainsLegacyProgress() {
+        val prefs = MemoryPreferences().apply { setEnabled(true) }
+        val store = PlaybackProgressStore(prefs)
+        val first = DownloadRecord(title = "Shared title", storageKey = DownloadIdentity.key("one", "card", "https://one.invalid/video"))
+        val second = DownloadRecord(title = "Shared title", storageKey = DownloadIdentity.key("two", "card", "https://two.invalid/video"))
+        val firstId = PlaybackProgressPolicy.localIdentity(first)
+        val secondId = PlaybackProgressPolicy.localIdentity(second)
+        val legacyId = PlaybackProgressPolicy.localIdentity(DownloadRecord(title = "Shared title"))
+
+        store.save("local:Shared title", 7_000)
+        store.save(firstId, 15_000)
+        store.save(secondId, 20_000)
+        assertEquals(7_000L, store.load(legacyId))
+        assertEquals(15_000L, store.load(firstId))
+        assertEquals(20_000L, store.load(secondId))
+        assertEquals(firstId, PlaybackProgressPolicy.localIdentity(first.copy(title = "Renamed", generation = "new")))
+        store.save(firstId, null)
+        assertNull(store.load(firstId))
+        assertEquals(20_000L, store.load(secondId))
+        assertEquals(7_000L, store.load(legacyId))
     }
 
     private class MemoryPreferences : ProgressPreferences {

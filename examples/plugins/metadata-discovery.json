@@ -1,0 +1,31 @@
+{
+  "schema": "1",
+  "id": "example.metadata-discovery",
+  "name": "Metadata discovery",
+  "version": "1.0.0",
+  "kind": "site",
+  "permissions": ["network:metadata.example.invalid", "media:metadata.example.invalid"],
+  "site": {
+    "document_format": "json",
+    "domains": ["metadata.example.invalid"],
+    "media_hosts": ["metadata.example.invalid"],
+    "endpoints": {
+      "home": "https://{domain}/works",
+      "search": "https://{domain}/search?q={query}&page={page}",
+      "detail": "https://{domain}/work?id={id}",
+      "tag": "https://{domain}/works/by-tag?name={query}",
+      "author": "https://{domain}/works/by-author?name={query}"
+    },
+    "selectors": {
+      "card": {"selector":"/works","multiple":true},
+      "cardId": {"selector":"/id"},
+      "cardTitle": {"selector":"/title"},
+      "cardAuthor": {"selector":"/author"},
+      "detailTitle": {"selector":"/title"},
+      "detailAuthor": {"selector":"/author"},
+      "detailTag": {"selector":"/tags","multiple":true},
+      "playerSource": {"selector":"/sources","multiple":true},
+      "playerUrl": {"selector":"/url"}
+    }
+  }
+}

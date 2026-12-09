@@ -1,0 +1,105 @@
+{
+  "schema": "1",
+  "id": "com.example.catalog-detail",
+  "version": "1.0.0",
+  "kind": "site",
+  "name": "Named catalog detail pilot",
+  "description": "Offline example with reserved hosts. Replace these with hosts you control.",
+  "permissions": [
+    "network:example.invalid",
+    "media:media.example.invalid"
+  ],
+  "site": {
+    "domains": [
+      "example.invalid"
+    ],
+    "media_hosts": [
+      "media.example.invalid"
+    ],
+    "endpoints": {
+      "home": "https://{domain}/",
+      "search": "https://{domain}/search?q={query}&page={page}",
+      "detail": "https://{domain}/watch?v={id}"
+    },
+    "selectors": {
+      "card": {
+        "selector": ".video-item",
+        "extract": "text",
+        "multiple": true
+      },
+      "cardTitle": {
+        "selector": ".title",
+        "extract": "text",
+        "multiple": false
+      },
+      "cardLink": {
+        "selector": "a",
+        "extract": "attr:href",
+        "multiple": false
+      },
+      "cardDuration": {
+        "selector": ".duration",
+        "extract": "text",
+        "multiple": false
+      },
+      "cardBadge": {
+        "selector": ".tag",
+        "extract": "text",
+        "multiple": true
+      },
+      "detailTitle": {
+        "selector": "h1",
+        "extract": "text",
+        "multiple": false
+      },
+      "playerSource": {
+        "selector": "source",
+        "extract": "attr:src",
+        "multiple": true
+      },
+      "cardAuthor": {
+        "selector": ".creator",
+        "extract": "text",
+        "multiple": false
+      },
+      "detailAuthor": {
+        "selector": ".creator",
+        "extract": "text",
+        "multiple": false
+      },
+      "detailTag": {
+        "selector": ".tag",
+        "extract": "text",
+        "multiple": true
+      }
+    },
+    "local_pages": {
+      "version": 1,
+      "entry": "catalog",
+      "pages": [
+        {
+          "id": "catalog",
+          "title": "Catalog",
+          "links": [
+            {
+              "id": "about",
+              "label": "About",
+              "target": "credits"
+            }
+          ]
+        },
+        {
+          "id": "credits",
+          "title": "Credits",
+          "body": "A local info page.",
+          "links": []
+        }
+      ]
+    },
+    "catalog_detail_v1": {
+      "id": "work_details",
+      "title": "Work details"
+    },
+    "card_id_attribute": "data-id"
+  }
+}

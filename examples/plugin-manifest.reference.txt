@@ -1,0 +1,160 @@
+Plugin manifest field reference
+Generated from plugin-check manifest-schema. Edit the Rust model or schema rules.
+
+Use plugin-manifest.samples.json for complete examples and plugin-manifest.schema.json
+for conditional field rules. Always run plugin-check validate FILE before importing:
+permissions, host policy and selector semantics also depend on runtime checks.
+
+Manifest kinds (kind, schema version, required descriptor)
+  site, 1, site
+  feature, 1, feature
+  presentation, 2, presentation
+  theme, 2, theme
+
+PluginManifest
+  description: string (optional)
+  feature: FeatureSpec or null (optional)
+  id: string (required)
+  kind: PluginKind (required)
+  name: string (required)
+  permissions: array of string (optional)
+  presentation: PresentationSpec or null (optional)
+  schema: string (required)
+  site: SiteSpec or null (optional)
+  theme: ThemeSpec or null (optional)
+  version: string (required)
+  variants:
+  any: feature: null (optional), kind: any (optional), presentation: null (optional), schema: any (optional), site: object (required), theme: null (optional)
+  any: feature: object (required), kind: any (optional), presentation: null (optional), schema: any (optional), site: null (optional), theme: null (optional)
+  any: feature: null (optional), kind: any (optional), permissions: any (optional), presentation: object (required), schema: any (optional), site: null (optional), theme: null (optional)
+  any: feature: null (optional), kind: any (optional), permissions: any (optional), presentation: null (optional), schema: any (optional), site: null (optional), theme: object (required)
+
+ArticleRecipe
+  variants:
+  format=article_html1: body_id: string (required), format: string (required)
+  format=article_json1: blocks: string (required), format: string (required)
+
+CatalogDetailPage
+  direct_play: boolean (optional)
+  id: string (required)
+  title: string (required)
+
+CategoryRecipe
+A bounded source-local dictionary. Category values do not grant navigation.
+  field: string (required)
+  labels: map of string (required)
+
+DetailField
+  description | author | tags
+
+DetailLayoutNode
+  variants:
+  type=column: children: array of DetailLayoutNode (required), type: string (required)
+  type=row: children: array of DetailLayoutNode (required), type: string (required)
+  type=field: field: DetailField (required), type: string (required)
+  type=when_present: child: DetailLayoutNode (required), field: DetailField (required), type: string (required)
+
+DetailMetadataSlotPatch
+  variants:
+  type=remove: type: string (required)
+  type=replace: layout: DetailLayoutNode (required), type: string (required)
+
+EpisodeSpec
+Field meanings depend only on the site's declared document format.
+  group: string or null (optional)
+  id: string (required)
+  items: string (required)
+  thumb: string or null (optional)
+  title: string (required)
+
+FeatureSpec
+  config: map of string (optional)
+  extension_point: category_map | sort | filter | duration_range | home_shortcut | theme | metadata (required)
+  label: string (required)
+  mount: string or null (optional)
+
+FeedCatalog
+  path_prefix: string (required)
+
+HomeCategoryPlacement
+  top | rail
+
+HomeGroups
+Document root JSON pointers to optional groups on Home.
+  announcements: string or null (optional)
+  categories: string or null (optional)
+
+LocalPage
+  body: string or null (optional)
+  id: string (required)
+  links: array of LocalPageLink (required)
+  title: string (required)
+
+LocalPageLink
+  id: string (required)
+  label: string (required)
+  target: string (required)
+
+LocalPages
+  entry: string (required)
+  pages: array of LocalPage (required)
+  version: integer (required)
+
+PluginKind
+  site | feature | presentation | theme
+
+PresentationSpec
+  detail_fields: array or null (optional)
+  detail_layout: DetailLayoutNode or null (optional)
+  detail_metadata_slot_v1: DetailMetadataSlotPatch or null (optional)
+  home_category_placement: HomeCategoryPlacement or null (optional)
+  layout: string (required)
+  metadata: string (required)
+  page_layouts: map of string (optional)
+
+SectionMode
+  episodes | recommendations | both | neither
+
+SectionPolicy
+Local, ordered rules; no field can construct a request.
+  otherwise: SectionMode (required)
+  rules: array of SectionRule (required)
+
+SectionRule
+  content_id: string or null (optional)
+  show: SectionMode (required)
+  tag: string or null (optional)
+
+SelectorRule
+  extract: string (optional)
+  multiple: boolean (optional)
+  selector: string (required)
+
+SiteSpec
+  article_body_v1: ArticleRecipe or null (optional)
+  card_id_attribute: string or null (optional)
+  catalog_detail_v1: CatalogDetailPage or null (optional)
+  categories: CategoryRecipe or null (optional)
+  detail_sections: SectionPolicy or null (optional)
+  document_format: html | json (optional)
+  domains: array of string (required)
+  endpoints: map of string (required)
+  episodes: EpisodeSpec or null (optional)
+  feed_catalog_v1: FeedCatalog or null (optional)
+  field_aliases: map of array of string (optional)
+  home_groups: HomeGroups or null (optional)
+  local_pages: LocalPages or null (optional)
+  max_age_seconds: map of integer (optional)
+  media_hosts: array of string (optional)
+  recommendations: EpisodeSpec or null (optional)
+  selectors: map of SelectorRule (required)
+
+ThemeSpec
+  palette: string (required)
+
+Feature configuration keys by extension point
+  sort: by, order
+  filter: contains, key, mode
+  duration_range: include-unknown, max-seconds, min-seconds
+  category_map: from, to
+  home_shortcut: query

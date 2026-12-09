@@ -1,0 +1,18 @@
+<resources>
+    <string name="registry_preview">查看可恢复的来源</string>
+    <string name="registry_recovery_note">请选择要恢复的来源。完整原件会备份到应用私有空间。只有所选来源会返回来源库，默认停用且未获得授权。</string>
+    <string name="registry_row">%1$d. %2$s</string>
+    <string name="registry_conflict">来源标识重复</string>
+    <string name="registry_uncertain">无法验证来源身份</string>
+    <string name="registry_incompatible">清单或校验值无效</string>
+    <string name="registry_restore">恢复所选来源（%1$d）</string>
+    <string name="registry_recovery_error">恢复未完成，请重新查看当前来源库。文件无法读取、格式不受支持或过大时，可能需要手动恢复。</string>
+    <string name="registry_remove_invalid_badge">勾选后会移除无法解析的卡片徽标规则，再以未授权状态恢复此来源。</string>
+    <string name="registry_author_selector">新的卡片作者选择器</string>
+    <string name="registry_replace_invalid_author">请填写修正后的作者提取规则。恢复后的来源默认停用，须重新授权。</string>
+    <string name="registry_recovery_readback_warning">恢复操作报告写入错误。已重新读取当前来源库，请核对来源后再启用。</string>
+    <string name="registry_identity_write_warning">来源库可读取，但安装身份未能保存。请在来源管理中重试后使用这些来源。</string>
+    <string name="registry_retry_identity_write">重试保存来源身份</string>
+    <string name="registry_identity_readable_count">从磁盘读到 %1$d 个来源</string>
+    <string name="registry_remove_invalid_poster">勾选后移除无法解析的详情封面规则。恢复的来源在重新确认前没有权限。</string>
+</resources>

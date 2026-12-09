@@ -1,0 +1,18 @@
+{
+  "data": {
+    "items": [
+      {
+        "sourceId": "com.example.playback-fixture",
+        "title": "Blue Tides"
+      },
+      {
+        "id": "work-b",
+        "title": "Blue Tides"
+      },
+      {
+        "sourceId": "com.example.playback-fixture",
+        "id": "work-b"
+      }
+    ]
+  }
+}

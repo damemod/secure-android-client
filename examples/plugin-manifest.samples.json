@@ -1,0 +1,129 @@
+[
+  {
+    "id": "com.example.html-source",
+    "kind": "site",
+    "name": "html example",
+    "permissions": [
+      "network:example.invalid",
+      "media:media.example.invalid"
+    ],
+    "schema": "1",
+    "site": {
+      "document_format": "html",
+      "domains": [
+        "example.invalid"
+      ],
+      "endpoints": {
+        "home": "https://{domain}/",
+        "detail": "https://{domain}/watch?v={id}"
+      },
+      "media_hosts": [
+        "media.example.invalid"
+      ],
+      "selectors": {
+        "card": {
+          "multiple": true,
+          "selector": ".item"
+        },
+        "cardLink": {
+          "extract": "attr:href",
+          "selector": "a"
+        },
+        "cardTitle": {
+          "selector": ".title"
+        },
+        "detailTitle": {
+          "selector": "h1"
+        },
+        "playerSource": {
+          "extract": "attr:src",
+          "multiple": true,
+          "selector": "source"
+        }
+      }
+    },
+    "version": "1.0.0"
+  },
+  {
+    "id": "com.example.json-source",
+    "kind": "site",
+    "name": "json example",
+    "permissions": [
+      "network:example.invalid",
+      "media:media.example.invalid"
+    ],
+    "schema": "1",
+    "site": {
+      "document_format": "json",
+      "domains": [
+        "example.invalid"
+      ],
+      "endpoints": {
+        "home": "https://{domain}/",
+        "detail": "https://{domain}/videos/{id}"
+      },
+      "media_hosts": [
+        "media.example.invalid"
+      ],
+      "selectors": {
+        "card": {
+          "multiple": true,
+          "selector": "/items"
+        },
+        "cardId": {
+          "selector": "/id"
+        },
+        "cardTitle": {
+          "selector": "/title"
+        },
+        "detailTitle": {
+          "selector": "/title"
+        },
+        "playerSource": {
+          "multiple": true,
+          "selector": "/sources"
+        },
+        "playerUrl": {
+          "selector": "/url"
+        }
+      }
+    },
+    "version": "1.0.0"
+  },
+  {
+    "feature": {
+      "config": {
+        "by": "title",
+        "order": "asc"
+      },
+      "extension_point": "sort",
+      "label": "Titles"
+    },
+    "id": "com.example.feature",
+    "kind": "feature",
+    "name": "Title sort",
+    "schema": "1",
+    "version": "1.0.0"
+  },
+  {
+    "id": "com.example.layout",
+    "kind": "presentation",
+    "name": "List layout",
+    "presentation": {
+      "layout": "list",
+      "metadata": "sheet"
+    },
+    "schema": "2",
+    "version": "1.0.0"
+  },
+  {
+    "id": "com.example.theme",
+    "kind": "theme",
+    "name": "Ocean theme",
+    "schema": "2",
+    "theme": {
+      "palette": "ocean"
+    },
+    "version": "1.0.0"
+  }
+]

@@ -59,7 +59,17 @@ path checks. The two meet through a narrow JNI surface (`NativeBridge.kt`).
 - Material 3 theming: system/light/dark, seven accent palettes (wallpaper
   dynamic color preserved on Android 12+), and an eye-comfort warm variant.
 
+
+
+
+
+## Extending plugins
+
+Start with the [plugin specification](docs/PLUGIN_SPEC.md). The [metadata discovery sample](examples/plugins/metadata-discovery.json) shows how to map tags and authors to approved source listings; its response fixtures run locally with `plugin-check`. See [current progress and validation](docs/PROJECT_STATUS.md) for the delivery scope, historical notes, and outstanding device checks.
+
 ## Building
+
+
 
 CI (GitHub Actions) performs Rust fmt/clippy/test, Android `assembleDebug`,
 CodeQL (java-kotlin), cargo-audit, and a MobSF static scan. The debug APK is

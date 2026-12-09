@@ -26,6 +26,13 @@ fn is_unsafe_char(ch: char) -> bool {
         || c == 0xfeff
 }
 
+/// Whether cleaning a value can produce any visible text without allocation.
+pub(crate) fn has_visible_text(input: &str) -> bool {
+    input
+        .chars()
+        .any(|ch| !is_unsafe_char(ch) && !ch.is_whitespace())
+}
+
 /// Collapse untrusted input to a single line of plain text. HTML entities are
 /// treated as literal characters: the caller passes already-decoded text, so a
 /// `<script>` tag becomes inert text, never markup. Control characters that
@@ -43,6 +50,7 @@ pub fn clean_text(input: &str, max_chars: usize) -> String {
 }
 
 /// Clean DOM text without concatenating the complete node before truncation.
+#[cfg(test)]
 pub(crate) fn clean_text_fragments<'a>(
     fragments: impl Iterator<Item = &'a str>,
     max_chars: usize,
@@ -50,7 +58,7 @@ pub(crate) fn clean_text_fragments<'a>(
     clean_text_chars(fragments.flat_map(str::chars), max_chars, max_chars.min(64))
 }
 
-fn clean_text_chars(
+pub(crate) fn clean_text_chars(
     mut chars: impl Iterator<Item = char>,
     max_chars: usize,
     capacity: usize,

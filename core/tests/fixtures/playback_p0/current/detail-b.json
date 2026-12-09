@@ -1,0 +1,16 @@
+{
+  "data": {
+    "title": "Blue Tides",
+    "author": "Bo Reed",
+    "tags": [
+      "Oceans"
+    ],
+    "description": "A study of coastal tides.",
+    "sources": [
+      {
+        "url": "https://media.playback.example.invalid/work-b.mp4",
+        "quality": 720
+      }
+    ]
+  }
+}

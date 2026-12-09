@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="favorite_bulk_review">查看批量清理</string>
+    <string name="favorite_bulk_scope">选择全部来源中的一组记录。可用卡片与原始恢复文件会保留。</string>
+    <string name="favorite_bulk_missing">缺少详情的条目</string>
+    <string name="favorite_bulk_unresolved">未确认归属的旧条目</string>
+    <string name="favorite_bulk_both">两组都选</string>
+    <string name="favorite_bulk_count">将移除：缺少详情 %1$d 条，未确认归属 %2$d 条。</string>
+    <string name="favorite_bulk_confirm">移除所选组</string>
+    <string name="favorite_bulk_changed">未能确认清理。请重新查看最新清单后再试。</string>
+</resources>
