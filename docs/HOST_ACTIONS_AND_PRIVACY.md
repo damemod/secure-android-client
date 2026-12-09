@@ -1,50 +1,74 @@
+# Host actions, data, and distribution boundaries
 
+This document is the review surface for plugin rules, caching, networking, and
+later distribution changes. Every new action must first register its initiator,
+input, recipient, authorization, revocation, and failure behaviour. Merely
+categorizing an item on a management screen grants no capability.
 
-# 宿主动作、数据与发布边界
-
-本文用于审查插件规则、缓存、网络和后续分发改动。新增动作必须先登记发起者、输入、接收方、授权、撤销及失败后的行为；管理页分类本身不赋予能力。
-
-| 动作 | 谁提出、谁执行 | 可读取与发送 | 用户控制与失败语义 |
+| Action | Who proposes, who executes | What may be read and sent | User control and failure semantics |
 |---|---|---|---|
-| 浏览、搜索、详情 | 站点清单提供模板；宿主构造请求，Rust 校验 | 当前站点的已确认文档域；仅该操作的查询、页码或条目 ID；中继知道目标 URL | 拒绝来源、超时或切换传输代次后不发布旧结果。自动回退仍检查严格模式；不执行响应脚本 |
-| 选集、推荐、队列 | 来源提供稳定站内引用；宿主解析点击和续播模式 | 当前详情、真实条目 ID、当前用户选择、内容屏蔽规则；打开新条目仍通过同一文档或媒体网关 | 缺少引用、来源失效或条目被屏蔽时停止。标题不能充当播放或跨源授权 |
-| 播放、下载 | 宿主播放器或下载任务执行 | 仅来源声明并确认的媒体主机；远端能看到媒体请求和时间。离线播放借用已验证的只读描述符 | 下载入库、播放分片各自检查许可。取消不能收回已发送请求或已经解码的帧 |
-| 排序、筛选、分类映射 | 功能插件提供有界配置；宿主对当前列表计算 | 已提供的显示字段；无网络请求 | 开关、安装实例、页面及挂载条件决定是否生效；不得更改原始标识或屏蔽元数据 |
-| 主题、布局与配置 | 作者声明已知贡献，宿主提供经过校验的原生选项、预览与表单 | 宿主样式与当前页面字段；无网络或私有文件访问 | 用户决定全局／站点选择。清单替换不继承被替换实例的绑定；不能遮蔽退出、权限或隐私控制 |
-| 保存、恢复或重新绑定 | 用户明确操作，由宿主本地存储执行 | 收藏、旧库备份、可识别的安装身份 | 恢复不能重建旧授权；不明身份不会自动发送到另一个站点 |
+| Browse, search, detail | The site manifest supplies templates; the host builds the request and Rust validates it | The confirmed document domain of the current site; only this operation's query, page number, or item ID; a relay sees the target URL | Rejected sources, timeouts, or a transport generation switch do not publish stale results. Automatic fallback still checks strict mode; response scripts are never executed |
+| Episodes, recommendations, queue | The source supplies stable in-site references; the host resolves clicks and continuation mode | Current detail, real item ID, current selection, content-blocking rules; opening a new item still goes through the same document or media gateway | Stop when a reference is missing, the source is invalid, or the item is blocked. A title cannot serve as playback or cross-source authorization |
+| Playback, download | Executed by the host player or a download task | Only media hosts declared and confirmed by the source; the remote end sees media requests and timing. Offline playback borrows a verified read-only descriptor | Download admission and playback ranges each check permission independently. Cancellation cannot recall requests already sent or frames already decoded |
+| Sort, filter, category mapping | A feature plugin supplies bounded configuration; the host computes against the current list | Display fields already provided; no network request | Toggles, installed instances, the page, and mount conditions decide whether it applies; original identifiers must not be changed and metadata must not be masked |
+| Theme, layout, and configuration | The author declares known contributions; the host supplies validated native options, previews, and forms | Host styles and current page fields; no network or private file access | The user decides global/site selection. Manifest replacement does not inherit the replaced instance's binding; exit, permission, and privacy controls must not be obscured |
+| Save, restore, or rebind | An explicit user action, executed by host-local storage | Favorites, legacy-library backups, identifiable installation identity | Restore cannot recreate old authorizations; unknown identities are never sent automatically to another site |
 
+## Tag and author discovery
 
+A site manifest may declare dedicated list endpoints for tags and authors. The
+host only lets the user click fields already parsed from the current work, and
+uses the confirmed site and transport authorization to request one page; when no
+dedicated endpoint is declared the site's search is used. The target site
+receives the selected name. Results are subject to content-blocking rules and
+this lookup does not write search history. See the
+[plugin specification](PLUGIN_SPEC.md#metadata-discovery-endpoints) for the full
+field and compatibility contract.
 
+## Sensitive-data inventory and observers
 
-
-## 标签与作者发现
-
-站点清单可声明标签、作者的专用列表入口。宿主只允许用户点击当前作品已解析出的字段，使用已确认的站点与传输授权请求一页列表；未声明专用入口时可使用该站点的搜索。目标站点会收到所选名称。结果受内容屏蔽规则约束，这次查找不会写入搜索历史。完整字段和兼容约定见[插件规范](PLUGIN_SPEC.md#metadata-discovery-endpoints)。
-
-## 敏感数据盘点与观察者
-
-
-
-| 实际数据 | 位置和可见者 | 残留与边界 |
+| Actual data | Location and observers | Residue and boundaries |
 |---|---|---|
-| 搜索词、收藏、历史、已看记录、收藏标签、订阅 | app 私有 JSON、SharedPreferences 或内存；搜索时目标站点可见关键词 | 记录能推断浏览兴趣。临时会话的文档请求绕过持久缓存；不承诺进程、设备或站点不可观察 |
-| 文档、图片、离线媒体、断点与索引 | 私有目录；缓存名是摘要，原始文档和媒体仍是可读字节 | 目录、容量及保留时间决定暴露面；缓存摘要不是内容加密。清理索引要保留已打开的读者及在用文件 |
-| 安装的清单、域名、选择器、安装 ID、绑定和恢复备份 | app 私有设置和来源注册表；用户自行导出后移出该边界 | 成功恢复也保留原始备份，可能含旧站点信息。校验和只能匹配内容，不能验证发布者 |
-| 目标 URL、查询参数、来源和中继地址 | 应用、目标服务器；走中继时，中继端能读完整目标 URL 和内容 | HTTPS 保护传输链路，但端点仍见明文；中继上游、日志和保留策略由其运营方控制。拒绝自动降级 |
+| Search terms, favorites, history, watched records, favorite tags, subscriptions | App-private JSON, SharedPreferences, or memory; the target site sees the keywords during a search | Records can infer browsing interests. Document requests in temporary sessions bypass the persistent cache; no claim is made that the process, device, or site cannot observe them |
+| Documents, images, offline media, resume points, and indexes | Private directories; cache names are digests, while the original document and media remain readable bytes | Directory, capacity, and retention time determine exposure; a cache digest is not content encryption. Index cleanup must preserve already-open readers and in-use files |
+| Installed manifests, domains, selectors, installation IDs, bindings, and recovery backups | App-private settings and the source registry; once exported by the user, data leaves that boundary | A successful restore keeps the original backup, which may contain old site information. A checksum matches content only; it cannot verify a publisher |
+| Target URLs, query parameters, source, and relay address | The application and target server; with a relay, the relay can read the full target URL and content | HTTPS protects the transport link, but endpoints still see plaintext; relay upstream, logs, and retention are controlled by its operator. Automatic downgrade is refused |
+| Errors and diagnostics | The CLI returns a restricted error code and allowed field paths; Android presents localized errors to the user | Status errors for documents, media probes, ranges, and image GETs keep only the HTTP status code; connection failures keep an operation category and strip the original URL, signature parameters, and server-provided status text. Raw errors, URLs, or response bodies must never enter logs, crash reports, or the UI; this static review is not proof that every on-device component logs nothing |
 
+The threat model distinguishes other ordinary apps on the same device, passive
+listeners, relay operators, and principals that can take over the app process or
+read unlocked device data. Private directories and backup restrictions limit
+casual reading; they do not defend against a principal that controls the
+process. The current generic plugin interface accepts no account cookies,
+signing private keys, or arbitrary authorization headers. AES, signature, and
+key interfaces are not added at present; Base64 is used for encoding only. If
+long-lived credentials are introduced later, first establish which fields must
+be persisted, whether they are readable while locked, how to clear or re-login
+when a Keystore key is invalidated, and the uninstall/reinstall and
+backup/restore boundaries; only then decide the encryption scope.
 
+## Future distribution design (manual import only is open)
 
+Before automatic updates are enabled, the host must pin a trusted publisher and
+channel and verify the full package digest, manifest version, monotonically
+increasing release sequence, target platform, and expiry time. Installed
+instances and user authorizations remain host-produced; an update package may
+not declare them itself. Key rotation must be proven by the existing trust
+chain; key loss follows a separate manual recovery. Revocation metadata must be
+rollback-resistant: when offline or expired, keep the last approved version but
+do not update silently. A new package must pass static import validation,
+capability-difference confirmation, and atomic replacement; it must not reuse
+old permissions or discard the original package on failure. Acceptance covers
+tampering, old-version replay, key revocation, offline expiry, permission
+expansion, storage write failure, and explicit recovery. Automatic rule
+distribution is not enabled.
 
-| 错误和诊断 | CLI 返回受限错误码和允许的字段路径；Android 向用户呈现本地化错误 | 文档、媒体探测、分片和图片 GET 的状态错误只保留 HTTP 状态码；连接失败保留操作类别，去除原始 URL、签名参数及服务器给出的状态文本。不得把原始错误、URL 或响应正文引入日志、崩溃上报或 UI；不把本次静态检索视为设备上所有组件零日志的证明 |
+## Device release gate
 
-
-
-威胁模型区分同设备其他普通应用、被动监听者、中继运营者，以及能取得应用进程或解锁设备数据的主体。私有目录和禁备份限制常规读取；它们不能对抗已控制本进程的主体。当前通用插件接口不接受账户 Cookie、签名私钥或任意授权头。暂不增加 AES、签名和密钥接口；Base64 只用于编码。如果未来引入长期凭据，先验证必须保存哪些字段、锁屏能否读取、Keystore 密钥失效时怎样清除／重登、卸载重装与备份恢复边界，再决定加密范围。
-
-## 后续分发设计（仅手动导入已开放）
-
-开放自动更新前，宿主须固定可信发布者与通道，校验完整包摘要、清单版本、单调发布序号、目标平台和过期时间。安装实例和用户授权仍由宿主产生，更新包不得自行声明。换钥需由现有信任链证明；密钥丢失走独立人工恢复。撤销元数据需要抗回滚，离线或过期时保留最后已批准版本但不静默更新。新包必须经过静态导入校验、能力差异确认和原子替换；不能复用旧许可或在失败时丢弃原包。验收包含：篡改、旧版本重放、密钥撤销、离线过期、权限扩展、存储写入失败和明确恢复。未启用自动规则分发。
-
-## 设备放行
-
-应用级验证须覆盖正式 UI、双窗口、后台／旋转、真实 HTTPS 来源与中继、媒体续传、取回权限以及物理断电。解析工作量界限不能推算真机内存峰值。独立 JS/VM 和云端 JS 是各自的实验，不能借中继，不能作为本地规则的自动回退；任一执行出口、隔离或资源限制无法证明时不发布。
+App-level validation must cover the production UI, two-window behaviour,
+background/rotation, real HTTPS sources and relays, media continuation,
+permission revocation, and physical power loss. Parsing work limits cannot be
+used to infer real-device memory peaks. Standalone JS/VM and cloud JS are
+separate experiments: they may not borrow the relay and may not act as an
+automatic fallback for local rules; if any execution exit, isolation, or
+resource limit cannot be proven, the feature is not released.

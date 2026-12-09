@@ -42,6 +42,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Keep debug symbols out of the shipped APK; native crashes are
+            // diagnosed with host-free tags, not symbolized backtraces.
+            ndk {
+                debugSymbolLevel = "NONE"
+            }
             val store = System.getenv("RELEASE_STORE_FILE")
             if (store != null) {
                 signingConfig = signingConfigs.getByName("release")

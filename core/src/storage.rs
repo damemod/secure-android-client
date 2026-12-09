@@ -1690,6 +1690,7 @@ mod tests {
     /// compares it to the canonical root, the prefixes differ and every
     /// first write is rejected as "path escaped root". This reproduces
     /// settings/plugins failing to persist for the lifetime of the install.
+    #[cfg(unix)]
     #[test]
     fn save_settings_through_nested_user_symlink() {
         // Android filesDir.absolutePath is /data/user/0/<pkg>/files, where
@@ -1714,6 +1715,7 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
     }
 
+    #[cfg(unix)]
     #[test]
     fn confined_path_allows_new_file_under_symlinked_root() {
         use std::os::unix::fs::symlink;
@@ -1740,6 +1742,7 @@ mod tests {
     /// Android root. This is the end-to-end form of the "imported plugin
     /// disappears after restart" report: the first plugins.json write used to
     /// be rejected as "path escaped root", so the plugin never reached disk.
+    #[cfg(unix)]
     #[test]
     fn plugin_survives_save_load_under_symlinked_root() {
         use std::os::unix::fs::symlink;
@@ -1777,6 +1780,7 @@ mod tests {
 
     /// A file that already exists but is a symlink pointing outside the root
     /// must still be rejected — the first-write fix must not weaken this.
+    #[cfg(unix)]
     #[test]
     fn confined_path_rejects_existing_symlink_escaping_root() {
         use std::os::unix::fs::symlink;
