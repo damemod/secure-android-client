@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNamingStrategy
 import java.util.concurrent.atomic.AtomicBoolean
+import android.util.Log
 
 /**
  * Thin wrapper over the Rust core. Media ranges return a JVM byte array; most
@@ -58,9 +59,13 @@ object NativeBridge {
 
     private fun envelope(raw: String?): Envelope {
         val value = json.decodeFromString<Envelope>(raw ?: throw CoreException("missing core response"))
-        if (!value.ok) throw CoreException(
-            value.error ?: "unknown core error", value.rule ?: value.code, value.path?.ifEmpty { "$" },
-        )
+        if (!value.ok) {
+            // host-free: logs only the error class and stable code, never URL/path/host.
+            Log.w("SecureClient", "core error code=${value.code} rule=${value.rule} error=${value.error}")
+            throw CoreException(
+                value.error ?: "unknown core error", value.rule ?: value.code, value.path?.ifEmpty { "$" },
+            )
+        }
         return value
     }
 

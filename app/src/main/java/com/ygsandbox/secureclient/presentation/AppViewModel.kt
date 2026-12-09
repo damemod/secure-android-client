@@ -6,6 +6,7 @@ import com.ygsandbox.secureclient.domain.model.MarkKind
 
 
 import androidx.annotation.StringRes
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ygsandbox.secureclient.R
@@ -79,6 +80,23 @@ class AppViewModel(
     private val layoutPrefsStore: LayoutPrefsStore,
     private val searchHistoryStore: SearchHistoryStore,
 ) : ViewModel() {
+
+    private companion object {
+        const val TAG = "SecureClient"
+    }
+
+    /** Host-free: logs only the exception class and the stable native code/message.
+     * [com.ygsandbox.secureclient.core.NativeBridge.CoreException.message] is a
+     * bounded transport label produced by the Rust safe error path, never a URL. */
+    private fun failureTag(e: Throwable): String {
+        val code = (e as? com.ygsandbox.secureclient.core.NativeBridge.CoreException)?.code
+        val detail = (e as? com.ygsandbox.secureclient.core.NativeBridge.CoreException)?.message
+        return buildString {
+            append(e::class.simpleName ?: "Throwable")
+            if (code != null) append(':').append(code)
+            if (detail != null) append(" (").append(detail).append(')')
+        }
+    }
 
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -368,12 +386,29 @@ class AppViewModel(
     }
 
     internal fun loadHomeContent(home: HomeRefreshIntent?) {
-        if (_state.value.canLoadHomeContent) home?.let(::refreshHomeFromGesture)
+        val can = _state.value.canLoadHomeContent
+        Log.d(TAG, "loadHomeContent home=${home != null} canLoadHomeContent=$can plugin=${home?.source?.manifest?.id} tab=${_state.value.tab} availability=${_state.value.listingAvailability} isLoading=${_state.value.isLoading}")
+        if (can) home?.let(::refreshHomeFromGesture) else if (home != null) {
+            // Host-free: report why the chip tap was ignored.
+            val s = _state.value
+            val reason = when {
+                s.tab != Tab.Home -> "tab=${s.tab}"
+                s.isLoading -> "isLoading"
+                s.listingAvailability != ListingAvailability.NotLoaded -> "availability=${s.listingAvailability}"
+                s.activePlugin?.takeIf { it.canOpenAsSource() } == null -> "no-active-site-source"
+                else -> "no-home-endpoint"
+            }
+            Log.w(TAG, "loadHomeContent ignored ($reason)")
+        }
     }
 
     private fun refreshHomeFromGesture(home: HomeRefreshIntent) {
+        Log.d(TAG, "refreshHomeFromGesture source=${home.source.manifest.id} page=${home.page}")
         fun stillVisible() = home.matches(homeRefreshWindow, _state.value, detailRequests.generation)
-        if (!stillVisible() || _state.value.isRefreshing) return
+        if (!stillVisible() || _state.value.isRefreshing) {
+            Log.w(TAG, "refreshHomeFromGesture aborted visible=${stillVisible()} isRefreshing=${_state.value.isRefreshing}")
+            return
+        }
         val generation = listingRequests.generation
         fun stillPending(): Boolean = stillVisible() && listingRequests.isCurrent(generation)
 
@@ -396,6 +431,7 @@ class AppViewModel(
                     )
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
+                    Log.w(TAG, "refreshHomeFromGesture recovery failed: ${failureTag(e)}")
                     if (stillPending()) {
                         _state.update { it.copy(message = UserMessage.Res(R.string.msg_plugin_store_uncertain)) }
                     }
@@ -489,6 +525,7 @@ class AppViewModel(
         if (current.tab != Tab.Home && current.tab != Tab.Search) return
         val searching = current.tab == Tab.Search
         if (searching && (current.query.isBlank() || !HomeShortcuts.canSearch(plugin))) return
+        Log.d(TAG, "loadPage source=${plugin.manifest.id} searching=$searching page=$page bypassCache=$bypassCache enabled=${plugin.enabled} domainConfirmed=${plugin.domainConfirmed}")
         runIo(
             plugin = plugin,
             block = {
@@ -1829,6 +1866,7 @@ class AppViewModel(
 
     private fun applyListingPage(content: HomeContent, page: Int, fromCacheOnly: Boolean = false) {
         val cards = content.cards
+        Log.d(TAG, "applyListingPage cards=${cards.size} page=$page fromCacheOnly=$fromCacheOnly categories=${content.categoryLabels.size} announcements=${content.announcements.size}")
         val source = _state.value.activePlugin
         val scopedCards = cards.map { it.copy(sourceId = source?.manifest?.id.orEmpty(), sourceChecksum = source?.checksum.orEmpty()) }
         holder.rememberCards(scopedCards)
@@ -1900,10 +1938,19 @@ class AppViewModel(
     ): FetchOptions? =
         writeMutex.withLock {
             val current = _state.value
-            if (current.activePlugin !== plugin || !plugin.enabled || !plugin.domainConfirmed || !mayStart()) return@withLock null
+            if (current.activePlugin !== plugin || !plugin.enabled || !plugin.domainConfirmed || !mayStart()) {
+                Log.w(TAG, "issueDocumentOptions null: active=${current.activePlugin === plugin} enabled=${plugin.enabled} confirmed=${plugin.domainConfirmed} mayStart=${mayStart()}")
+                return@withLock null
+            }
             val hosts = plugin.manifest.site?.domains.orEmpty()
-            val authorization = sourceRegistry.issue(downloadAuthorizations, plugin, hosts, media = false) ?: return@withLock null
-            if (!mayStart()) return@withLock null
+            val authorization = sourceRegistry.issue(downloadAuthorizations, plugin, hosts, media = false) ?: run {
+                Log.w(TAG, "issueDocumentOptions null: registry.issue rejected source=${plugin.manifest.id} hosts=${hosts.size}")
+                return@withLock null
+            }
+            if (!mayStart()) {
+                Log.w(TAG, "issueDocumentOptions null: mayStart false after grant source=${plugin.manifest.id}")
+                return@withLock null
+            }
             // Transport and capability must come from the same published state,
             // after waiting for any in-progress settings write.
             withContext(Dispatchers.IO) { settingsStore.documentOptions(authorization, current.temporary) }
@@ -1949,6 +1996,7 @@ class AppViewModel(
                         deadlineNanos = requestDeadline, installationId = plugin.installationId
                     ) ?: throw DocumentRequestDenied()
                     issuedOptions = request
+                    Log.d(TAG, "runIo issued source=${plugin.manifest.id} connectionMode=${request.connectionMode} relaySet=${request.relayUrl.isNotEmpty()} temporary=${request.temporary}")
                     withContext(Dispatchers.IO) {
                         if (!mayStart() || request.authorization?.isCurrent != true) throw DocumentRequestDenied()
                         if (request.transportRevoked.get()) throw DocumentTransportChanged()
@@ -1986,11 +2034,13 @@ class AppViewModel(
                     },
                 ) { latest, media ->
                     if (!mayPublish()) {
+                        Log.w(TAG, "settleDocument discard: mayPublish=false source=${plugin.manifest.id} listing=$listing")
                         if (listing) _state.update { it.copy(isLoading = false, isRefreshing = false) }
                         onDiscard()
                         return@settleDocument
                     }
                     fun fail(e: Throwable) {
+                        Log.w(TAG, "runIo fail(${if (listing) "listing" else "detail"}): ${failureTag(e)} source=${plugin.manifest.id}")
                         if (listing) {
                             _state.update {
                                 it.copy(
@@ -2015,7 +2065,10 @@ class AppViewModel(
                                     }
                                     onSuccess(value, media)
                                 } == true
-                                if (!published) fail(DocumentRequestDenied())
+                                if (!published) {
+                                    Log.w(TAG, "settleDocument publish rejected source=${plugin.manifest.id} listing=$listing")
+                                    fail(DocumentRequestDenied())
+                                }
                             },
                             onFailure = ::fail,
                         )
