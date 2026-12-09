@@ -143,6 +143,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let source = shared::open_regular(Path::new(source))?;
     let destination = Path::new(destination);
+    // Mutable only on Unix, where the mode is narrowed before create().
+    #[allow(unused_mut)]
     let mut directory = fs::DirBuilder::new();
     #[cfg(unix)]
     {

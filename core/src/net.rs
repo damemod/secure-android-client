@@ -9,7 +9,7 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::sync::OnceLock;
 mod document_budget;
-use document_budget::{Budget, DirectConnect};
+use document_budget::{tls_config, Budget, DirectConnect, PublicResolver};
 
 pub(crate) const DOCUMENT_READ_CAP: u64 = 8 * 1024 * 1024;
 
@@ -109,16 +109,19 @@ fn agent() -> &'static ureq::Agent {
     // time, so a rebinding DNS answer cannot redirect it to internal services.
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .try_proxy_from_env(false)
-            .timeout_connect(std::time::Duration::from_secs(10))
-            .timeout_read(std::time::Duration::from_secs(20))
+        use ureq::unversioned::transport::{Connector, RustlsConnector, TcpConnector};
+        let connector = ().chain(TcpConnector::default()).chain(RustlsConnector::default());
+        let config = ureq::Agent::config_builder()
+            .proxy(None)
             .https_only(true)
-            .resolver(public_resolver)
             // Never follow a redirect: the target host was not in the allowlist
             // check performed by assert_allowed().
-            .redirects(0)
-            .build()
+            .max_redirects(0)
+            .tls_config(tls_config())
+            .timeout_connect(Some(std::time::Duration::from_secs(10)))
+            .timeout_recv_body(Some(std::time::Duration::from_secs(20)))
+            .build();
+        ureq::Agent::with_parts(config, connector, PublicResolver)
     })
 }
 
@@ -146,9 +149,9 @@ fn fetch_relay_text(
     let request = budget
         .agent(true, https_only, None)?
         .get(relay_url)
-        .set("User-Agent", AGENT)
-        .set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
-        .set("Accept-Encoding", "gzip");
+        .header("User-Agent", AGENT)
+        .header("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+        .header("Accept-Encoding", "gzip");
     send_document(request, budget, None, check).map_err(DocumentFailure::into_core)
 }
 
@@ -156,55 +159,38 @@ fn fetch_relay_text(
 // Keep the public message bounded and free of hostnames, URLs, and server text.
 fn safe_get_error(operation: &'static str, error: ureq::Error) -> CoreError {
     let reason = match &error {
-        ureq::Error::Status(code, _) => format!("HTTP {code}"),
-        ureq::Error::Transport(transport) => {
-            format!("transport:{}", transport_diagnostic(transport))
-        }
+        ureq::Error::StatusCode(code) => format!("HTTP {code}"),
+        _ => format!("transport:{}", transport_diagnostic(&error)),
     };
     CoreError::Network(format!("{operation} GET failed: {reason}"))
 }
 
 /// Classify a transport error into a bounded, host-free diagnostic tag.
 /// Read-only: no URL, server text, or filesystem path is ever included.
-fn transport_diagnostic(transport: &ureq::Transport) -> &'static str {
-    use std::error::Error as _;
-    let kind = transport.kind();
-    let io_kind = transport
-        .source()
-        .and_then(|e| e.downcast_ref::<std::io::Error>())
-        .map(|e| e.kind());
-    match (kind, io_kind) {
-        // A local DNS-slot exhaustion is surfaced by ureq as ErrorKind::Dns
-        // with the original WouldBlock io error kept as its source. Classify
-        // it before the generic Dns arm so diagnostics can distinguish local
-        // capacity from an ordinary lookup failure. Routing is unaffected.
-        (_, Some(std::io::ErrorKind::WouldBlock)) => "dns-capacity",
-        (ureq::ErrorKind::Dns, _) => "dns",
-        (ureq::ErrorKind::InsecureRequestHttpsOnly, _) => "https-only",
-        (ureq::ErrorKind::ConnectionFailed, Some(std::io::ErrorKind::TimedOut)) => {
-            "connect-timeout"
-        }
-        (ureq::ErrorKind::ConnectionFailed, Some(std::io::ErrorKind::ConnectionRefused)) => {
-            "connection-refused"
-        }
-        (ureq::ErrorKind::ConnectionFailed, Some(std::io::ErrorKind::NetworkUnreachable)) => {
-            "network-unreachable"
-        }
-        (ureq::ErrorKind::ConnectionFailed, Some(std::io::ErrorKind::HostUnreachable)) => {
-            "host-unreachable"
-        }
-        (ureq::ErrorKind::ConnectionFailed, _) => "connect-failed",
-        (ureq::ErrorKind::Io, Some(std::io::ErrorKind::TimedOut)) => "io-timeout",
-        (ureq::ErrorKind::Io, _) => "io",
-        (ureq::ErrorKind::InvalidUrl, _) => "invalid-url",
-        (ureq::ErrorKind::UnknownScheme, _) => "unknown-scheme",
-        (ureq::ErrorKind::TooManyRedirects, _) => "too-many-redirects",
-        (ureq::ErrorKind::BadStatus, _) => "bad-status",
-        (ureq::ErrorKind::BadHeader, _) => "bad-header",
-        (ureq::ErrorKind::ProxyConnect, _) => "proxy-connect",
-        (ureq::ErrorKind::ProxyUnauthorized, _) => "proxy-unauthorized",
-        (ureq::ErrorKind::InvalidProxyUrl, _) => "invalid-proxy-url",
-        (ureq::ErrorKind::HTTP, _) => "http-status",
+fn transport_diagnostic(error: &ureq::Error) -> &'static str {
+    match error {
+        ureq::Error::Io(e) => match e.kind() {
+            // A local DNS-slot exhaustion surfaces as WouldBlock with the
+            // original io error preserved. Classify it before the generic
+            // arms so diagnostics can distinguish local capacity from an
+            // ordinary lookup failure. Routing is unaffected.
+            std::io::ErrorKind::WouldBlock => "dns-capacity",
+            std::io::ErrorKind::TimedOut => "io-timeout",
+            std::io::ErrorKind::ConnectionRefused => "connection-refused",
+            std::io::ErrorKind::NetworkUnreachable => "network-unreachable",
+            std::io::ErrorKind::HostUnreachable => "host-unreachable",
+            _ => "io",
+        },
+        ureq::Error::HostNotFound => "dns",
+        ureq::Error::RequireHttpsOnly(_) => "https-only",
+        ureq::Error::Timeout(ureq::Timeout::Connect) => "connect-timeout",
+        ureq::Error::Timeout(_) => "io-timeout",
+        ureq::Error::TooManyRedirects => "too-many-redirects",
+        ureq::Error::BadUri(_) => "invalid-url",
+        ureq::Error::StatusCode(_) => "http-status",
+        ureq::Error::ConnectionFailed => "connect-failed",
+        ureq::Error::Tls(_) => "tls",
+        _ => "transport",
     }
 }
 
@@ -238,22 +224,21 @@ impl DocumentFailure {
 }
 
 fn send_document(
-    request: ureq::Request,
+    request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
     budget: Budget,
     connect_phase: Option<&DirectConnect>,
     check: &mut impl FnMut() -> Result<()>,
 ) -> std::result::Result<String, DocumentFailure> {
     check()?;
-    let response = request.timeout(budget.remaining()?).call();
+    let _ = budget.remaining()?;
+    let response = request.call();
     check()?;
     let response = response.map_err(|error| {
         // Read-only diagnostic point: emit a bounded, host-free error tag so a
         // failed direct request can be classified without changing routing.
         let tag = match &error {
-            ureq::Error::Status(code, _) => format!("http-status={code}"),
-            ureq::Error::Transport(transport) => {
-                format!("transport:{}", transport_diagnostic(transport))
-            }
+            ureq::Error::StatusCode(code) => format!("http-status={code}"),
+            _ => format!("transport:{}", transport_diagnostic(&error)),
         };
         let phase = connect_phase
             .map(direct_phase_diagnostic)
@@ -263,7 +248,7 @@ fn send_document(
         let _ = writeln!(std::io::stderr(), "[document-diagnostic] {tag} {phase}");
         let can_fallback = connect_phase.is_some_and(|phase| phase.can_fallback(&error));
         let safe = match error {
-            ureq::Error::Status(status, _) => CoreError::HttpStatus(status),
+            ureq::Error::StatusCode(status) => CoreError::HttpStatus(status),
             _ => safe_get_error("document", error),
         };
         if can_fallback {
@@ -273,7 +258,7 @@ fn send_document(
         }
     })?;
     if response.status() != 200 {
-        return Err(CoreError::HttpStatus(response.status()).into());
+        return Err(CoreError::HttpStatus(response.status().as_u16()).into());
     }
     read_document_response(response, DOCUMENT_READ_CAP, check).map_err(Into::into)
 }
@@ -431,20 +416,24 @@ fn fetch_direct_text(
     let request = budget
         .agent(false, true, Some(connect_phase.clone()))?
         .get(url)
-        .set("User-Agent", AGENT)
-        .set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
-        .set("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.6")
-        .set("Accept-Encoding", "gzip")
-        .set("Sec-Fetch-Dest", "document")
-        .set("Sec-Fetch-Mode", "navigate")
-        .set("Sec-Fetch-Site", "none");
+        .header("User-Agent", AGENT)
+        .header("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+        .header("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.6")
+        .header("Accept-Encoding", "gzip")
+        .header("Sec-Fetch-Dest", "document")
+        .header("Sec-Fetch-Mode", "navigate")
+        .header("Sec-Fetch-Site", "none");
     send_document(request, budget, Some(&connect_phase), check)
 }
 
 // The transport keeps Content-Encoding visible for media validation.
 // Documents/images opt in to gzip after receiving the headers.
-fn gzip_encoded(response: &ureq::Response) -> bool {
-    response.header("Content-Encoding").is_some_and(|coding| {
+fn header<'a>(response: &'a http::Response<ureq::Body>, name: &str) -> Option<&'a str> {
+    response.headers().get(name).and_then(|v| v.to_str().ok())
+}
+
+fn gzip_encoded(response: &http::Response<ureq::Body>) -> bool {
+    header(response, "Content-Encoding").is_some_and(|coding| {
         coding.eq_ignore_ascii_case("gzip") || coding.eq_ignore_ascii_case("x-gzip")
     })
 }
@@ -507,23 +496,23 @@ fn read_encoded_body(
 }
 
 fn read_document_response(
-    response: ureq::Response,
+    response: http::Response<ureq::Body>,
     cap: u64,
     check: impl FnMut() -> Result<()>,
 ) -> Result<String> {
     // The locked HTTP decoder may return a clean EOF for an incomplete chunk.
     // Reject transfer-coded documents until strict framing is available.
     if response
-        .headers_names()
-        .iter()
-        .any(|name| name == "transfer-encoding")
+        .headers()
+        .keys()
+        .any(|name| name.as_str() == "transfer-encoding")
     {
         return Err(CoreError::Network(
             "unsupported document transfer framing".into(),
         ));
     }
     let gzip = gzip_encoded(&response);
-    read_document(response.into_reader(), gzip, cap, check)
+    read_document(response.into_body().into_reader(), gzip, cap, check)
 }
 
 fn read_document(
@@ -559,16 +548,16 @@ pub(crate) fn authorized_media_meta(
     assert_allowed(url, allowed)?;
     let request = agent()
         .get(url)
-        .set("User-Agent", AGENT)
-        .set(
+        .header("User-Agent", AGENT)
+        .header(
             "Accept",
             "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8",
         )
-        .set("Sec-Fetch-Dest", "video")
-        .set("Sec-Fetch-Mode", "no-cors")
-        .set("Sec-Fetch-Site", "cross-site")
-        .set("Range", "bytes=0-0")
-        .set("Accept-Encoding", "identity");
+        .header("Sec-Fetch-Dest", "video")
+        .header("Sec-Fetch-Mode", "no-cors")
+        .header("Sec-Fetch-Site", "cross-site")
+        .header("Range", "bytes=0-0")
+        .header("Accept-Encoding", "identity");
     check()?;
     let response = request.call();
     check()?;
@@ -577,13 +566,12 @@ pub(crate) fn authorized_media_meta(
 }
 
 fn media_probe_response(
-    response: ureq::Response,
+    response: http::Response<ureq::Body>,
     mut check: impl FnMut() -> Result<()>,
 ) -> Result<(u64, String)> {
     validate_download_encoding(&response)?;
     let status = response.status();
-    let content_type = response
-        .header("Content-Type")
+    let content_type = header(&response, "Content-Type")
         .unwrap_or("video/mp4")
         .split(';')
         .next()
@@ -591,14 +579,14 @@ fn media_probe_response(
         .trim()
         .to_ascii_lowercase();
     let length = media_probe_length(
-        status,
-        response.header("Content-Range"),
-        response.header("Content-Length"),
+        status.as_u16(),
+        header(&response, "Content-Range"),
+        header(&response, "Content-Length"),
     );
     // If a length is available, do not wait for a slow response body. A
     // subsequent media read still validates the response and authorization.
     if length == 0 {
-        drain_media_probe(response.into_reader(), &mut check)?;
+        drain_media_probe(response.into_body().into_reader(), &mut check)?;
     } else {
         check()?;
     }
@@ -667,20 +655,20 @@ pub(crate) fn open_full_download(
     url: &str,
     allowed: &[String],
     mut check: impl FnMut() -> Result<()>,
-) -> Result<ureq::Response> {
+) -> Result<http::Response<ureq::Body>> {
     assert_allowed(url, allowed)?;
     let request = agent()
         .get(url)
-        .set("User-Agent", AGENT)
-        .set(
+        .header("User-Agent", AGENT)
+        .header(
             "Accept",
             "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8",
         )
-        .set("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.6")
-        .set("Sec-Fetch-Dest", "video")
-        .set("Sec-Fetch-Mode", "no-cors")
-        .set("Sec-Fetch-Site", "cross-site")
-        .set("Accept-Encoding", "identity");
+        .header("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.6")
+        .header("Sec-Fetch-Dest", "video")
+        .header("Sec-Fetch-Mode", "no-cors")
+        .header("Sec-Fetch-Site", "cross-site")
+        .header("Accept-Encoding", "identity");
     check()?;
     let response = request.call();
     check()?;
@@ -689,22 +677,34 @@ pub(crate) fn open_full_download(
     Ok(response)
 }
 
-fn validate_full_response(response: &ureq::Response) -> Result<()> {
-    let names = response.headers_names();
-    if response.status() != 200 || names.iter().any(|name| name == "content-range") {
+fn validate_full_response(response: &http::Response<ureq::Body>) -> Result<()> {
+    if response.status() != 200
+        || response
+            .headers()
+            .keys()
+            .any(|name| name.as_str() == "content-range")
+    {
         return Err(CoreError::Network("expected full media response".into()));
     }
     validate_download_encoding(response)?;
     Ok(())
 }
 
-fn validate_download_encoding(response: &ureq::Response) -> Result<()> {
-    let names = response.headers_names();
-    let declared = names
+fn validate_download_encoding(response: &http::Response<ureq::Body>) -> Result<()> {
+    // Count values, not distinct names: http::HeaderMap::keys() yields one
+    // entry per distinct name, so duplicate headers would otherwise collapse
+    // into one and slip past the ambiguity check.
+    let declared = response
+        .headers()
+        .get_all("content-encoding")
         .iter()
-        .filter(|name| *name == "content-encoding")
         .count();
-    let encodings = response.all("Content-Encoding");
+    let encodings: Vec<&str> = response
+        .headers()
+        .get_all("content-encoding")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect();
     if declared > 1
         || declared != encodings.len()
         || encodings
@@ -716,32 +716,25 @@ fn validate_download_encoding(response: &ureq::Response) -> Result<()> {
     Ok(())
 }
 
-fn download_partial_range(response: &ureq::Response) -> Result<&str> {
-    let count = response
-        .headers_names()
-        .iter()
-        .filter(|name| *name == "content-range")
-        .count();
+fn download_partial_range(response: &http::Response<ureq::Body>) -> Result<&str> {
+    // Count every value, not just distinct names: `HeaderMap::keys()` collapses
+    // duplicate headers into one entry, which would hide an ambiguous range.
+    let count = response.headers().get_all("content-range").iter().count();
     if count != 1 {
         return Err(CoreError::Network("ambiguous content range".into()));
     }
-    response
-        .header("Content-Range")
+    header(response, "Content-Range")
         .ok_or_else(|| CoreError::Network("invalid partial Content-Range".into()))
 }
 
-fn download_unsatisfied_total(response: &ureq::Response, start: u64) -> Result<u64> {
-    let count = response
-        .headers_names()
-        .iter()
-        .filter(|name| *name == "content-range")
-        .count();
+fn download_unsatisfied_total(response: &http::Response<ureq::Body>, start: u64) -> Result<u64> {
+    let count = response.headers().get_all("content-range").iter().count();
     if count > 1 {
         return Err(CoreError::Network(
             "ambiguous unsatisfied Content-Range".into(),
         ));
     }
-    match (count, response.header("Content-Range")) {
+    match (count, header(response, "Content-Range")) {
         (0, _) | (1, Some("bytes */*")) => Ok(0),
         (1, Some(value)) => value
             .strip_prefix("bytes */")
@@ -754,13 +747,14 @@ fn download_unsatisfied_total(response: &ureq::Response, start: u64) -> Result<u
     }
 }
 
-fn download_etag(response: &ureq::Response) -> Option<String> {
-    let count = response
-        .headers_names()
+fn download_etag(response: &http::Response<ureq::Body>) -> Option<String> {
+    let count = response.headers().get_all("etag").iter().count();
+    let values: Vec<&str> = response
+        .headers()
+        .get_all("etag")
         .iter()
-        .filter(|name| *name == "etag")
-        .count();
-    let values = response.all("ETag");
+        .filter_map(|v| v.to_str().ok())
+        .collect();
     if count != 1 || values.len() != 1 || !strong_etag(values[0]) {
         return None;
     }
@@ -769,20 +763,22 @@ fn download_etag(response: &ureq::Response) -> Option<String> {
 
 // The transport's chunk decoder may accept a truncated chunk as EOF; use only
 // an unambiguous byte length until a strictly validating decoder is available.
-pub(crate) fn full_response_length(response: &ureq::Response) -> Result<u64> {
+pub(crate) fn full_response_length(response: &http::Response<ureq::Body>) -> Result<u64> {
     validate_download_encoding(response)?;
-    let names = response.headers_names();
-    if names.iter().any(|name| name == "transfer-encoding") {
+    if response
+        .headers()
+        .keys()
+        .any(|name| name.as_str() == "transfer-encoding")
+    {
         return Err(CoreError::Network("unsupported full media framing".into()));
     }
-    let lengths = response.all("Content-Length");
-    if names
+    let lengths: Vec<&str> = response
+        .headers()
+        .get_all("content-length")
         .iter()
-        .filter(|name| *name == "content-length")
-        .count()
-        != 1
-        || lengths.len() != 1
-    {
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    if response.headers().get_all("content-length").iter().count() != 1 || lengths.len() != 1 {
         return Err(CoreError::Network("ambiguous full media length".into()));
     }
     lengths[0]
@@ -848,48 +844,48 @@ fn fetch_media_range(
 ) -> Result<DownloadRange> {
     assert_allowed(url, allowed)?;
     range_width(start, end_inclusive)?;
-    let header = format!("bytes={start}-{end_inclusive}");
-    // ureq reports >=400 as Err(Status(code, response)). A 416 means the
-    // requested range starts at/after EOF and is a normal playback ending, so
-    // surface it as a status instead of an error the player treats as fatal.
+    let range_header = format!("bytes={start}-{end_inclusive}");
+    // A 416 means the requested range starts at/after EOF and is a normal
+    // playback ending. Disable the status-as-error default so the response
+    // (and its Content-Range / ETag headers) stays available for inspection.
     let request = agent()
         .get(url)
-        .set("User-Agent", AGENT)
-        .set(
+        .header("User-Agent", AGENT)
+        .header(
             "Accept",
             "video/mp4,application/octet-stream;q=0.9,*/*;q=0.8",
         )
-        .set("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.6")
-        .set("Sec-Fetch-Dest", "video")
-        .set("Sec-Fetch-Mode", "no-cors")
-        .set("Sec-Fetch-Site", "cross-site")
-        .set("Range", header.as_str())
-        .set("Accept-Encoding", "identity");
+        .header("Accept-Language", "zh-TW,zh;q=0.9,en;q=0.6")
+        .header("Sec-Fetch-Dest", "video")
+        .header("Sec-Fetch-Mode", "no-cors")
+        .header("Sec-Fetch-Site", "cross-site")
+        .header("Range", range_header.as_str())
+        .header("Accept-Encoding", "identity")
+        .config()
+        .http_status_as_error(false)
+        .build();
     check()?;
     let response = request.call();
     check()?;
-    let response = match response {
-        Ok(r) => r,
-        Err(ureq::Error::Status(416, response)) => {
-            let total = if download {
-                download_unsatisfied_total(&response, start)?
-            } else {
-                reported_total(response.header("Content-Range"))
-            };
-            let etag = if download {
-                download_etag(&response)
-            } else {
-                response.header("ETag").map(str::to_owned)
-            };
-            return Ok((416, Vec::new(), total, etag));
-        }
-        Err(e) => return Err(safe_get_error("range", e)),
-    };
+    let response = response.map_err(|e| safe_get_error("range", e))?;
+    if response.status() == 416 {
+        let total = if download {
+            download_unsatisfied_total(&response, start)?
+        } else {
+            reported_total(header(&response, "Content-Range"))
+        };
+        let etag = if download {
+            download_etag(&response)
+        } else {
+            header(&response, "ETag").map(str::to_owned)
+        };
+        return Ok((416, Vec::new(), total, etag));
+    }
     media_range_response(response, start, end_inclusive, download, check)
 }
 
 fn media_range_response(
-    response: ureq::Response,
+    response: http::Response<ureq::Body>,
     start: u64,
     end_inclusive: u64,
     download: bool,
@@ -900,9 +896,9 @@ fn media_range_response(
     // transfer. Reject coded ranges until the framing decoder is strict.
     if status == 206
         && response
-            .headers_names()
-            .iter()
-            .any(|name| name == "transfer-encoding")
+            .headers()
+            .keys()
+            .any(|name| name.as_str() == "transfer-encoding")
     {
         return Err(CoreError::Network(
             "unsupported media transfer framing".into(),
@@ -915,7 +911,7 @@ fn media_range_response(
         // EOF is not enough for a complete representation: the transport
         // can surface a prematurely terminated chunk as an ordinary EOF.
         let length = full_response_length(&response)?;
-        check_media_response_budget(status, length)?;
+        check_media_response_budget(status.as_u16(), length)?;
         Some(length)
     } else {
         validate_download_encoding(&response)?;
@@ -924,25 +920,25 @@ fn media_range_response(
     let range = if download && status == 206 {
         Some(download_partial_range(&response)?.to_owned())
     } else {
-        response.header("Content-Range").map(str::to_owned)
+        header(&response, "Content-Range").map(str::to_owned)
     };
     let etag = if download {
         download_etag(&response)
     } else {
-        response.header("ETag").map(str::to_owned)
+        header(&response, "ETag").map(str::to_owned)
     };
     let (total, body) = read_media_body(
-        status,
+        status.as_u16(),
         range.as_deref(),
         start,
         end_inclusive,
-        response.into_reader(),
+        response.into_body().into_reader(),
         check,
     )?;
     if expected_length.is_some_and(|length| length != body.len() as u64) {
         return Err(CoreError::Network("incomplete full media response".into()));
     }
-    Ok((status, body, total, etag))
+    Ok((status.as_u16(), body, total, etag))
 }
 
 fn read_checked(
@@ -1028,23 +1024,22 @@ pub(crate) fn fetch_authorized_image(
     let _host = assert_allowed(url, allowed)?;
     let request = agent()
         .get(url)
-        .set("User-Agent", AGENT)
-        .set("Accept", "image/png,image/jpeg,image/webp,image/gif")
-        .set("Accept-Encoding", "gzip")
-        .set("Sec-Fetch-Dest", "image")
-        .set("Sec-Fetch-Mode", "no-cors")
-        .set("Sec-Fetch-Site", "cross-site");
+        .header("User-Agent", AGENT)
+        .header("Accept", "image/png,image/jpeg,image/webp,image/gif")
+        .header("Accept-Encoding", "gzip")
+        .header("Sec-Fetch-Dest", "image")
+        .header("Sec-Fetch-Mode", "no-cors")
+        .header("Sec-Fetch-Site", "cross-site");
     check()?;
     let response = request.call();
     check()?;
     let response = response.map_err(|e| safe_get_error("image", e))?;
-    let content_type = response
-        .header("Content-Type")
+    let content_type = header(&response, "Content-Type")
         .unwrap_or("")
         .to_ascii_lowercase();
     let gzip = gzip_encoded(&response);
     let body = read_encoded_body(
-        response.into_reader(),
+        response.into_body().into_reader(),
         gzip,
         max_bytes,
         check,
@@ -1078,11 +1073,11 @@ mod tests {
 
     // Exercise ureq's real HTTP parser, including header processing, without
     // sending requests to a public host or weakening the production resolver.
-    fn local_response(status: &str, headers: &str, body: &[u8]) -> ureq::Response {
+    fn local_response(status: &str, headers: &str, body: &[u8]) -> http::Response<ureq::Body> {
         local_response_raw(status, headers.as_bytes(), body)
     }
 
-    fn local_response_raw(status: &str, headers: &[u8], body: &[u8]) -> ureq::Response {
+    fn local_response_raw(status: &str, headers: &[u8], body: &[u8]) -> http::Response<ureq::Body> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let response = format!("HTTP/1.1 {status}\r\n")
@@ -1098,10 +1093,16 @@ mod tests {
             assert!(stream.read(&mut request).unwrap() > 0);
             stream.write_all(&response).unwrap();
         });
-        let result = match ureq::get(&format!("http://{address}/")).call() {
-            Ok(response) | Err(ureq::Error::Status(_, response)) => response,
-            Err(error) => panic!("fixture response failed: {error}"),
-        };
+        // ureq 3 turns 4xx/5xx into `Error::StatusCode` by default. The test
+        // fixtures intentionally serve 206/416/etc., so keep them as Ok responses
+        // to exercise the header-parsing code under test (same as production's
+        // range request, which disables http_status_as_error).
+        let result = ureq::get(&format!("http://{address}/"))
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .call()
+            .unwrap();
         server.join().unwrap();
         result
     }
@@ -1221,7 +1222,7 @@ mod tests {
                 "Content-Encoding: gzip\r\nContent-Length: 0\r\n",
                 b"",
             );
-            assert_eq!(encoded.header("Content-Encoding"), Some("gzip"));
+            assert_eq!(header(&encoded, "Content-Encoding"), Some("gzip"));
             assert!(validate_download_encoding(&encoded).is_err());
         }
         let identity = local_response(
@@ -1230,16 +1231,15 @@ mod tests {
             b"abc",
         );
         assert!(validate_download_encoding(&identity).is_ok());
-        assert!(identity.header("Content-Length").is_none());
+        assert!(header(&identity, "Content-Length").is_none());
         let (total, body) = read_media_body(
-            identity.status(),
-            identity
-                .header("Content-Range")
+            identity.status().as_u16(),
+            header(&identity, "Content-Range")
                 .map(str::to_owned)
                 .as_deref(),
             0,
             2,
-            identity.into_reader(),
+            identity.into_body().into_reader(),
             || Ok(()),
         )
         .unwrap();
@@ -1248,8 +1248,7 @@ mod tests {
 
     #[test]
     fn http_status_diagnostic_discards_server_text_and_locations() {
-        let response = ureq::Response::new(403, "fixture-canary", "synthetic").unwrap();
-        let err = safe_get_error("document", ureq::Error::Status(403, response));
+        let err = safe_get_error("document", ureq::Error::StatusCode(403));
         assert!(matches!(err, CoreError::Network(s) if s == "document GET failed: HTTP 403"));
     }
 
@@ -1396,18 +1395,10 @@ mod tests {
 
     #[test]
     fn full_download_checks_response_shape_and_revocation() {
-        let valid: ureq::Response = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc"
-            .parse()
-            .unwrap();
-        let partial: ureq::Response = "HTTP/1.1 206 OK\r\nContent-Length: 3\r\n\r\nabc"
-            .parse()
-            .unwrap();
-        let ranged: ureq::Response = "HTTP/1.1 200 OK\r\nContent-Range: bytes 0-2/3\r\n\r\nabc"
-            .parse()
-            .unwrap();
-        let encoded: ureq::Response = "HTTP/1.1 200 OK\r\nContent-Encoding: custom\r\n\r\nabc"
-            .parse()
-            .unwrap();
+        let valid = local_response("200 OK", "Content-Length: 3\r\n", b"abc");
+        let partial = local_response("206 OK", "Content-Length: 3\r\n", b"abc");
+        let ranged = local_response("200 OK", "Content-Range: bytes 0-2/3\r\n", b"abc");
+        let encoded = local_response("200 OK", "Content-Encoding: custom\r\n", b"abc");
         assert!(validate_full_response(&valid).is_ok());
         assert!(validate_full_response(&partial).is_err());
         assert!(validate_full_response(&ranged).is_err());

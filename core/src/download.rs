@@ -265,7 +265,7 @@ fn resume_download_in(
             let response = net::open_full_download(url, allowed, || access.check())?;
             let length = net::full_response_length(&response)?;
             copy_full_response_with_quota(
-                response.into_reader(),
+                response.into_body().into_reader(),
                 Some(length),
                 file,
                 access,
@@ -993,22 +993,28 @@ mod tests {
 
     #[test]
     fn full_response_requires_unambiguous_declared_length() {
-        let known: ureq::Response = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc"
-            .parse()
-            .unwrap();
-        let chunked: ureq::Response =
-            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nabc"
-                .parse()
-                .unwrap();
-        let ambiguous: ureq::Response =
-            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 3\r\n\r\n5\r\nabc"
-                .parse()
-                .unwrap();
-        let close: ureq::Response = "HTTP/1.1 200 OK\r\n\r\nabc".parse().unwrap();
-        let compressed: ureq::Response =
-            "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nabc"
-                .parse()
-                .unwrap();
+        fn resp(status: u16, headers: &[(&str, &str)], body: &[u8]) -> http::Response<ureq::Body> {
+            let mut builder = http::Response::builder().status(status);
+            for (k, v) in headers {
+                builder = builder.header(*k, *v);
+            }
+            builder
+                .body(ureq::Body::builder().data(body.to_vec()))
+                .unwrap()
+        }
+        let known = resp(200, &[("Content-Length", "3")], b"abc");
+        let chunked = resp(200, &[("Transfer-Encoding", "chunked")], b"abc");
+        let ambiguous = resp(
+            200,
+            &[("Transfer-Encoding", "chunked"), ("Content-Length", "3")],
+            b"abc",
+        );
+        let close = resp(200, &[], b"abc");
+        let compressed = resp(
+            200,
+            &[("Content-Encoding", "gzip"), ("Content-Length", "3")],
+            b"abc",
+        );
         assert_eq!(net::full_response_length(&known).unwrap(), 3);
         assert!(net::full_response_length(&chunked).is_err());
         assert!(net::full_response_length(&ambiguous).is_err());

@@ -9,14 +9,32 @@ use std::sync::{
 };
 use std::time::Duration;
 
+#[cfg(unix)]
+use super::document_budget::{map_resolution_error, ring_crypto_provider};
+#[cfg(unix)]
+use ureq::config::Config;
+#[cfg(unix)]
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+#[cfg(unix)]
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+#[cfg(unix)]
+use ureq::unversioned::transport::NextTimeout;
+
 const TARGET: &str = "https://origin.invalid/doc?term=safe";
+#[cfg(unix)]
 const HTTPS: &str = "https://relay.invalid/fetch";
+#[cfg(unix)]
 const EXTERNAL_HTTP: &str = "http://relay.invalid/fetch";
 
 fn read_request(mut stream: impl Read) {
+    // Best-effort drain of the request head. A peer can close or time out
+    // mid-line (especially on Windows, where read timeouts surface as
+    // WouldBlock); that is a fixture detail, never the behaviour under test.
     for line in BufReader::new(&mut stream).lines() {
-        if line.unwrap().is_empty() {
-            break;
+        match line {
+            Ok(line) if line.is_empty() => break,
+            Ok(_) => {}
+            Err(_) => break,
         }
     }
 }
@@ -80,13 +98,11 @@ impl Locals {
     }
 }
 
-fn tls() -> (
-    Arc<ureq::rustls::ServerConfig>,
-    Arc<ureq::rustls::ClientConfig>,
-) {
-    use ureq::rustls::{
+#[cfg(unix)]
+fn tls() -> (Arc<rustls::ServerConfig>, TlsConfig) {
+    use rustls::{
         pki_types::{CertificateDer, PrivatePkcs8KeyDer},
-        ClientConfig, RootCertStore, ServerConfig,
+        ServerConfig,
     };
     // Test certificates generated from ephemeral keys by the local harness.
     let fixture = std::env::var_os("SECURE_CORE_RELAY_TLS_FIXTURE").unwrap();
@@ -98,12 +114,70 @@ fn tls() -> (
         .with_no_client_auth()
         .with_single_cert(vec![cert], key.into())
         .unwrap();
-    let mut roots = RootCertStore::empty();
-    roots.add(ca).unwrap();
-    let client = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    (Arc::new(server), Arc::new(client))
+    // ureq 3.x takes a `TlsConfig` instead of a ready-made `ClientConfig`.
+    // Trust only the fixture CA so the matrix never reaches the public web.
+    let ca_cert = ureq::tls::Certificate::from_der(ca.as_ref()).to_owned();
+    let client = tls_config_with_roots(Arc::new(vec![ca_cert]));
+    (Arc::new(server), client)
+}
+
+/// Build a test-only `TlsConfig` that trusts exactly the given roots. This
+/// replaces the direct `rustls::ClientConfig` injection the 2.x API accepted.
+#[cfg(unix)]
+fn tls_config_with_roots(roots: Arc<Vec<ureq::tls::Certificate<'static>>>) -> TlsConfig {
+    TlsConfig::builder()
+        .provider(TlsProvider::Rustls)
+        .unversioned_rustls_crypto_provider(ring_crypto_provider())
+        .root_certs(RootCerts::Specific(roots))
+        .build()
+}
+
+/// Adapts the old `Fn(&str) -> io::Result<Vec<SocketAddr>>` resolver into the
+/// `Resolver` trait that ureq 3.x requires. The closure receives the same
+/// `host:port` string as before; the I/O error is mapped to a host-free tag.
+#[cfg(unix)]
+struct ClosureResolver<F>(F);
+
+#[cfg(unix)]
+impl<F> std::fmt::Debug for ClosureResolver<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ClosureResolver")
+    }
+}
+
+#[cfg(unix)]
+impl<F> Resolver for ClosureResolver<F>
+where
+    F: Fn(&str) -> std::io::Result<Vec<SocketAddr>> + Send + Sync + 'static,
+{
+    fn resolve(
+        &self,
+        uri: &http::Uri,
+        _config: &Config,
+        _timeout: NextTimeout,
+    ) -> std::result::Result<ResolvedSocketAddrs, ureq::Error> {
+        let scheme = uri
+            .scheme()
+            .ok_or_else(|| ureq::Error::BadUri("missing scheme".into()))?;
+        let authority = uri
+            .authority()
+            .ok_or_else(|| ureq::Error::BadUri("missing authority".into()))?;
+        let name = DefaultResolver::host_and_port(scheme, authority)
+            .ok_or_else(|| ureq::Error::BadUri("missing port".into()))?;
+        let addrs = (self.0)(&name).map_err(map_resolution_error)?;
+        let mut out = ResolvedSocketAddrs::from_fn(|_| SocketAddr::from(([0, 0, 0, 0], 0)));
+        for addr in addrs {
+            out.push(addr);
+        }
+        if out.is_empty() {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(out)
+    }
+
+    fn empty(&self) -> ResolvedSocketAddrs {
+        ResolvedSocketAddrs::from_fn(|_| SocketAddr::from(([0, 0, 0, 0], 0)))
+    }
 }
 
 // Keep the port bound, without listening, so the kernel rejects the real
@@ -131,17 +205,24 @@ fn refused_origin() -> (std::os::fd::OwnedFd, SocketAddr) {
     }
 }
 
+#[cfg(unix)]
 fn direct_fixture(
     budget: Budget,
-    client: Arc<ureq::rustls::ClientConfig>,
+    tls: TlsConfig,
     resolver: impl Fn(&str) -> std::io::Result<Vec<SocketAddr>> + Send + Sync + 'static,
     check: &mut impl FnMut() -> Result<()>,
 ) -> std::result::Result<String, DocumentFailure> {
     let phase = Arc::new(DirectConnect::default());
-    let agent = budget.agent_with(true, Some(phase.clone()), client, move |name| {
+    let recorded_phase = phase.clone();
+    let verify_host = move |name: &str| {
         assert_eq!(name, "origin.invalid:443");
-        resolver(name)
-    })?;
+        let addresses = resolver(name)?;
+        // Mirror the production DocumentResolver: record the resolved address
+        // count so fallback eligibility reflects a single-address refusal.
+        recorded_phase.resolved(&addresses);
+        Ok(addresses)
+    };
+    let agent = budget.agent_with(true, Some(phase.clone()), tls, ClosureResolver(verify_host))?;
     send_document(agent.get(TARGET), budget, Some(&phase), check)
 }
 
@@ -149,7 +230,7 @@ fn direct_fixture(
 #[test]
 #[ignore = "run scripts/check-relay-matrix.sh to generate an ephemeral test CA"]
 fn transport_matrix_counts_actual_connections() {
-    use ureq::rustls::{ServerConnection, StreamOwned};
+    use rustls::{ServerConnection, StreamOwned};
 
     let (server, client) = tls();
     for strict in [false, true] {
@@ -203,9 +284,12 @@ fn transport_matrix_counts_actual_connections() {
                         )
                     },
                     |route, check| {
-                        let agent = budget.agent_with(strict, None, client.clone(), move |_| {
-                            Ok(vec![relay_addr])
-                        })?;
+                        let agent = budget.agent_with(
+                            strict,
+                            None,
+                            client.clone(),
+                            ClosureResolver(move |_: &str| Ok(vec![relay_addr])),
+                        )?;
                         send_document(agent.get(route), budget, None, check)
                             .map_err(DocumentFailure::into_core)
                     },
@@ -238,8 +322,8 @@ fn transport_matrix_counts_actual_connections() {
 #[test]
 #[ignore = "run scripts/check-relay-matrix.sh to generate an ephemeral test CA"]
 fn auto_terminal_failures_make_no_relay_connections() {
+    use rustls::{ServerConnection, StreamOwned};
     use std::io::{Error, ErrorKind};
-    use ureq::rustls::{ClientConfig, RootCertStore, ServerConnection, StreamOwned};
 
     let (tls_server, tls_client) = tls();
     let relay = Locals::start(|stream| respond(stream, b"unexpected relay", "200 OK"));
@@ -294,11 +378,8 @@ fn auto_terminal_failures_make_no_relay_connections() {
         }
     }
 
-    let untrusted_client = Arc::new(
-        ClientConfig::builder()
-            .with_root_certificates(RootCertStore::empty())
-            .with_no_client_auth(),
-    );
+    // No trusted roots: TLS verification must fail against the fixture server.
+    let untrusted_client = tls_config_with_roots(Arc::new(Vec::new()));
     let origin = Locals::start(move |mut stream| {
         let mut conn = ServerConnection::new(tls_server.clone()).unwrap();
         let _ = conn.complete_io(&mut stream);
@@ -412,8 +493,10 @@ fn trickling_relay_response_expires_with_progress() {
     let (start_tx, start_rx) = std::sync::mpsc::channel();
     let relay = Locals::start(move |mut stream| {
         for line in BufReader::new(&mut stream).lines() {
-            if line.unwrap().is_empty() {
-                break;
+            match line {
+                Ok(line) if line.is_empty() => break,
+                Ok(_) => {}
+                Err(_) => break,
             }
         }
         // CONNECT has reached the local server. Hold the response until the

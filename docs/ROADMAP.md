@@ -81,12 +81,17 @@ The cumulative implementation now includes a user-selected HTTPS-only document r
 
 
 
-### 累计交付的后续验证
+### Cumulative delivery follow-up verification
 
-- [ ] 在 API 35 浅色模式实测系统栏对比度；单独处理 Media3 opt-in 和 Compose 资源访问的存量 Debug Lint。
-- [ ] 针对旧来源保存顺序、旧选择器和超限已看数据补齐无损恢复与迁移用例。
-- [ ] 在保留完整响应验证的前提下评估大文件和分块播放兼容性。
-- [ ] 页面组合优先验证同源多栏目，再评估用户显式绑定的跨源栏目。详见[页面组合](PAGE_COMPOSITION.md)。
+- [ ] Measure system-bar contrast in API 35 light mode on device; handle the
+      existing debug lint for Media3 opt-in and Compose resource access separately.
+- [ ] Add lossless recovery and migration cases for legacy source save order,
+      legacy selectors, and over-limit watched data.
+- [ ] Evaluate large-file and chunked-playback compatibility while keeping full
+      response validation.
+- [ ] For page composition, verify same-site multi-column layouts first, then
+      assess cross-source columns explicitly bound by the user. See
+      [page composition](PAGE_COMPOSITION.md).
 
 ## Done
 

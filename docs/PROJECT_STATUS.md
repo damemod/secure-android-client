@@ -1,32 +1,43 @@
+# Project status and delivery index
 
+Baseline: `c0d9ce0066e8dea62e21504ee1e9c7ebf72cc8b3`. This delivery contains the
+cumulative source and added capabilities from the task-branch workspace.
+Verification results, file digests, and package type are governed by the
+verification notes in the delivery archive. Branch, date, test count, and
+completion state in historical reports refer only to the version at the time
+they were generated.
 
-# 项目进展与交付索引
-
-基线：`c0d9ce0066e8dea62e21504ee1e9c7ebf72cc8b3`。本次交付包含任务分支工作区的累计源码和新增能力。验证结果、文件校验值与安装包类型以交付压缩包中的验证说明为准。历史报告中的分支、日期、测试数和完成状态只对应其生成时的版本。
-
-| 领域 | 当前状态 | 入口 |
+| Area | Current state | Entry point |
 | --- | --- | --- |
-| 插件契约与开发 | 站点和本地展示包保持声明式；本次加入标签和作者发现入口及离线样例 | [插件规范](PLUGIN_SPEC.md)、[清单与样例](../examples/) |
-| 详情与播放 | 标签与作者在原生详情可打开结果；竖屏播放中浏览结果保留当前播放器。选择其他作品进入其详情 | [宿主动作与隐私](HOST_ACTIONS_AND_PRIVACY.md)、[原生界面](../app/src/main/java/com/ygsandbox/secureclient/presentation/) |
-| 网络、隐私与缓存 | 查询使用原有源授权、HTTPS 与限额；缓存和临时会话按原有规则处理 | [缓存](CACHING.md)、[宿主动作与隐私](HOST_ACTIONS_AND_PRIVACY.md) |
-| 本地媒体与资料 | 收藏、已看和下载使用各自的来源及内容身份语义 | [身份约定](LOCAL_IDENTITY.md) |
-| 验证与后续 | 宿主自动化、设备验收、真实源联调和发布签名分别记录 | [交接](HANDOFF.md)、[路线图](ROADMAP.md)、[已知问题](PITFALLS.md) |
+| Plugin contract and development | Site and local presentation packages remain declarative; tag and author discovery entries plus offline samples were added this cycle | [Plugin specification](PLUGIN_SPEC.md), [manifests and samples](../examples/) |
+| Detail and playback | Tags and authors open results in native detail; browsing results during portrait playback keeps the current player. Selecting another work opens its detail | [Host actions and privacy](HOST_ACTIONS_AND_PRIVACY.md), [native UI](../app/src/main/java/com/ygsandbox/secureclient/presentation/) |
+| Network, privacy, and caching | Queries use the existing source authorization, HTTPS, and caps; caches and temporary sessions follow the existing rules | [Caching](CACHING.md), [host actions and privacy](HOST_ACTIONS_AND_PRIVACY.md) |
+| Local media and library | Favorites, watched records, and downloads use their own source and content-identity semantics | [Identity conventions](LOCAL_IDENTITY.md) |
+| Verification and follow-up | Host automation, device acceptance, real-source integration, and release signing are tracked separately | [Handoff](HANDOFF.md), [roadmap](ROADMAP.md), [known issues](PITFALLS.md) |
 
-## 将此场景扩展到其他插件能力
+## Extending this scenario to other plugin capabilities
 
-站点插件声明自己支持的入口和输出结构；宿主与用户决定何时触发动作。扩展时先定义输入来源、结果类型、授权边界和旧插件回退，再提供最小清单、离线输入样例和正反验证。标签与作者样例展示了从同一份声明走到真实 Android 列表的路径。网页样板包含虚构人物和作品，适合交互评审；它不运行插件，也不证明真实站点的响应符合契约。
+A site plugin declares the entries and output structures it supports; the host
+and the user decide when an action is triggered. When extending, first define
+the input source, result type, authorization boundary, and legacy-plugin
+fallback, then provide a minimal manifest, offline input samples, and positive
+and negative verification. The tag and author samples show the path from one
+declaration to a real Android list. The web mock contains fictional people and
+works for interaction review; it does not run the plugin and does not prove that
+a real site's responses match the contract.
 
+Composite-page capabilities and their future design are in
+[page composition](PAGE_COMPOSITION.md).
 
+## Still to verify
 
-
-
-组合页面能力及后续设计见[页面组合](PAGE_COMPOSITION.md)。
-
-## 仍需验证
-
-
-
-- 在真实设备上验证竖屏播放时的标签与作者导航、返回、生命周期和源切换。
-- 用已批准的真实站点检查专用入口、普通搜索回退、清单升级与数据稀疏时的效果。
-- 浏览器样板中的主创资料页、扩展资料窗口和同页流程需要独立的原生契约和设备验收；保留为设计样本。
-- 正式发布应使用既有签名、发布渠道和验收流程。交付中的测试 APK 用于验证当前源码，不会覆盖正式安装。
+- Verify tag and author navigation, back handling, lifecycle, and source
+  switching during portrait playback on a real device.
+- Check dedicated entries, ordinary search fallback, manifest upgrades, and
+  sparse-data behaviour with approved real sites.
+- The creator profile, extended profile window, and same-page flows in the web
+  mock need a separate native contract and device acceptance; they remain design
+  samples.
+- Production release must use the existing signing, distribution channel, and
+  acceptance process. The test APK in this delivery validates the current
+  source and does not overwrite a production install.
