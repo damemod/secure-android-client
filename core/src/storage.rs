@@ -895,7 +895,8 @@ mod tests {
 
     #[test]
     fn generation_ledger_rejects_invalid_entries() {
-        let root = std::env::temp_dir().join(format!("generation-ledger-invalid-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("generation-ledger-invalid-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir(&root).unwrap();
         let path = generation_ledger_path(&root).unwrap();
@@ -1182,7 +1183,7 @@ mod tests {
         let path = confined_path(&root, "watched.json").unwrap();
         // A truncated final string must be an explicit error, never a partial
         // recovered ID.
-        fs::write(&path, format!("[\"a\",\"b\",\"").as_bytes()).unwrap();
+        fs::write(&path, b"[\"a\",\"b\",\"").unwrap();
         assert!(recover_legacy_watched(&root).is_err());
         fs::write(&path, b"[\"a\",3]").unwrap();
         assert!(recover_legacy_watched(&root).is_err());

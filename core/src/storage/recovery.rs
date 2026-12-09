@@ -950,7 +950,8 @@ mod transaction_tests {
         old.domain_confirmed = true;
         old.installation_id = "prior".into();
         let site = old.manifest.site.as_mut().unwrap();
-        site.selectors.get_mut("cardBadge").unwrap().selector = "[data-size=123]".into();
+        // Legacy unquoted integers are compatible; use an invalid fractional value.
+        site.selectors.get_mut("cardBadge").unwrap().selector = "[data-size=1.5]".into();
         old.checksum = crate::plugin::checksum(&serde_json::to_vec(&old.manifest).unwrap());
         let raw = serde_json::to_vec(&[&old]).unwrap();
         fs::write(root.0.join("plugins.json"), &raw).unwrap();
@@ -1063,12 +1064,12 @@ mod transaction_tests {
 
     #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
-    fn primary_author_numeric_repair_binds_snapshot_row_and_exact_edit() {
+    fn primary_author_repair_binds_snapshot_row_and_exact_edit() {
         let root = Root::new();
         let (_, mut old) = fixture(&root.0);
         let site = old.manifest.site.as_mut().unwrap();
         let mut author = site.selectors["cardTitle"].clone();
-        author.selector = "div[data-order=001]".into();
+        author.selector = "div[data-order=1.5]".into();
         site.selectors.insert("cardAuthor".into(), author);
         old.checksum = crate::plugin::checksum(&serde_json::to_vec(&old.manifest).unwrap());
         let raw = serde_json::to_vec(&serde_json::json!({"version":1,"plugins":[old]})).unwrap();
@@ -1090,7 +1091,7 @@ mod transaction_tests {
             }))
             .unwrap()
         };
-        assert!(restore_registry(&root.0, edit("div[data-order=001]")).is_err());
+        assert!(restore_registry(&root.0, edit("div[data-order=1.5]")).is_err());
         assert_eq!(fs::read(&path).unwrap(), raw);
         restore_registry(&root.0, edit(".creator")).unwrap();
         let recovered = super::super::load_plugins(&root.0).unwrap();

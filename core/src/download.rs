@@ -2308,7 +2308,8 @@ mod tests {
             }
         });
         assert!(result.is_err());
-        assert_eq!(offsets, [0, 3]);
+        // The preceding 206 supplied a total of six bytes, so retry once from zero.
+        assert_eq!(offsets, [0, 3, 0, 3]);
         assert!(!path.exists());
         std::fs::remove_dir_all(root).unwrap();
     }

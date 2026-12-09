@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
@@ -58,7 +57,7 @@ internal fun LocalPageNavigator(
     // One ScrollState per text-page activation. Restoring from visit.scroll keeps
     // the position saved when this frame was left; the entry frame starts at top.
     val scroll = if (isEntry) null else remember(visit) {
-        ScrollState(initial = visit.scroll.index, initialMax = visit.scroll.offset)
+        ScrollState(initial = visit.scroll.index)
     }
 
     val links: (@Composable () -> Unit)? = if (page.links.isEmpty() && !(isEntry && canGoBack)) null else ({

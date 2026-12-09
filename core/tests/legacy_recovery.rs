@@ -209,7 +209,7 @@ fn incompatible_legacy_record_is_recoverable_but_never_installed() {
             .unwrap();
     let rules = &mut item.manifest.site.as_mut().unwrap().selectors;
     let mut badge = rules["cardTitle"].clone();
-    badge.selector = "div[data-season=1]".into();
+    badge.selector = "div[data-season=1.5]".into();
     rules.insert("cardBadge".into(), badge);
     item.checksum = plugin::checksum(&serde_json::to_vec(&item.manifest).unwrap());
     let input = root.join("plugins.json");

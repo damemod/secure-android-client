@@ -1527,24 +1527,30 @@ mod tests {
         assert!(read_unpublished(&unpublished_path(&root).unwrap())
             .unwrap()
             .is_empty());
-        fs::write(&staged, b"two").unwrap();
-        let mut first_session = open_verified_record(&root, &old).unwrap();
-        let mut second_session = open_verified_record(&root, &old).unwrap();
-        let stale_generation = verified_path(&root, &old).unwrap();
-        publish(&root, &dir, record.clone()).unwrap();
         assert!(open_verified_record(&root, &old).is_err());
+        let replayed = storage::load_downloads(&root).unwrap().pop().unwrap();
+        assert_eq!(
+            fs::read(open_record(&root, &replayed).unwrap()).unwrap(),
+            b"new"
+        );
+        fs::write(&staged, b"two").unwrap();
+        let mut first_session = open_verified_record(&root, &replayed).unwrap();
+        let mut second_session = open_verified_record(&root, &replayed).unwrap();
+        let stale_generation = verified_path(&root, &replayed).unwrap();
+        publish(&root, &dir, record.clone()).unwrap();
+        assert!(open_verified_record(&root, &replayed).is_err());
         assert!(!stale_generation.exists());
         let mut first_bytes = Vec::new();
         first_session.read_to_end(&mut first_bytes).unwrap();
-        assert_eq!(first_bytes, b"old");
+        assert_eq!(first_bytes, b"new");
         first_session.seek(SeekFrom::Start(1)).unwrap();
         let mut seek_byte = [0u8; 1];
         first_session.read_exact(&mut seek_byte).unwrap();
-        assert_eq!(seek_byte, [b'l']);
+        assert_eq!(seek_byte, [b'e']);
         drop(first_session);
         let mut second_bytes = Vec::new();
         second_session.read_to_end(&mut second_bytes).unwrap();
-        assert_eq!(second_bytes, b"old");
+        assert_eq!(second_bytes, b"new");
         let new = storage::load_downloads(&root).unwrap().pop().unwrap();
         assert_eq!(fs::read(open_record(&root, &new).unwrap()).unwrap(), b"two");
         let mut open_reader = open_verified_record(&root, &new).unwrap();
