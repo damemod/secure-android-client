@@ -2038,11 +2038,30 @@ class AppViewModel(
             UserMessage.Res(R.string.msg_download_storage_limit)
         e is com.ygsandbox.secureclient.core.NativeBridge.CoreException && e.code == "relay_https_required" ->
             UserMessage.Res(R.string.msg_relay_requires_https)
+        e is com.ygsandbox.secureclient.core.NativeBridge.CoreException &&
+            e.code?.startsWith("transport:") == true -> UserMessage.Res(transportError(e.code!!))
         e.message?.contains("No route to host", true) == true ||
             e.message?.contains("os error 113", true) == true -> UserMessage.Res(R.string.err_network_unreachable)
         e.message?.contains("Connection", true) == true ||
             e.message?.contains("timed out", true) == true -> UserMessage.Res(R.string.err_connection_failed)
         else -> UserMessage.Res(fallback)
+    }
+
+    /** Map a host-free transport diagnostic tag to a stable localized cause. */
+    @StringRes
+    private fun transportError(code: String): Int = when (code.removePrefix("transport:")) {
+        "dns", "dns-capacity" -> R.string.err_dns_failed
+        "connect-timeout" -> R.string.err_connect_timeout
+        "connection-refused" -> R.string.err_connection_refused
+        "network-unreachable", "host-unreachable" -> R.string.err_network_unreachable
+        "connect-failed" -> R.string.err_connection_failed
+        "io-timeout" -> R.string.err_read_timeout
+        "https-only" -> R.string.msg_relay_requires_https
+        "too-many-redirects" -> R.string.err_redirect_loop
+        "bad-status", "http-status", "bad-header" -> R.string.err_server_response
+        "proxy-connect", "proxy-unauthorized", "invalid-proxy-url" -> R.string.err_proxy_failed
+        "invalid-url", "unknown-scheme" -> R.string.err_invalid_url
+        else -> R.string.err_transport_other
     }
 
     private fun toast(text: UserMessage) {

@@ -172,6 +172,15 @@
     <string name="msg_offline_missing">离线文件不存在</string>
     <string name="err_network_unreachable">网络不可达</string>
     <string name="err_connection_failed">连接失败</string>
+    <string name="err_dns_failed">域名解析失败</string>
+    <string name="err_connect_timeout">连接超时</string>
+    <string name="err_connection_refused">连接被拒绝</string>
+    <string name="err_read_timeout">服务器响应超时</string>
+    <string name="err_redirect_loop">重定向次数过多</string>
+    <string name="err_server_response">服务器返回了无效响应</string>
+    <string name="err_proxy_failed">中继连接失败</string>
+    <string name="err_invalid_url">来源地址无效</string>
+    <string name="err_transport_other">网络连接异常</string>
 
     <!-- 分类 -->
     <string name="categories">分类</string>
