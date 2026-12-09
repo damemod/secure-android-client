@@ -7,7 +7,6 @@ use crate::model::{
     Card, Detail, Episode, EpisodeSpec, HomeContent, PluginManifest, SelectorRule, Source,
     MAX_EPISODE_ROWS,
 };
-use crate::plugin::quote_legacy_numeric_attributes;
 use crate::sanitize::{clean_text, clean_text_chars, has_visible_text};
 use scraper::{ElementRef, Html, Selector};
 use std::cell::Cell;
@@ -73,12 +72,7 @@ impl CompiledSelector {
 }
 
 fn compile(sel: &str) -> Result<CompiledSelector> {
-    // Old registry entries may contain a legacy unquoted numeric attribute
-    // value in an optional selector. Compile the quoted equivalent while
-    // keeping the stored manifest bytes intact.
-    let quoted = quote_legacy_numeric_attributes(sel);
-    let inner =
-        Selector::parse(&quoted).map_err(|_| CoreError::Parse("invalid selector".into()))?;
+    let inner = Selector::parse(sel).map_err(|_| CoreError::Parse("invalid selector".into()))?;
     Ok(CompiledSelector {
         inner,
         scans_classes: sel.contains('.'),

@@ -25,8 +25,8 @@ object CardCategories {
         category.isBlank() || filterKeys(card).any { it.equals(category, ignoreCase = card.categoryIds == null) }
 
     /** Category text shown on a card; only this rendering path applies pack bindings. */
-    fun displayLabel(key: String, names: Map<String, String> = emptyMap()): String =
-        names.entries.lastOrNull { it.key.equals(key.trim(), ignoreCase = true) }?.value ?: key.trim()
+    fun displayLabel(key: String, names: Map<String, String> = emptyMap(), fallback: String = key.trim()): String =
+        names.entries.lastOrNull { it.key.equals(key.trim(), ignoreCase = true) }?.value ?: fallback
 }
 
 /**

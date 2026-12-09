@@ -147,7 +147,16 @@ impl Budget {
         Self(Instant::now() + budget.min(TOTAL))
     }
     pub(super) fn remaining(self) -> Result<Duration> {
-        let remaining = self.0.saturating_duration_since(Instant::now());
+        let until = self.0;
+        #[cfg(test)]
+        let until = match (
+            super::FIRST_DOCUMENT_BYTE.get(),
+            super::RESPONSE_WINDOW.get(),
+        ) {
+            (Some(start), Some(duration)) => until.min(start + duration),
+            _ => until,
+        };
+        let remaining = until.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             Err(CoreError::Network("document deadline expired".into()))
         } else {

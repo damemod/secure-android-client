@@ -1019,7 +1019,7 @@ class AppViewModel(
             if (before.tab != Tab.Settings || before.temporary == value) return@write
             // Closing the old issuer waits for writes that already held a native
             // permit. This window's new requests receive a different signal.
-            downloadAuthorizations.close()
+            downloadAuthorizations.close().await()
             withContext(Dispatchers.Main) {
                 downloadAuthorizations = thumbnailAuthorizations()
                 invalidateListing()

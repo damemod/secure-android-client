@@ -275,6 +275,8 @@ fn html_selector_must_compile_at_import_time() {
     let mut m: Value = serde_json::from_slice(HTML).unwrap();
     m["site"]["episodes"] = json!({"items":"div[data-season=1]","id":"data-id","title":".name"});
     assert!(import_manifest(m.to_string().as_bytes()).is_err());
-    m["site"]["episodes"]["items"] = json!("div[data-season=\"one\"]");
+    m["site"]["episodes"]["items"] = json!("div[data-season=one]");
+    assert!(import_manifest(m.to_string().as_bytes()).is_err());
+    m["site"]["episodes"]["items"] = json!(r#"div[data-season="one"]"#);
     assert!(import_manifest(m.to_string().as_bytes()).is_ok());
 }

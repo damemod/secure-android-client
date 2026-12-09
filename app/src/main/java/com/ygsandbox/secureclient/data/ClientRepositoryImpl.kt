@@ -64,6 +64,7 @@ class ClientRepositoryImpl(
         } catch (e: Exception) {
             throw SourceIdentityWriteException(
                 SourceIdentitySummary(stored.size, stored.take(8).map { it.manifest.name }), e,
+                capacity = (e as? NativeBridge.CoreException)?.code == "registry_capacity",
             )
         }
         return identified

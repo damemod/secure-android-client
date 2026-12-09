@@ -108,7 +108,7 @@ The first archive is `source-registry-recovery-backup.json`; its receipt is `sou
 
 
 
-The active registry and recovery preview each accept at most 8 MiB. Every record written by the app occupies at least 128 bytes, including its checksum. The preview also allows up to 4,096 shorter malformed rows, so a large array of tiny values cannot expand into an unbounded preview. The number 4,096 is not a limit on valid installed sources.
+The active registry and recovery preview each accept at most 12 MiB, allowing an 8 MiB legacy registry to gain persistent installation IDs. Every record written by the app occupies at least 128 bytes, including its checksum. The preview also allows up to 4,096 shorter malformed rows, so a large array of tiny values cannot expand into an unbounded preview. The number 4,096 is not a limit on valid installed sources.
 
 
 
@@ -147,8 +147,10 @@ callers retain the 16 MiB cap. Its bytes are written in bounded buffers.
 A managed download also retries a too-large 200 that ignored Range as a single
 complete GET, after the verified prefix has been preserved as a resumable
 checkpoint. When a prefix exists, the retry builds a separate temporary file;
-both the new full download and the original `.part` / `.resume` state occupy
-quota until the fresh download is published successfully, after which the
+both the new payload and the original partial count toward the 4 GiB
+`named_bytes` limit (`.mp4` and `.mp4.part` files). The `.resume` checkpoint
+uses volume space and affects the 64 MiB free-space check, but does not
+count toward the payload limit. Both payloads remain on disk until the fresh download is published successfully, after which the
 prefix and checkpoint are removed. A failed fallback retains the previous
 playable copy and the retryable checkpoint. Every partial response must match
 the requested offset and the received byte count.
