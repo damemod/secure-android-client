@@ -1282,7 +1282,7 @@ mod tests {
         let path = confined_path(&root, "watched.json").unwrap();
         // A truncated final string must be an explicit error, never a partial
         // recovered ID.
-        fs::write(&path, format!("[\"a\",\"b\",\"").as_bytes()).unwrap();
+        fs::write(&path, b"[\"a\",\"b\",\"").unwrap();
         assert!(recover_legacy_watched(&root).is_err());
         fs::write(&path, b"[\"a\",3]").unwrap();
         assert!(recover_legacy_watched(&root).is_err());
