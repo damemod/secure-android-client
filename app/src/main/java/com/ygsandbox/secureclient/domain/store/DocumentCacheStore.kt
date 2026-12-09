@@ -40,7 +40,10 @@ interface DocumentCacheStore {
     /** Resolve trust policy, inspect freshness and reserve a write under one lock. */
     fun begin(url: String, allowed: List<String>, options: FetchOptions, parserId: String,
               bypass: Boolean, maxAgeSeconds: Int?): DocumentLookup
-    fun put(ticket: DocumentTicket, html: String)
+    /** Publish staged bytes only while [canPublish] still holds. It is checked
+     * after staging but before any atomic rename, so an expired request can
+     * discard its temp file without replacing an older cache entry. */
+    fun put(ticket: DocumentTicket, html: String, canPublish: () -> Boolean = { true })
     fun finish(ticket: DocumentTicket)
     fun clear()
 }

@@ -68,7 +68,8 @@ internal class RoutePair(private val file: File, private val legacy: List<File> 
         return null
     }
 
-    fun write(route: String, html: String, retireDirect: Boolean, shared: Boolean) {
+    fun write(route: String, html: String, retireDirect: Boolean, shared: Boolean,
+              canPublish: () -> Boolean = { true }) {
         val bytes = html.toByteArray(Charsets.UTF_8)
         if (bytes.size > MAX_BODY) return
         // v4 keys already bind this exact policy. Publish an equivalent baseline
@@ -94,7 +95,7 @@ internal class RoutePair(private val file: File, private val legacy: List<File> 
             state.skipAutoDirect = true
             if (!shared) state.slots[0] = null
         }
-        save(state)
+        save(state, canPublish)
     }
 
     private fun legacySlot(raw: File): Slot? {
@@ -109,7 +110,7 @@ internal class RoutePair(private val file: File, private val legacy: List<File> 
         }
     }
 
-    private fun save(state: Record) {
+    private fun save(state: Record, canPublish: () -> Boolean = { true }) {
         val tmp = File.createTempFile("pair-", ".tmp", file.parentFile)
         try {
             FileOutputStream(tmp).use { raw ->
@@ -122,7 +123,9 @@ internal class RoutePair(private val file: File, private val legacy: List<File> 
                 out.flush()
                 raw.fd.sync()
             }
-            publish(tmp, file)
+            // Staged and synced. Only publish if the request deadline still
+            // holds; otherwise drop the temp file and keep the old record.
+            if (canPublish()) publish(tmp, file)
         } finally { tmp.delete() }
     }
 

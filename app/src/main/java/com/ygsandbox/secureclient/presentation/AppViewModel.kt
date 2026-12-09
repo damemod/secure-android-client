@@ -34,6 +34,7 @@ import com.ygsandbox.secureclient.domain.usecase.DocumentAdmission
 import com.ygsandbox.secureclient.domain.usecase.DownloadAuthorization
 import com.ygsandbox.secureclient.domain.usecase.DownloadAuthorizations
 import com.ygsandbox.secureclient.domain.usecase.SettingsStore
+import com.ygsandbox.secureclient.domain.usecase.TransportConfirmationRequired
 import com.ygsandbox.secureclient.domain.usecase.ReferenceKind
 import com.ygsandbox.secureclient.domain.usecase.EpisodeSelection
 import com.ygsandbox.secureclient.domain.usecase.FilterWatched
@@ -1794,7 +1795,14 @@ class AppViewModel(
             runCatching { settingsStore.update(confirmTransport, update) }.getOrElse { e ->
                 if (e is CancellationException) throw e
                 withContext(Dispatchers.Main) {
-                    if (shouldReportError()) _state.update { it.copy(message = friendlyError(e, fallback)) }
+                    if (shouldReportError()) {
+                        _state.update { current ->
+                            val message = if (e is TransportConfirmationRequired)
+                                UserMessage.Res(R.string.msg_transport_confirmation_required)
+                            else friendlyError(e, fallback)
+                            current.copy(message = message)
+                        }
+                    }
                 }
                 return@write
             } ?: return@write

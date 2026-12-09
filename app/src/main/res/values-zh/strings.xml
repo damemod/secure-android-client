@@ -144,6 +144,7 @@
     <string name="msg_clear_images_failed">清除图片失败</string>
     <string name="msg_invalid_relay">中继地址无效</string>
     <string name="msg_save_settings_failed">保存设置失败</string>
+    <string name="msg_transport_confirmation_required">连接设置尚未确认，请在“网络 / 中继设置”里重新选择一次连接模式。</string>
     <string name="msg_empty_file">所选文件为空</string>
     <string name="msg_read_file_failed">无法读取所选文件</string>
     <string name="msg_paste_manifest">请先粘贴插件清单</string>

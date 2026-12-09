@@ -1020,6 +1020,11 @@ fn validate_manifest_with_selector_compat(
                 }
             }
             if let Some(tmpl) = site.endpoints.get("related") {
+                // Point diagnostics at the related template itself. Reaching
+                // this branch means catalog_detail_v1 already passed its own
+                // check, so leaving `at` on that field would send authors to
+                // a field that validated successfully.
+                at.set("/site/endpoints/related", "invalid_related_endpoint");
                 // The source's current work ID is a single complete query value.
                 // It cannot modify the host, path, query key, or other slots.
                 let id_value = tmpl.split_once('?').is_some_and(|(_, query)| {

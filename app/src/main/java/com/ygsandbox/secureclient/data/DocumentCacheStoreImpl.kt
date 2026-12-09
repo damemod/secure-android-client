@@ -170,13 +170,16 @@ class DocumentCacheStoreImpl internal constructor(private val root: File, privat
 
     override fun finish(ticket: DocumentTicket) = lock.withLock { writes.finish(ticket) }
 
-    override fun put(ticket: DocumentTicket, html: String) = lock.withLock {
+    override fun put(ticket: DocumentTicket, html: String, canPublish: () -> Boolean) = lock.withLock {
         if (!writes.current(ticket) || !isEnabled()) return@withLock
         if (ticket is PairTicket) {
             if (ticket.competitor != null && !writes.current(ticket.competitor)) return@withLock
             try {
-                ticket.pair.write(ticket.route, html, ticket.competitor != null, ticket.shared)
-                evictIfNeeded()
+                // RoutePair writes to a temp file internally; gate the final
+                // rename on the deadline so an expired request cannot publish
+                // markup that the dispatcher has already rejected.
+                ticket.pair.write(ticket.route, html, ticket.competitor != null, ticket.shared, canPublish)
+                if (canPublish()) evictIfNeeded()
             } catch (_: java.io.IOException) { /* Optional cache. Never undo a published rename. */ }
             return@withLock
         }
@@ -186,7 +189,9 @@ class DocumentCacheStoreImpl internal constructor(private val root: File, privat
             tmp.bufferedWriter().use {
                 it.write(System.currentTimeMillis().toString().padStart(13, '0')); it.newLine(); it.write(html)
             }
-            if (tmp.length() <= MAX_FILE_BYTES && tmp.renameTo(file)) evictIfNeeded()
+            // Staging is complete. Recheck before the atomic rename; an expired
+            // request only drops its temp file, keeping the previous cache.
+            if (canPublish() && tmp.length() <= MAX_FILE_BYTES && tmp.renameTo(file)) evictIfNeeded()
         } catch (_: java.io.IOException) {
             // Cache I/O is optional; an authorized response remains usable.
         } finally { tmp.delete() }

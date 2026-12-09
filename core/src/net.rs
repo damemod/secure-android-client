@@ -5,7 +5,7 @@
 
 use crate::error::{CoreError, Result};
 use crate::sanitize::{allowlisted_host, is_ip_literal};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::sync::OnceLock;
 mod document_budget;
@@ -174,6 +174,11 @@ fn transport_diagnostic(transport: &ureq::Transport) -> &'static str {
         .and_then(|e| e.downcast_ref::<std::io::Error>())
         .map(|e| e.kind());
     match (kind, io_kind) {
+        // A local DNS-slot exhaustion is surfaced by ureq as ErrorKind::Dns
+        // with the original WouldBlock io error kept as its source. Classify
+        // it before the generic Dns arm so diagnostics can distinguish local
+        // capacity from an ordinary lookup failure. Routing is unaffected.
+        (_, Some(std::io::ErrorKind::WouldBlock)) => "dns-capacity",
         (ureq::ErrorKind::Dns, _) => "dns",
         (ureq::ErrorKind::InsecureRequestHttpsOnly, _) => "https-only",
         (ureq::ErrorKind::ConnectionFailed, Some(std::io::ErrorKind::TimedOut)) => {
@@ -188,7 +193,6 @@ fn transport_diagnostic(transport: &ureq::Transport) -> &'static str {
         (ureq::ErrorKind::ConnectionFailed, Some(std::io::ErrorKind::HostUnreachable)) => {
             "host-unreachable"
         }
-        (ureq::ErrorKind::ConnectionFailed, Some(std::io::ErrorKind::WouldBlock)) => "dns-capacity",
         (ureq::ErrorKind::ConnectionFailed, _) => "connect-failed",
         (ureq::ErrorKind::Io, Some(std::io::ErrorKind::TimedOut)) => "io-timeout",
         (ureq::ErrorKind::Io, _) => "io",
@@ -254,7 +258,9 @@ fn send_document(
         let phase = connect_phase
             .map(direct_phase_diagnostic)
             .unwrap_or_else(|| "route=non-direct".to_owned());
-        eprintln!("[document-diagnostic] {tag} {phase}");
+        // Diagnostics are best-effort: a closed/failed stderr must not panic
+        // before the fallback decision below is evaluated.
+        let _ = writeln!(std::io::stderr(), "[document-diagnostic] {tag} {phase}");
         let can_fallback = connect_phase.is_some_and(|phase| phase.can_fallback(&error));
         let safe = match error {
             ureq::Error::Status(status, _) => CoreError::HttpStatus(status),
@@ -279,7 +285,28 @@ fn send_document(
 /// The target host allowlist is enforced in every mode before any transport is
 /// chosen. An unrecognized mode defaults to the auditable direct path.
 pub fn fetch_text_mode(url: &str, allowed: &[String], mode: &str, relay: &str) -> Result<String> {
-    fetch_authorized_text(url, allowed, mode, relay, true, || Ok(()))
+    fetch_text_mode_with_policy(
+        url,
+        allowed,
+        mode,
+        relay,
+        crate::bridge::BridgePolicy::HTTPS_ONLY,
+    )
+}
+
+/// Explicit-policy entry for crate-external Rust callers. Mirrors the JNI
+/// `https_only: bool` switch: the default is HTTPS-only, while `false` opts
+/// in to a loopback-only cleartext relay. Non-loopback HTTP remains rejected
+/// by `build_relay_url_with_policy`, so this never widens the target allowlist.
+pub fn fetch_text_mode_with_policy(
+    url: &str,
+    allowed: &[String],
+    mode: &str,
+    relay: &str,
+    policy: impl Into<crate::bridge::BridgePolicy>,
+) -> Result<String> {
+    let policy = policy.into();
+    fetch_authorized_text(url, allowed, mode, relay, policy.https_only, || Ok(()))
 }
 
 pub(crate) fn fetch_authorized_text(

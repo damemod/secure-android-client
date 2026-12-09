@@ -64,7 +64,14 @@ internal class AuthorizedDocuments(private val store: DocumentCacheStore?,
             synchronized(options.transportRevoked) {
                 synchronized(authorization.revoked) {
                     check(options.isCurrent) { "document authorization ended" }
-                    if (ticket != null) cache?.put(ticket, receipt.body)
+                    // A request that expired while parsing must not publish
+                    // its body as fresh cache. `put` stamps its own write time,
+                    // so a slow parse would otherwise make stale markup look
+                    // freshly fetched and extend its lifetime past the grant.
+                    check(options.remainingMillis() > 0) { "document authorization ended" }
+                    // The cache re-checks this after staging but before rename,
+                    // closing the window where the deadline expires mid-write.
+                    if (ticket != null) cache?.put(ticket, receipt.body) { options.isCurrent }
                 }
             }
             return parsed

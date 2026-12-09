@@ -18,7 +18,15 @@ internal class DocumentWrites {
     fun clear() = pending.clear()
 
     companion object {
-        fun fresh(written: Long, now: Long, seconds: Int?) =
-            written > 0 && now >= written && (seconds == null || now - written < seconds * 1000L)
+        fun fresh(written: Long, now: Long, seconds: Int?): Boolean {
+            if (written <= 0) return false
+            // Only a finite TTL compares the clock. An unbounded cache must
+            // survive a device clock that moved back before the write time;
+            // requiring now >= written would otherwise make offline pages
+            // unopenable after a clock rollback. Keep rejecting an invalid
+            // write stamp regardless of TTL.
+            if (seconds != null && (now < written || now - written >= seconds * 1000L)) return false
+            return true
+        }
     }
 }

@@ -5,7 +5,7 @@ pub mod recovery;
 
 use crate::error::{CoreError, Result};
 use crate::model::{Card, DownloadRecord, InstalledPlugin, Settings};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -654,6 +654,107 @@ pub fn save_cards(root: &Path, name: &str, cards: &[Card]) -> Result<()> {
     write_json(&confined_path(root, file)?, &capped)
 }
 
+/// Head-only generation ledger. The merge-base client stores media under flat
+/// storage keys and rewrites downloads.json without `generation`. This ledger
+/// remembers the last generation each key referenced so a cold open can restore
+/// the index before the orphan sweep mistakes an immutable file for garbage.
+/// It never becomes the read source: downloads.json stays authoritative for all
+/// other fields, so existing writers and tests keep the same contract.
+const GENERATION_LEDGER: &str = "offline-generation-ledger.json";
+
+fn generation_ledger_path(root: &Path) -> Result<PathBuf> {
+    let path = confined_path(root, GENERATION_LEDGER)?;
+    if path.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+        return Err(CoreError::Storage(
+            "generation ledger path escaped root".into(),
+        ));
+    }
+    Ok(path)
+}
+
+fn valid_ledger_generation(value: &str) -> bool {
+    value.len() == 33
+        && value.starts_with('g')
+        && value.as_bytes()[1..]
+            .iter()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+}
+
+fn read_generation_ledger(root: &Path) -> Result<BTreeMap<String, String>> {
+    let entries: Option<BTreeMap<String, String>> = read_json(&generation_ledger_path(root)?)?;
+    let Some(entries) = entries else {
+        return Ok(BTreeMap::new());
+    };
+    if entries.len() > 200
+        || entries
+            .iter()
+            .any(|(key, value)| key.is_empty() || !valid_ledger_generation(value))
+    {
+        return Err(CoreError::Storage("invalid generation ledger".into()));
+    }
+    Ok(entries)
+}
+
+fn write_generation_ledger(root: &Path, entries: &BTreeMap<String, String>) -> Result<()> {
+    let path = generation_ledger_path(root)?;
+    if entries.is_empty() {
+        if path.exists() {
+            fs::remove_file(&path)?;
+            File::open(path.parent().ok_or_else(|| {
+                CoreError::Storage("generation ledger parent unavailable".into())
+            })?)?
+            .sync_all()?;
+        }
+        return Ok(());
+    }
+    write_json(&path, entries)
+}
+
+/// Merge the generations published by head into the ledger. Called under the
+/// same INDEX lock as the index publication, so the ledger can never describe
+/// a generation the index does not reference. Entries absent from this batch
+/// are preserved: a downgrade may rewrite downloads.json but not this ledger.
+pub(crate) fn remember_generations(root: &Path, records: &[DownloadRecord]) -> Result<()> {
+    let mut entries = read_generation_ledger(root)?;
+    for record in records {
+        if valid_ledger_generation(&record.generation) {
+            if let Some(key) = download_storage_name(record) {
+                entries.insert(key.to_owned(), record.generation.clone());
+            }
+        }
+    }
+    if entries.len() > 200 {
+        // `records` is ordered oldest first, so dropping from the front matches
+        // the index's own 200-entry eviction.
+        let excess = entries.len() - 200;
+        entries = entries.into_iter().skip(excess).collect();
+    }
+    write_generation_ledger(root, &entries)
+}
+
+/// Restore generation fields a downgraded client stripped from downloads.json.
+/// Returns true only when bytes changed so callers avoid a redundant write on
+/// a healthy store.
+pub(crate) fn restore_generations(root: &Path, records: &mut [DownloadRecord]) -> Result<bool> {
+    let ledger = read_generation_ledger(root)?;
+    if ledger.is_empty() {
+        return Ok(false);
+    }
+    let mut changed = false;
+    for record in records.iter_mut() {
+        if !record.generation.is_empty() {
+            continue;
+        }
+        if let Some(key) = download_storage_name(record) {
+            if let Some(generation) = ledger.get(key) {
+                record.generation = generation.clone();
+                changed = true;
+            }
+        }
+    }
+    Ok(changed)
+}
+
 pub(crate) fn read_downloads(root: &Path) -> Result<Vec<DownloadRecord>> {
     Ok(
         read_json::<Vec<DownloadRecord>>(&confined_path(root, "downloads.json")?)?
@@ -669,6 +770,10 @@ pub fn save_downloads(root: &Path, records: &[DownloadRecord]) -> Result<()> {
 // *staging* operation is repeatable: once rename is attempted, return its
 // outcome without replaying even if a later directory sync was interrupted.
 pub(crate) fn publish_download_index(root: &Path, records: &[DownloadRecord]) -> Result<()> {
+    // Record the generation mapping before the shared index is published. A
+    // downgrade can later strip `generation` from downloads.json, but it never
+    // removes this ledger, so cold open can restore the reference.
+    remember_generations(root, records)?;
     let path = confined_path(root, "downloads.json")?;
     stage_index_with_retry(
         &path,
@@ -754,6 +859,50 @@ pub fn remove_download(root: &Path, key: &str) -> Result<Vec<DownloadRecord>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generation_ledger_restores_a_generation_a_downgrade_stripped() {
+        let root = std::env::temp_dir().join(format!("generation-ledger-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir(&root).unwrap();
+        let generation = format!("g{}", "a".repeat(32));
+        let record = DownloadRecord {
+            generation: generation.clone(),
+            storage_key: format!("dl_{}", "b".repeat(48)),
+            total: 1,
+            ..Default::default()
+        };
+        publish_download_index(&root, std::slice::from_ref(&record)).unwrap();
+
+        // Simulate an older client rewriting the shared index without the
+        // head-only generation field.
+        let mut downgraded = record.clone();
+        downgraded.generation.clear();
+        save_downloads(&root, std::slice::from_ref(&downgraded)).unwrap();
+
+        let mut records = read_downloads(&root).unwrap();
+        assert_eq!(records[0].generation, "");
+        assert!(restore_generations(&root, &mut records).unwrap());
+        assert_eq!(records[0].generation, generation);
+
+        // A healthy head index leaves the ledger untouched.
+        let mut healthy = read_downloads(&root).unwrap();
+        healthy[0].generation = generation.clone();
+        save_downloads(&root, &healthy).unwrap();
+        assert!(!restore_generations(&root, &mut healthy).unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn generation_ledger_rejects_invalid_entries() {
+        let root = std::env::temp_dir().join(format!("generation-ledger-invalid-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir(&root).unwrap();
+        let path = generation_ledger_path(&root).unwrap();
+        fs::write(&path, b"{\"k\":\"../escape\"}").unwrap();
+        assert!(read_generation_ledger(&root).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn media_index_only_repeats_transient_staging_before_rename() {

@@ -26,7 +26,9 @@ class AuthorizedDocumentsTest {
             onBegin()
             return if (hit && !bypass) DocumentLookup(hit="stored") else DocumentLookup(tickets=DocumentPartitions.writable(options).associateWith(::DocumentTicket))
         }
-        override fun put(ticket:DocumentTicket,html:String) { calls += "put:" + ticket.key }
+        override fun put(ticket:DocumentTicket,html:String,canPublish:() -> Boolean) {
+            if (canPublish()) calls += "put:" + ticket.key
+        }
         override fun finish(ticket:DocumentTicket) { calls += "finish" }
         override fun clear() {}
         override fun isEnabled()=true

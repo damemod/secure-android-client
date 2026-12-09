@@ -144,6 +144,7 @@
     <string name="msg_clear_images_failed">Clear images failed</string>
     <string name="msg_invalid_relay">Invalid relay URL</string>
     <string name="msg_save_settings_failed">Save settings failed</string>
+    <string name="msg_transport_confirmation_required">Connection settings are unconfirmed. Re-select the connection mode in Network / Relay settings.</string>
     <string name="msg_empty_file">Selected file is empty</string>
     <string name="msg_read_file_failed">Could not read selected file</string>
     <string name="msg_paste_manifest">Paste a plugin manifest first</string>

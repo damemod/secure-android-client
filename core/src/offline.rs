@@ -265,7 +265,13 @@ fn prepare_with_unlink(
     let mut prepared = PREPARED.lock().map_err(|_| invalid())?;
     let dir = directory(&root)?;
     if !prepared.contains(&root) {
-        let records = storage::read_downloads(&root)?;
+        // A downgraded client can rewrite downloads.json without `generation`.
+        // Restore those references from the head-only ledger before any
+        // journal replay or orphan sweep can treat immutable media as garbage.
+        let mut records = storage::read_downloads(&root)?;
+        if storage::restore_generations(&root, &mut records)? {
+            storage::save_downloads(&root, &records)?;
+        }
         fs::create_dir_all(&dir)?;
         File::open(&root)?.sync_all()?;
         let _ = retry_legacy(&root, &records, None);

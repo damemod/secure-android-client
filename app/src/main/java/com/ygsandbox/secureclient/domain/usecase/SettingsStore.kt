@@ -8,6 +8,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** A transport edit was refused because the previous write ended in an
+ * uncertain state (or changed policy without explicit confirmation). The UI
+ * must ask the user to re-select the connection mode in network settings —
+ * simply retrying an unrelated edit cannot reopen the generation. Extends
+ * IllegalStateException so existing callers that treat refusal as a state
+ * error keep working. */
+class TransportConfirmationRequired : IllegalStateException("transport settings must be confirmed again")
+
 /** Process owner of persisted settings and the document transport generation.
  * Windows keep independent source grants, but cannot outlive a transport change. */
 class SettingsStore(
@@ -35,9 +43,7 @@ class SettingsStore(
         val uncertain = transportRevoked.get()
         // An explicit transport choice can re-save the original policy after
         // an ambiguous write. Unrelated settings cannot reopen that policy.
-        check(confirmTransport || (!policyChanged && !uncertain)) {
-            "transport settings must be confirmed again"
-        }
+        if (!confirmTransport && (policyChanged || uncertain)) throw TransportConfirmationRequired()
         if (policyChanged) {
             // Cache commit takes the same monitor. Do this off the UI thread.
             // A failed settings write leaves the old generation revoked because
