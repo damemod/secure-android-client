@@ -283,7 +283,7 @@ fn transport_matrix_counts_actual_connections() {
                             strict,
                             None,
                             client.clone(),
-                            ClosureResolver(move |_| Ok(vec![relay_addr])),
+                            ClosureResolver(move |_: &str| Ok(vec![relay_addr])),
                         )?;
                         send_document(agent.get(route), budget, None, check)
                             .map_err(DocumentFailure::into_core)
