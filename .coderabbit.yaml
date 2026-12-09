@@ -1,0 +1,20 @@
+language: zh-CN
+
+reviews:
+  auto_review:
+    enabled: true
+    drafts: false
+    # 连续审查每次 push 的新 commit，避免修复提交后不再复审。
+    auto_incremental_review: true
+    # 不因 reviewed commit 数量自动暂停（默认 5 会停，导致后续 finding 不出现）。
+    auto_pause_after_reviewed_commits: 0
+  finishing_touches:
+    # 保留 Fix comments / Autofix 能力（默认即为 true，显式固化）。
+    autofix:
+      enabled: true
+
+knowledge_base:
+  # 让审查偏好在进入后续轮次/PR 时继续生效；不关闭知识库。
+  opt_out: false
+  learnings:
+    scope: auto
