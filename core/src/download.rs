@@ -266,7 +266,7 @@ fn resume_download_in(
             let length = net::full_response_length(&response)?;
             copy_full_response_with_quota(
                 response.into_body().into_reader(),
-                Some(length),
+                length,
                 file,
                 access,
                 full_fallback_cap(quota),
@@ -1010,15 +1010,21 @@ mod tests {
             b"abc",
         );
         let close = resp(200, &[], b"abc");
+        let identity = resp(200, &[("Transfer-Encoding", "identity")], b"abc");
+        let multiple = resp(200, &[("Transfer-Encoding", "gzip, chunked")], b"abc");
         let compressed = resp(
             200,
             &[("Content-Encoding", "gzip"), ("Content-Length", "3")],
             b"abc",
         );
-        assert_eq!(net::full_response_length(&known).unwrap(), 3);
-        assert!(net::full_response_length(&chunked).is_err());
+        // A declared length is cross-checked; a clean chunked body has no
+        // declared length but is still readable under the strict dechunker.
+        assert_eq!(net::full_response_length(&known).unwrap(), Some(3));
+        assert_eq!(net::full_response_length(&chunked).unwrap(), None);
         assert!(net::full_response_length(&ambiguous).is_err());
         assert!(net::full_response_length(&close).is_err());
+        assert!(net::full_response_length(&identity).is_err());
+        assert!(net::full_response_length(&multiple).is_err());
         assert!(net::full_response_length(&compressed).is_err());
     }
 
