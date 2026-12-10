@@ -119,6 +119,10 @@ fn agent() -> &'static ureq::Agent {
             .max_redirects(0)
             .tls_config(tls_config())
             .timeout_connect(Some(std::time::Duration::from_secs(10)))
+            // recv_body is a total body budget (not per read), so a chunked
+            // peer cannot stall forever. Do not add a short `timeout_global`
+            // here: this shared agent also streams large media downloads that
+            // legitimately exceed any fixed whole-exchange cap.
             .timeout_recv_body(Some(std::time::Duration::from_secs(20)))
             .build();
         ureq::Agent::with_parts(config, connector, PublicResolver)
@@ -500,17 +504,10 @@ fn read_document_response(
     cap: u64,
     check: impl FnMut() -> Result<()>,
 ) -> Result<String> {
-    // The locked HTTP decoder may return a clean EOF for an incomplete chunk.
-    // Reject transfer-coded documents until strict framing is available.
-    if response
-        .headers()
-        .keys()
-        .any(|name| name.as_str() == "transfer-encoding")
-    {
-        return Err(CoreError::Network(
-            "unsupported document transfer framing".into(),
-        ));
-    }
+    // ureq 3's dechunker is strict, but only for a single final `chunked`
+    // coding. Reject ambiguous framing (TE + CL) and non-chunked codings before
+    // streaming the body.
+    validate_framing(&response)?;
     let gzip = gzip_encoded(&response);
     read_document(response.into_body().into_reader(), gzip, cap, check)
 }
@@ -761,28 +758,69 @@ fn download_etag(response: &http::Response<ureq::Body>) -> Option<String> {
     Some(values[0].to_owned())
 }
 
-// The transport's chunk decoder may accept a truncated chunk as EOF; use only
-// an unambiguous byte length until a strictly validating decoder is available.
-pub(crate) fn full_response_length(response: &http::Response<ureq::Body>) -> Result<u64> {
-    validate_download_encoding(response)?;
-    if response
-        .headers()
-        .keys()
-        .any(|name| name.as_str() == "transfer-encoding")
-    {
-        return Err(CoreError::Network("unsupported full media framing".into()));
+// Transfer-Encoding and Content-Length must never both be present: that is
+// ambiguous framing (RFC 9112 §6.3). Every response entry point (document,
+// full media and 206 range) calls this before reading a body.
+//
+// Only a single `chunked` coding is accepted:
+//  * a truncated chunk is surfaced by ureq 3's strict dechunker as a read
+//    error, so the body cannot be silently cut short;
+//  * a non-chunked coding (e.g. `identity`) is close-delimited, where a
+//    truncated body is indistinguishable from a clean EOF;
+//  * a coding stack (e.g. `gzip, chunked`) ends in chunked, which ureq
+//    de-chunks, but ureq does not decode the earlier codings, so the bytes we
+//    would hand to the caller are still encoded and cannot be validated
+//    against Content-Length. Refuse the whole stack instead.
+fn validate_framing(response: &http::Response<ureq::Body>) -> Result<()> {
+    let headers = response.headers();
+    let declared_count = headers.get_all("content-length").iter().count();
+    let codings: Vec<&str> = headers
+        .get_all("transfer-encoding")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .filter(|coding| !coding.is_empty())
+        .collect();
+    if !codings.is_empty() {
+        if declared_count != 0 {
+            return Err(CoreError::Network("ambiguous framing".into()));
+        }
+        if codings.len() != 1 || !codings[0].eq_ignore_ascii_case("chunked") {
+            return Err(CoreError::Network("unsupported transfer coding".into()));
+        }
     }
-    let lengths: Vec<&str> = response
-        .headers()
+    Ok(())
+}
+
+// A chunked body has no declared byte length; ureq 3's strict dechunker
+// rejects a truncated stream instead of reporting a clean EOF. Only a single
+// unambiguous Content-Length is used as a fixed-length cross-check.
+pub(crate) fn full_response_length(response: &http::Response<ureq::Body>) -> Result<Option<u64>> {
+    validate_download_encoding(response)?;
+    validate_framing(response)?;
+    let headers = response.headers();
+    let chunked = headers.get_all("transfer-encoding").iter().any(|v| {
+        v.to_str().is_ok_and(|s| {
+            s.split(',')
+                .any(|c| c.trim().eq_ignore_ascii_case("chunked"))
+        })
+    });
+    if chunked {
+        return Ok(None);
+    }
+    let declared_count = headers.get_all("content-length").iter().count();
+    let lengths: Vec<&str> = headers
         .get_all("content-length")
         .iter()
         .filter_map(|v| v.to_str().ok())
         .collect();
-    if response.headers().get_all("content-length").iter().count() != 1 || lengths.len() != 1 {
+    if declared_count != 1 || lengths.len() != 1 {
         return Err(CoreError::Network("ambiguous full media length".into()));
     }
     lengths[0]
         .parse::<u64>()
+        .map(Some)
         .map_err(|_| CoreError::Network("full media length unavailable".into()))
 }
 
@@ -892,29 +930,21 @@ fn media_range_response(
     check: impl FnMut() -> Result<()>,
 ) -> Result<DownloadRange> {
     let status = response.status();
-    // A range's declared data length cannot establish the end of a chunked
-    // transfer. Reject coded ranges until the framing decoder is strict.
-    if status == 206
-        && response
-            .headers()
-            .keys()
-            .any(|name| name.as_str() == "transfer-encoding")
-    {
-        return Err(CoreError::Network(
-            "unsupported media transfer framing".into(),
-        ));
-    }
     let expected_length = if status == 200 {
         // A full response cannot carry partial-range metadata. Use the same
         // validation as the full download path before deriving any length.
         validate_full_response(&response)?;
-        // EOF is not enough for a complete representation: the transport
-        // can surface a prematurely terminated chunk as an ordinary EOF.
+        // A chunked response has no declared byte length: ureq 3's strict
+        // dechunker rejects a truncated stream and read_checked bounds the
+        // decoded bytes. A declared length is still cross-checked below.
         let length = full_response_length(&response)?;
-        check_media_response_budget(status.as_u16(), length)?;
-        Some(length)
+        if let Some(length) = length {
+            check_media_response_budget(status.as_u16(), length)?;
+        }
+        length
     } else {
         validate_download_encoding(&response)?;
+        validate_framing(&response)?;
         None
     };
     let range = if download && status == 206 {
@@ -1108,49 +1138,93 @@ mod tests {
     }
 
     #[test]
-    fn chunked_documents_fail_closed_without_auto_relay_retry() {
-        for body in [&b"3\r\nabc\r\n0\r\n\r\n"[..], &b"8\r\nabc"[..]] {
-            let response = local_response("200 OK", "Transfer-Encoding: chunked\r\n", body);
-            let relay_called = std::cell::Cell::new(false);
-            let result = route_document(
-                "https://example.invalid/doc",
-                &["example.invalid".to_owned()],
-                "auto",
-                ("https://relay.invalid/", true),
-                || Ok(()),
-                |check| {
-                    read_document_response(response, DOCUMENT_READ_CAP, check).map_err(Into::into)
-                },
-                |_, _| {
-                    relay_called.set(true);
-                    Ok("unexpected".into())
-                },
-            );
-            assert!(result.is_err());
-            assert!(!relay_called.get());
-        }
+    fn chunked_documents_use_strict_framing_without_auto_relay_retry() {
+        // A complete chunked body decodes normally.
+        let response = local_response(
+            "200 OK",
+            "Transfer-Encoding: chunked\r\n",
+            b"3\r\nabc\r\n0\r\n\r\n",
+        );
+        let relay_called = std::cell::Cell::new(false);
+        let result = route_document(
+            "https://example.invalid/doc",
+            &["example.invalid".to_owned()],
+            "auto",
+            ("https://relay.invalid/", true),
+            || Ok(()),
+            |check| read_document_response(response, DOCUMENT_READ_CAP, check).map_err(Into::into),
+            |_, _| {
+                relay_called.set(true);
+                Ok("unexpected".into())
+            },
+        );
+        assert_eq!(result.unwrap().body, "abc");
+        assert!(!relay_called.get());
+
+        // A truncated chunk is rejected by ureq's strict dechunker and never
+        // retried through the relay (a framing error is not a TCP refusal).
+        let response = local_response("200 OK", "Transfer-Encoding: chunked\r\n", b"8\r\nabc");
+        let relay_called = std::cell::Cell::new(false);
+        let result = route_document(
+            "https://example.invalid/doc",
+            &["example.invalid".to_owned()],
+            "auto",
+            ("https://relay.invalid/", true),
+            || Ok(()),
+            |check| read_document_response(response, DOCUMENT_READ_CAP, check).map_err(Into::into),
+            |_, _| {
+                relay_called.set(true);
+                Ok("unexpected".into())
+            },
+        );
+        assert!(result.is_err());
+        assert!(!relay_called.get());
+
         let response = local_response("200 OK", "Content-Length: 3\r\n", b"abc");
         assert_eq!(
             read_document_response(response, 3, || Ok(())).unwrap(),
             "abc"
         );
+
+        // Transfer-Encoding plus Content-Length is ambiguous and refused.
+        let response = local_response(
+            "200 OK",
+            "Transfer-Encoding: chunked\r\nContent-Length: 3\r\n",
+            b"3\r\nabc\r\n0\r\n\r\n",
+        );
+        assert!(read_document_response(response, DOCUMENT_READ_CAP, || Ok(())).is_err());
+
+        // A non-chunked coding is close-delimited: a clean EOF cannot prove a
+        // complete body, so it is refused.
+        let response = local_response("200 OK", "Transfer-Encoding: identity\r\n", b"abc");
+        assert!(read_document_response(response, DOCUMENT_READ_CAP, || Ok(())).is_err());
     }
 
     #[test]
-    fn chunked_partial_media_fails_closed_for_playback_and_download() {
+    fn chunked_partial_media_uses_strict_framing_for_playback_and_download() {
         for download in [false, true] {
-            for body in [
-                &b"3\r\nabc\r\n0\r\n\r\n"[..],
-                // The range bytes are present but the declared HTTP chunk is not complete.
-                &b"8\r\nabc"[..],
-            ] {
-                let response = local_response(
-                    "206 Partial Content",
-                    "Transfer-Encoding: chunked\r\nContent-Range: bytes 0-2/3\r\n",
-                    body,
-                );
-                assert!(media_range_response(response, 0, 2, download, || Ok(())).is_err());
-            }
+            // A complete chunked range decodes to the requested bytes.
+            let response = local_response(
+                "206 Partial Content",
+                "Transfer-Encoding: chunked\r\nContent-Range: bytes 0-2/3\r\n",
+                b"3\r\nabc\r\n0\r\n\r\n",
+            );
+            assert_eq!(
+                media_range_response(response, 0, 2, download, || Ok(()))
+                    .unwrap()
+                    .1,
+                b"abc"
+            );
+
+            // The range bytes are present but the declared chunk is incomplete;
+            // ureq's strict dechunker must reject it instead of reporting EOF.
+            let response = local_response(
+                "206 Partial Content",
+                "Transfer-Encoding: chunked\r\nContent-Range: bytes 0-2/3\r\n",
+                b"8\r\nabc",
+            );
+            assert!(media_range_response(response, 0, 2, download, || Ok(())).is_err());
+
             let response = local_response(
                 "206 Partial Content",
                 "Content-Length: 3\r\nContent-Range: bytes 0-2/3\r\n",
@@ -1162,6 +1236,14 @@ mod tests {
                     .1,
                 b"abc"
             );
+
+            // Ambiguous framing is refused even when the range bytes are present.
+            let response = local_response(
+                "206 Partial Content",
+                "Transfer-Encoding: chunked\r\nContent-Length: 3\r\nContent-Range: bytes 0-2/3\r\n",
+                b"3\r\nabc\r\n0\r\n\r\n",
+            );
+            assert!(media_range_response(response, 0, 2, download, || Ok(())).is_err());
         }
     }
 
@@ -1540,11 +1622,18 @@ mod tests {
                 media_range_response(response, 1, 2, download, || Ok(())).unwrap();
             assert_eq!((status, body.as_slice()), (200, &b"abc"[..]));
 
+            // A complete chunked representation is accepted now that ureq's
+            // dechunker rejects a truncated stream instead of reporting EOF.
+            let response = local_response(
+                "200 OK",
+                "Transfer-Encoding: chunked\r\n",
+                b"3\r\nabc\r\n0\r\n\r\n",
+            );
+            let (status, body, _, _) =
+                media_range_response(response, 1, 2, download, || Ok(())).unwrap();
+            assert_eq!((status, body.as_slice()), (200, &b"abc"[..]));
+
             for (headers, body) in [
-                (
-                    "Transfer-Encoding: chunked\r\n",
-                    &b"3\r\nabc\r\n0\r\n\r\n"[..],
-                ),
                 ("", &b"abc"[..]),
                 ("Content-Length: 3\r\nContent-Length: 3\r\n", &b"abc"[..]),
                 (

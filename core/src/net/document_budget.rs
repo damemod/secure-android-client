@@ -105,7 +105,7 @@ fn resolver_deadline(timeout: NextTimeout) -> Instant {
     }
 }
 
-fn loopback_literal(authority: &Authority) -> Option<SocketAddr> {
+fn loopback_literal(scheme: &http::uri::Scheme, authority: &Authority) -> Option<SocketAddr> {
     let host = authority
         .host()
         .trim_start_matches('[')
@@ -114,7 +114,14 @@ fn loopback_literal(authority: &Authority) -> Option<SocketAddr> {
     if !ip.is_loopback() {
         return None;
     }
-    let port = authority.port_u16().unwrap_or(443);
+    // Use the scheme's default port when the URI omits one. Assuming 443 for
+    // an `http://127.0.0.1` relay connected to port 443 instead of 80, which
+    // silently broke plaintext local relays with no explicit port.
+    let port = authority.port_u16().or_else(|| match scheme.as_str() {
+        "http" => Some(80),
+        "https" => Some(443),
+        _ => None,
+    })?;
     Some(SocketAddr::new(ip, port))
 }
 
@@ -204,7 +211,7 @@ impl DocumentResolver {
         let authority = uri.authority().ok_or(Error::HostNotFound)?;
 
         if self.relay {
-            if let Some(addr) = loopback_literal(authority) {
+            if let Some(addr) = loopback_literal(scheme, authority) {
                 return Ok(single(addr));
             }
         }
@@ -395,7 +402,14 @@ impl Budget {
             .max_redirects(0)
             .max_idle_connections(0)
             .tls_config(tls)
-            .timeout_global(Some(TOTAL))
+            // Honor the route's remaining budget instead of the constant
+            // TOTAL: a late-started request must not outlive its deadline.
+            .timeout_global(Some(
+                window
+                    .cutoff
+                    .saturating_duration_since(Instant::now())
+                    .max(Duration::from_millis(1)),
+            ))
             .timeout_connect(Some(window.timeout))
             .timeout_resolve(Some(window.timeout))
             .build();
@@ -488,6 +502,31 @@ mod tests {
         assert!(matches!(err, Error::Io(e) if e.kind() == io::ErrorKind::WouldBlock));
         FULL.store(0, Ordering::Release);
         let _ = until;
+    }
+
+    #[test]
+    fn relay_loopback_literal_uses_scheme_default_port() {
+        static SLOTS: AtomicUsize = AtomicUsize::new(DNS_SLOTS);
+        let resolver = DocumentResolver::new(true, None);
+        let timeout = NextTimeout::default();
+
+        // A plaintext local relay with no explicit port must reach port 80,
+        // not the HTTPS default that the old hard-coded fallback assumed.
+        let uri: Uri = "http://127.0.0.1/".parse().unwrap();
+        let addrs = resolver.resolve_with(&SLOTS, &uri, timeout).unwrap();
+        assert_eq!(addrs.len(), 1);
+        assert_eq!(addrs[0].port(), 80);
+
+        // HTTPS without a port still uses 443.
+        let uri: Uri = "https://127.0.0.1/".parse().unwrap();
+        let addrs = resolver.resolve_with(&SLOTS, &uri, timeout).unwrap();
+        assert_eq!(addrs[0].port(), 443);
+
+        // An explicit port always wins over the scheme default.
+        let uri: Uri = "http://127.0.0.1:8080/".parse().unwrap();
+        let addrs = resolver.resolve_with(&SLOTS, &uri, timeout).unwrap();
+        assert_eq!(addrs[0].port(), 8080);
+        SLOTS.store(0, Ordering::Release);
     }
 
     #[test]
