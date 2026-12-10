@@ -95,8 +95,14 @@ The cumulative implementation now includes a user-selected HTTPS-only document r
 
 ## Done
 
-
-
+- Security audit: static review of transport, parsing, storage, JNI, supply
+  chain and repository hygiene, with accepted risk and verification evidence;
+  see [security audit](SECURITY_AUDIT.md).
+- AI/agents boundary design: constraints, opportunities, rejected proposals and
+  staged introduction, with no runtime capability enabled; see
+  [AI/agents assessment](AI_AGENTS_ASSESSMENT.md).
+- Milestone-based delivery plan with evidence gates; see
+  [delivery schedule](DELIVERY_SCHEDULE.md).
 
 - Localization (i18n): all user-facing literals in `presentation/` are resource
   backed through `stringResource(...)`; interpolations are parameterized. Both

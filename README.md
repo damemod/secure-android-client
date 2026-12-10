@@ -98,6 +98,9 @@ supplies the SDK and NDK.
 
 Plugin manifest format and selector keys: see [docs/PLUGIN_SPEC.md](docs/PLUGIN_SPEC.md).
 Caching and eviction rules: see [docs/CACHING.md](docs/CACHING.md).
+Security review: see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+AI/agent boundaries: see [docs/AI_AGENTS_ASSESSMENT.md](docs/AI_AGENTS_ASSESSMENT.md).
+Milestone status: see [docs/DELIVERY_SCHEDULE.md](docs/DELIVERY_SCHEDULE.md).
 Deferred work: see [docs/ROADMAP.md](docs/ROADMAP.md).
 Known pitfalls and handoff notes: see [docs/PITFALLS.md](docs/PITFALLS.md) and
 [docs/HANDOFF.md](docs/HANDOFF.md).
