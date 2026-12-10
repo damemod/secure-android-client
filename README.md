@@ -69,15 +69,38 @@ Start with the [plugin specification](docs/PLUGIN_SPEC.md). The [metadata discov
 
 ## Building
 
+The native library is built with `cargo-ndk` and consumed by the Android app.
+CI on Ubuntu builds both variants and publishes them as the `apks` workflow
+artifact. The release variant is the distributed one: full-mode R8 and resource
+shrinking trim dexes and resources, while the native library uses Thin LTO and
+symbol stripping. Its size is printed in the CI log on every run.
 
+```
+# CI-equivalent native build (run from the repository root)
+rustup target add aarch64-linux-android
+cargo install cargo-ndk --locked
+(cd core && cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release --features jni-bridge)
 
-CI (GitHub Actions) performs Rust fmt/clippy/test, Android `assembleDebug`,
-CodeQL (java-kotlin), cargo-audit, and a MobSF static scan. The debug APK is
-published as a workflow artifact. The native library is built with `cargo-ndk`
-inside CI; no local Android NDK is required to produce an APK.
+# APKs; JDK 17 and Android SDK platform 35 are required
+./gradlew assembleDebug assembleRelease
+```
+
+The debug variant keeps preview tooling and no signing requirement. The release
+variant is minified, shrinks resources and only signs when the signing
+environment variables (`RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`,
+`RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`) are present; otherwise the CI
+build produces an unsigned but fully optimized APK for verification.
+
+Beyond the APK build, CI performs Rust fmt/clippy/test, the relay matrix,
+plugin-example checks, CodeQL (java-kotlin), cargo-audit, and a MobSF static
+scan. No local Android NDK is required to produce an APK; the hosted runner
+supplies the SDK and NDK.
 
 Plugin manifest format and selector keys: see [docs/PLUGIN_SPEC.md](docs/PLUGIN_SPEC.md).
 Caching and eviction rules: see [docs/CACHING.md](docs/CACHING.md).
+Security review: see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+AI/agent boundaries: see [docs/AI_AGENTS_ASSESSMENT.md](docs/AI_AGENTS_ASSESSMENT.md).
+Milestone status: see [docs/DELIVERY_SCHEDULE.md](docs/DELIVERY_SCHEDULE.md).
 Deferred work: see [docs/ROADMAP.md](docs/ROADMAP.md).
 Known pitfalls and handoff notes: see [docs/PITFALLS.md](docs/PITFALLS.md) and
 [docs/HANDOFF.md](docs/HANDOFF.md).

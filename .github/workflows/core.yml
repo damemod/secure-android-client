@@ -165,17 +165,34 @@ jobs:
           . "$HOME/.cargo/env"
           cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release --features jni-bridge
 
-      - name: Assemble debug APK
+      - name: Assemble debug and release APKs
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
 
       - name: Verify Android manifest security invariants
-        run: python3 .github/check_android_manifest.py app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml
+        run: |
+          python3 .github/check_android_manifest.py app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml
+          python3 .github/check_android_manifest.py app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml
 
-      - name: Upload debug APK
+      # The release variant is the one users receive: minified dex, shrunk
+      # resources, LTO/stripped native library. Report its size alongside the
+      # debug artifact so a regression is visible in every run instead of only
+      # being noticed at distribution time.
+      - name: Report APK sizes
+        run: |
+          for variant in debug release; do
+            APK=$(find "app/build/outputs/apk/$variant" -name '*.apk' | head -1)
+            if [ -z "$APK" ]; then echo "::error::No $variant APK found"; exit 1; fi
+            printf '%s bytes\t%s\n' "$(stat -c %s "$APK")" "$APK"
+          done
+
+      - name: Upload APKs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+

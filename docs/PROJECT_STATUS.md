@@ -13,6 +13,9 @@ they were generated.
 | Detail and playback | Tags and authors open results in native detail; browsing results during portrait playback keeps the current player. Selecting another work opens its detail | [Host actions and privacy](HOST_ACTIONS_AND_PRIVACY.md), [native UI](../app/src/main/java/com/ygsandbox/secureclient/presentation/) |
 | Network, privacy, and caching | Queries use the existing source authorization, HTTPS, and caps; caches and temporary sessions follow the existing rules | [Caching](CACHING.md), [host actions and privacy](HOST_ACTIONS_AND_PRIVACY.md) |
 | Local media and library | Favorites, watched records, and downloads use their own source and content-identity semantics | [Identity conventions](LOCAL_IDENTITY.md) |
+| Security review | Static review and verification gates; device behaviour remains separate | [Security audit](SECURITY_AUDIT.md) |
+| AI/agent boundaries | Design only; no runtime capability is enabled | [Assessment](AI_AGENTS_ASSESSMENT.md) |
+| Delivery plan | Milestone status with evidence gates | [Schedule](DELIVERY_SCHEDULE.md) |
 | Verification and follow-up | Host automation, device acceptance, real-source integration, and release signing are tracked separately | [Handoff](HANDOFF.md), [roadmap](ROADMAP.md), [known issues](PITFALLS.md) |
 
 ## Extending this scenario to other plugin capabilities
